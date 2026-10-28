@@ -21,11 +21,12 @@ CREATE TABLE "Organization" (
 );
 CREATE TABLE "Session" (
   "id" TEXT NOT NULL, "userId" TEXT NOT NULL, "tokenHash" TEXT NOT NULL,
-  "expiresAt" TIMESTAMP(3) NOT NULL, "revokedAt" TIMESTAMP(3),
+  "expiresAt" TIMESTAMP(3) NOT NULL, "refreshTokenHash" TEXT, "refreshExpiresAt" TIMESTAMP(3), "revokedAt" TIMESTAMP(3),
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "Session_pkey" PRIMARY KEY ("id")
 );
 CREATE UNIQUE INDEX "Session_tokenHash_key" ON "Session"("tokenHash");
+CREATE UNIQUE INDEX "Session_refreshTokenHash_key" ON "Session"("refreshTokenHash");
 CREATE INDEX "Session_userId_expiresAt_idx" ON "Session"("userId","expiresAt");
 ALTER TABLE "Session" ADD CONSTRAINT "Session_userId_fkey" FOREIGN KEY ("userId")
  REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -149,4 +150,26 @@ CREATE TABLE "RuleConfiguration" (
 );
 CREATE UNIQUE INDEX "RuleConfiguration_organizationId_code_key" ON "RuleConfiguration"("organizationId","code");
 ALTER TABLE "RuleConfiguration" ADD CONSTRAINT "RuleConfiguration_organizationId_fkey"
+ FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+CREATE TABLE "AuditEntry" (
+  "id" TEXT NOT NULL, "organizationId" TEXT NOT NULL, "actorUserId" TEXT NOT NULL,
+  "action" TEXT NOT NULL, "resourceType" TEXT NOT NULL, "resourceId" TEXT NOT NULL,
+  "occurredAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "metadata" JSONB,
+  CONSTRAINT "AuditEntry_pkey" PRIMARY KEY ("id")
+);
+CREATE INDEX "AuditEntry_organizationId_occurredAt_idx" ON "AuditEntry"("organizationId","occurredAt");
+ALTER TABLE "AuditEntry" ADD CONSTRAINT "AuditEntry_organizationId_fkey"
+ FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+CREATE TABLE "OutboxEvent" (
+  "id" TEXT NOT NULL, "organizationId" TEXT NOT NULL,
+  "eventType" TEXT NOT NULL, "aggregateId" TEXT NOT NULL, "payload" JSONB NOT NULL,
+  "occurredAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "deliveredAt" TIMESTAMP(3), "attempts" INTEGER NOT NULL DEFAULT 0,
+  CONSTRAINT "OutboxEvent_pkey" PRIMARY KEY ("id")
+);
+CREATE INDEX "OutboxEvent_deliveredAt_occurredAt_idx" ON "OutboxEvent"("deliveredAt","occurredAt");
+CREATE INDEX "OutboxEvent_organizationId_occurredAt_idx" ON "OutboxEvent"("organizationId","occurredAt");
+ALTER TABLE "OutboxEvent" ADD CONSTRAINT "OutboxEvent_organizationId_fkey"
  FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
