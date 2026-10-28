@@ -70,3 +70,44 @@ test('two self-service unit managers remain isolated and sessions can be revoked
   assert.equal((await request('/workspaces', 'GET', tokenA)).status, 401);
   assert.equal((await request('/workspaces/' + workspaceB.json.id, 'GET', tokenB)).status, 200);
 });
+
+test('refresh rotates access tokens and rejects reuse of a previous refresh token', async () => {
+  const creds = { email: 'refresh-' + randomUUID() + '@example.test', password: 'long-random-test-password!' };
+  const registered = await request('/auth/register', 'POST', null, creds);
+  assert.equal(registered.status, 201);
+  const oldAccess = registered.json.accessToken;
+  const oldRefresh = registered.json.refreshToken;
+  assert.match(oldRefresh, /^[0-9a-f-]{36}\.[a-f0-9]{64}$/);
+
+  const updated = await request('/auth/refresh', 'POST', null, { refreshToken: oldRefresh });
+  assert.equal(updated.status, 200);
+  assert.notEqual(updated.json.accessToken, oldAccess);
+  assert.notEqual(updated.json.refreshToken, oldRefresh);
+  assert.equal((await request('/workspaces', 'GET', oldAccess)).status, 401);
+  assert.equal((await request('/workspaces', 'GET', updated.json.accessToken)).status, 200);
+
+  const replay = await request('/auth/refresh', 'POST', null, { refreshToken: oldRefresh });
+  assert.equal(replay.status, 401);
+  assert.equal((await request('/workspaces', 'GET', updated.json.accessToken)).status, 401);
+});
+
+test('workspace creation commits membership, audit and outbox atomically', async () => {
+  const { PrismaClient } = require('@prisma/client');
+  const prisma = new PrismaClient();
+  try {
+    const creds = { email: 'audit-' + randomUUID() + '@example.test', password: 'long-random-test-password!' };
+    const user = await request('/auth/register', 'POST', null, creds);
+    assert.equal(user.status, 201);
+    const response = await request('/workspaces', 'POST', user.json.accessToken, {
+      hospitalName: 'Synthetic test facility',
+      unitName: 'Surgery',
+    });
+    assert.equal(response.status, 201);
+    const id = response.json.id;
+    assert.equal(await prisma.workspaceMembership.count({ where: { organizationId: id, active: true, role: 'OWNER' } }), 1);
+    assert.equal(await prisma.auditEntry.count({ where: { organizationId: id, action: 'WORKSPACE_CREATED' } }), 1);
+    assert.equal(await prisma.outboxEvent.count({ where: { organizationId: id, eventType: 'workspace.created.v1' } }), 1);
+  } finally {
+    await prisma.$disconnect();
+  }
+});
