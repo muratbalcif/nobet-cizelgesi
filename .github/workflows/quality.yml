@@ -1,4 +1,4 @@
-name: API Quality (bootstrap)
+name: F0 API Quality and PostgreSQL Integration
 on:
   pull_request:
   push:
@@ -8,19 +8,47 @@ permissions:
 jobs:
   api:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: nobet
+          POSTGRES_PASSWORD: localdev
+          POSTGRES_DB: nobet
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nobet -d nobet"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://nobet:localdev@127.0.0.1:5432/nobet?schema=public
+      API_HOST: 127.0.0.1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      # BOOTSTRAP: replace npm install with npm ci after a lockfile is generated and committed.
-      - run: npm install --no-audit --no-fund
-      - run: npm run check:boundaries
-      - run: npm run typecheck
-      - run: npm run build
-      - run: npm run test:unit
-      - name: Prisma validate
+      # Temporary bootstrap; after a verified lockfile is committed change to npm ci.
+      - name: Install workspace dependencies
+        run: npm install --no-audit --no-fund
+      - name: Generate Prisma client
+        run: npm exec --workspace @nobet/api -- prisma generate
+      - name: Validate Prisma schema
         run: npm exec --workspace @nobet/api -- prisma validate
-        env:
-          DATABASE_URL: postgresql://nobet:localdev@localhost:55433/nobet?schema=public
+      - name: Apply reviewed baseline migration to fresh database
+        run: npm exec --workspace @nobet/api -- prisma migrate deploy
+      - name: Verify migration status
+        run: npm exec --workspace @nobet/api -- prisma migrate status
+      - name: Boundary rule checks
+        run: npm run check:boundaries
+      - name: Compile and typecheck
+        run: |
+          npm run typecheck
+          npm run build
+      - name: Pure domain unit tests
+        run: npm run test:unit
+      - name: Real PostgreSQL and API integration tests
+        run: npm run test:integration --workspace @nobet/api
