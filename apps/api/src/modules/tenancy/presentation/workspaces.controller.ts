@@ -32,4 +32,10 @@ export class WorkspacesController {
   detail(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string) {
     return this.workspaces.detail(actor, workspaceId);
   }
+
+  @WorkspacePermission('schedule:read')
+  @Get(':workspaceId/dashboard')
+  dashboard(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string) {
+    return this.workspaces.dashboard(actor, workspaceId);
+  }
 }

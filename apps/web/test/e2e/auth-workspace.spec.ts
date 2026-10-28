@@ -84,7 +84,12 @@ test('owner can create a workspace and a workspace API failure is shown safely',
   await page.getByLabel('Birim adı').fill('Acil Servis');
   await page.getByLabel('Saat dilimi').selectOption('Europe/London');
   await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
-  await expect(page.getByRole('heading', { name: 'Örnek Hastane' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Acil Servis' })).toBeVisible();
+  await expect(page.getByText('Toplam personel')).toBeVisible();
+  await expect(page.getByText('18', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Yaklaşan vardiyalar' })).toBeVisible();
+  await expect(page.getByText('Gündüz · Hazır çizelge')).toBeVisible();
+  await expect(page.getByText('Planlama kuralı eklenmemiş')).toBeVisible();
   await expect(page.getByLabel('Çalışma alanı')).toContainText('Örnek Hastane · Acil Servis');
   await expect(page.getByText('Europe/London')).toBeVisible();
 
@@ -95,4 +100,89 @@ test('owner can create a workspace and a workspace API failure is shown safely',
   await page.getByRole('button', { name: 'Giriş yap' }).click();
   await expect(page.getByText('Çalışma alanlarına ulaşılamıyor. Bağlantıyı kontrol edip tekrar deneyin.')).toBeVisible();
   await expect(page.locator('body')).not.toContainText('Bearer');
+});
+
+test('owner manages workspace personnel with search, filters, paging and soft deactivation', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('E-posta').fill('personnel@example.test');
+  await page.getByLabel('Parola').fill('Password123!');
+  await page.getByRole('button', { name: 'Giriş yap' }).click();
+  await page.getByLabel('Hastane adı').fill('Personel Hastanesi');
+  await page.getByLabel('Birim adı').fill('Acil Servis');
+  await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
+  await page.getByRole('link', { name: 'Personel durumunu incele' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Personel' })).toBeVisible();
+  await expect(page.getByText('Test Hemşire 01')).toBeVisible();
+  await page.getByRole('button', { name: 'Sonraki' }).click();
+  await expect(page.getByText('Test Hemşire 11')).toBeVisible();
+  await page.getByRole('button', { name: 'Önceki' }).click();
+  await page.getByLabel('Meslek').selectOption('NURSE');
+  await page.getByLabel('Yetkinlik kodu').fill('ACLS');
+  await page.getByLabel('Durum').selectOption('');
+  await page.getByRole('button', { name: 'Filtreleri uygula' }).click();
+
+  await page.getByRole('button', { name: 'Personel ekle' }).click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('Ad soyad').fill('Deniz Test');
+  await form.getByLabel('Meslek').selectOption('NURSE');
+  await form.getByLabel('Yetkinlik kodları').fill('acls, bls');
+  await form.getByLabel('FTE').fill('0.8');
+  await form.getByRole('button', { name: 'Personeli kaydet' }).click();
+  await expect(page.getByText('Deniz Test')).toBeVisible();
+  await expect(page.getByText('ACLS, BLS')).toBeVisible();
+
+  const deniz = page.getByRole('row').filter({ hasText: 'Deniz Test' });
+  await deniz.getByRole('button', { name: 'Düzenle' }).click();
+  await page.getByRole('dialog').getByLabel('Ad soyad').fill('Deniz Güncel');
+  await page.getByRole('dialog').getByRole('button', { name: 'Personeli kaydet' }).click();
+  await expect(page.getByText('Deniz Güncel')).toBeVisible();
+
+  const updated = page.getByRole('row').filter({ hasText: 'Deniz Güncel' });
+  await updated.getByRole('button', { name: 'Pasifleştir' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Evet, pasifleştir' }).click();
+  await expect(updated.getByText('Pasif')).toBeVisible();
+  await updated.getByRole('button', { name: 'Etkinleştir' }).click();
+  await expect(updated.getByText('Aktif')).toBeVisible();
+
+  await page.getByLabel('Personel ara').fill('Deniz Güncel');
+  await page.getByRole('button', { name: 'Filtreleri uygula' }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'Deniz Güncel' })).toBeVisible();
+  await expect(page.getByText('1 personel bulundu')).toBeVisible();
+});
+
+test('workspace selection survives personnel navigation and old tenant rows clear on switch', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('E-posta').fill('multiple-workspaces@example.test');
+  await page.getByLabel('Parola').fill('Password123!');
+  await page.getByRole('button', { name: 'Giriş yap' }).click();
+  await page.getByLabel('Hastane adı').fill('Birinci Hastane');
+  await page.getByLabel('Birim adı').fill('İlk Birim');
+  await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
+
+  const createdSecond = await page.evaluate(async () => fetch('/api/backend/workspaces', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ hospitalName: 'İkinci Hastane', unitName: 'İkinci Birim' }),
+  }).then(async (response) => {
+    const body = await response.json() as { id: string };
+    return { status: response.status, body };
+  }));
+  expect(createdSecond.status).toBe(201);
+  await page.reload();
+  const workspaceSelect = page.getByLabel('Çalışma alanı');
+  await expect(workspaceSelect).toHaveCount(1);
+  await workspaceSelect.selectOption(createdSecond.body.id);
+  await expect(page.getByRole('heading', { name: 'İkinci Birim' })).toBeVisible();
+  await page.getByRole('link', { name: 'Personel durumunu incele' }).click();
+
+  await expect(workspaceSelect).toHaveValue(createdSecond.body.id);
+  await expect(page.getByText('Personel listesi alınamadı. Bağlantınızı kontrol edip yeniden deneyin.')).toBeVisible();
+  const firstWorkspace = await page.evaluate(() => [...document.querySelectorAll<HTMLSelectElement>('[aria-label="Çalışma alanı"] option')]
+    .find((option) => option.textContent?.includes('İlk Birim'))?.value ?? '');
+  await workspaceSelect.selectOption(firstWorkspace);
+  await expect(page.getByText('Test Hemşire 01')).toBeVisible();
+  await workspaceSelect.selectOption(createdSecond.body.id);
+  await expect(page.getByText('Personel listesi alınamadı. Bağlantınızı kontrol edip yeniden deneyin.')).toBeVisible();
+  await expect(page.getByText('Test Hemşire 01')).toHaveCount(0);
 });

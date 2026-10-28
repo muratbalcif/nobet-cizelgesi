@@ -11,7 +11,7 @@ interface RouteContext {
 
 async function proxy(request: Request, context: RouteContext): Promise<NextResponse> {
   const method = request.method.toUpperCase();
-  if (!['GET', 'POST'].includes(method)) return safeProblemResponse(new ApiProblemError(404, 'ROUTE_NOT_FOUND'));
+  if (!['GET', 'POST', 'PATCH'].includes(method)) return safeProblemResponse(new ApiProblemError(404, 'ROUTE_NOT_FOUND'));
   if (method !== 'GET' && !isSameOriginMutation(request)) {
     return safeProblemResponse(new ApiProblemError(403, 'ORIGIN_INVALID'));
   }
@@ -34,3 +34,4 @@ async function proxy(request: Request, context: RouteContext): Promise<NextRespo
 
 export const GET = proxy;
 export const POST = proxy;
+export const PATCH = proxy;

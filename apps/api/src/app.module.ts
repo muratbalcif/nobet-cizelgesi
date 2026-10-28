@@ -1,6 +1,6 @@
 import { Controller, Get, MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { PrismaService } from './shared/database/prisma.service';
+import { DatabaseModule } from './shared/database/database.module';
 import { IdentityService } from './modules/identity/application/identity.service';
 import { IDENTITY_EMAIL_SENDER } from './modules/identity/application/identity-email-sender.port';
 import { IDENTITY_PERSISTENCE } from './modules/identity/application/identity-persistence.port';
@@ -15,14 +15,14 @@ import { WorkspacesController } from './modules/tenancy/presentation/workspaces.
 import { AccessGuard } from './modules/tenancy/presentation/access.guard';
 import { PrismaWorkspacePersistence } from './modules/tenancy/infrastructure/prisma-workspace-persistence';
 import { Public } from './shared/security/public.decorator';
-import { AUDIT_OUTBOX_WRITER } from './modules/audit/application/audit-outbox.port';
 import { OUTBOX_PERSISTENCE, OUTBOX_PROCESSOR, OUTBOX_PUBLISHER } from './modules/audit/application/outbox-publisher.port';
 import { OutboxProcessor } from './modules/audit/application/outbox-processor';
-import { PrismaAuditOutboxWriter } from './modules/audit/infrastructure/prisma-audit-outbox-writer';
 import { PrismaOutboxPersistence } from './modules/audit/infrastructure/prisma-outbox-persistence';
 import { HttpOutboxPublisher } from './modules/audit/infrastructure/http-outbox-publisher';
 import { OutboxWorker } from './modules/audit/infrastructure/outbox.worker';
 import { CorrelationIdMiddleware } from './shared/http/correlation-id.middleware';
+import { AuditOutboxModule } from './modules/audit/audit-outbox.module';
+import { WorkforceModule } from './modules/workforce/workforce.module';
 
 @Controller('health')
 @Public()
@@ -34,9 +34,9 @@ class HealthController {
 }
 
 @Module({
+  imports: [DatabaseModule, AuditOutboxModule, WorkforceModule],
   controllers: [HealthController, IdentityController, WorkspacesController],
   providers: [
-    PrismaService,
     IdentityService,
     { provide: IDENTITY_SESSION_VERIFIER, useExisting: IdentityService },
     WorkspacesService,
@@ -46,7 +46,6 @@ class HealthController {
     OutboxProcessor,
     OutboxWorker,
     { provide: OUTBOX_PROCESSOR, useExisting: OutboxProcessor },
-    { provide: AUDIT_OUTBOX_WRITER, useClass: PrismaAuditOutboxWriter },
     { provide: OUTBOX_PERSISTENCE, useClass: PrismaOutboxPersistence },
     { provide: OUTBOX_PUBLISHER, useClass: HttpOutboxPublisher },
     { provide: IDENTITY_EMAIL_SENDER, useClass: SmtpIdentityEmailSender },

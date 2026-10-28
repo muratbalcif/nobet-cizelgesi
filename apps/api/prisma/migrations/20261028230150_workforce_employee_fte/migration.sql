@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "Employee" ADD COLUMN     "fte" DECIMAL(4,2) NOT NULL DEFAULT 1.00;

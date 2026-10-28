@@ -24,6 +24,23 @@ export function workspaceApiPath(segments: string[], method: string): string | n
   if (segments.length === 2 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '') && method === 'GET') {
     return `/workspaces/${segments[1]}`;
   }
+  if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'dashboard' && method === 'GET') {
+    return `/workspaces/${segments[1]}/dashboard`;
+  }
+  if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'employees' && ['GET', 'POST'].includes(method)) {
+    return `/workspaces/${segments[1]}/employees`;
+  }
+  if (segments.length === 4 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'employees' && WORKSPACE_ID.test(segments[3] ?? '') && ['GET', 'PATCH'].includes(method)) {
+    return `/workspaces/${segments[1]}/employees/${segments[3]}`;
+  }
+  if (segments.length === 5 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'employees' && WORKSPACE_ID.test(segments[3] ?? '')
+    && ['activate', 'deactivate'].includes(segments[4] ?? '') && method === 'PATCH') {
+    return `/workspaces/${segments[1]}/employees/${segments[3]}/${segments[4]}`;
+  }
   return null;
 }
 

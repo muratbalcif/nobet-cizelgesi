@@ -40,6 +40,13 @@ export class WorkspacesService {
     return { ...organization, role: actor.role };
   }
 
+  async dashboard(actor: ActorContext, workspaceId: string) {
+    if (!actor.organizationId || actor.organizationId !== workspaceId) throw new NotFoundException('WORKSPACE_NOT_FOUND');
+    const snapshot = await this.workspaces.getDashboardSnapshot(workspaceId, new Date());
+    if (!snapshot) throw new NotFoundException('WORKSPACE_NOT_FOUND');
+    return snapshot;
+  }
+
   async assertPermission(userId: string, workspaceId: string, permission: WorkspacePermission): Promise<WorkspaceRole> {
     const actor = await this.access.authorize(userId, workspaceId, permission);
     if (!actor.role) throw new NotFoundException('WORKSPACE_NOT_FOUND');

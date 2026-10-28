@@ -29,9 +29,28 @@ test('workspace proxy allowlist excludes auth and unsupported mutation routes', 
   assert.equal(workspaceApiPath(['workspaces'], 'GET'), '/workspaces');
   assert.equal(workspaceApiPath(['workspaces'], 'POST'), '/workspaces');
   assert.equal(workspaceApiPath(['workspaces', '9f3ea773-ade3-492a-9b1f-930c74683840'], 'GET'), '/workspaces/9f3ea773-ade3-492a-9b1f-930c74683840');
+  assert.equal(workspaceApiPath(['workspaces', '9f3ea773-ade3-492a-9b1f-930c74683840', 'dashboard'], 'GET'), '/workspaces/9f3ea773-ade3-492a-9b1f-930c74683840/dashboard');
+  assert.equal(workspaceApiPath(['workspaces', '9f3ea773-ade3-492a-9b1f-930c74683840', 'dashboard'], 'POST'), null);
   assert.equal(workspaceApiPath(['workspaces', '9f3ea773-ade3-492a-9b1f-930c74683840'], 'DELETE'), null);
   assert.equal(workspaceApiPath(['auth', 'login'], 'POST'), null);
   assert.equal(workspaceApiPath(['workspaces', '..', 'auth', 'login'], 'POST'), null);
+});
+
+test('workforce proxy allows only tenant employee reads and POST/PATCH actions', () => {
+  const workspace = '9f3ea773-ade3-492a-9b1f-930c74683840';
+  const employee = '43f6c639-3df6-477b-9f58-4e4fd61c53cf';
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'employees'], 'GET'), `/workspaces/${workspace}/employees`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'employees'], 'POST'), `/workspaces/${workspace}/employees`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'employees', employee], 'GET'), `/workspaces/${workspace}/employees/${employee}`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'employees', employee], 'PATCH'), `/workspaces/${workspace}/employees/${employee}`);
+  for (const action of ['activate', 'deactivate']) {
+    assert.equal(workspaceApiPath(['workspaces', workspace, 'employees', employee, action], 'PATCH'), `/workspaces/${workspace}/employees/${employee}/${action}`);
+    assert.equal(workspaceApiPath(['workspaces', workspace, 'employees', employee, action], 'POST'), null);
+  }
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'employees'], 'DELETE'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'employees', employee], 'DELETE'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'employees', employee, 'export'], 'GET'), null);
+  assert.equal(workspaceApiPath(['workspaces', '..', 'employees'], 'POST'), null);
 });
 
 test('proxy forwards content metadata but never browser authorization or cookie headers', () => {

@@ -7,7 +7,9 @@ import {
   WorkspaceAuditContext,
   WorkspacePersistence,
   WorkspaceRecord,
+  WorkspaceDashboardSnapshot,
 } from '../application/workspace-persistence.port';
+import { missingDashboardDefinitions } from '../domain/missing-dashboard-definitions';
 
 @Injectable()
 export class PrismaWorkspacePersistence implements WorkspacePersistence {
@@ -66,5 +68,73 @@ export class PrismaWorkspacePersistence implements WorkspacePersistence {
       where: { userId_organizationId: { userId, organizationId } },
       select: { userId: true, organizationId: true, role: true, active: true },
     });
+  }
+
+  async getDashboardSnapshot(organizationId: string, now: Date): Promise<WorkspaceDashboardSnapshot | null> {
+    const workspace = await this.db.organization.findUnique({
+      where: { id: organizationId },
+      select: { id: true, name: true, unitName: true, timezone: true },
+    });
+    if (!workspace) return null;
+
+    const upcomingWindowEnd = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const [total, active, onLeave, upcomingCount, upcomingItems, departments, employees, shiftTypes, rules] = await Promise.all([
+      this.db.employee.count({ where: { organizationId } }),
+      this.db.employee.count({ where: { organizationId, active: true } }),
+      this.db.employee.count({
+        where: {
+          organizationId,
+          active: true,
+          leaves: { some: { organizationId, status: 'APPROVED', startsAt: { lte: now }, endsAt: { gte: now } } },
+        },
+      }),
+      this.db.shiftInstance.count({
+        where: {
+          organizationId,
+          startsAt: { gte: now, lt: upcomingWindowEnd },
+          schedule: { organizationId, status: { in: ['READY', 'PUBLISHED'] } },
+        },
+      }),
+      this.db.shiftInstance.findMany({
+        where: {
+          organizationId,
+          startsAt: { gte: now, lt: upcomingWindowEnd },
+          schedule: { organizationId, status: { in: ['READY', 'PUBLISHED'] } },
+        },
+        select: {
+          id: true,
+          startsAt: true,
+          endsAt: true,
+          requiredCount: true,
+          shiftType: { select: { name: true } },
+          schedule: { select: { name: true } },
+          assignments: { where: { organizationId }, select: { id: true } },
+        },
+        orderBy: { startsAt: 'asc' },
+        take: 5,
+      }),
+      this.db.department.count({ where: { organizationId } }),
+      this.db.employee.count({ where: { organizationId } }),
+      this.db.shiftType.count({ where: { organizationId } }),
+      this.db.ruleConfiguration.count({ where: { organizationId } }),
+    ]);
+
+    return {
+      workspace,
+      personnel: { total, active, onLeave },
+      upcomingShifts: {
+        count: upcomingCount,
+        items: upcomingItems.map((shift) => ({
+          id: shift.id,
+          startsAt: shift.startsAt,
+          endsAt: shift.endsAt,
+          shiftName: shift.shiftType.name,
+          scheduleName: shift.schedule.name,
+          requiredCount: shift.requiredCount,
+          assignedCount: shift.assignments.length,
+        })),
+      },
+      missingDefinitions: missingDashboardDefinitions({ departments, employees, shiftTypes, rules }),
+    };
   }
 }

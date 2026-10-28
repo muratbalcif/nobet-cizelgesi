@@ -17,6 +17,8 @@ type SessionStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'error';
 interface SessionContextValue {
   status: SessionStatus;
   workspaces: WorkspaceSummary[];
+  activeWorkspaceId?: string;
+  setActiveWorkspace(id: string): void;
   refreshSession(): Promise<void>;
   logout(): Promise<void>;
   error?: ApiProblemError;
@@ -28,6 +30,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [status, setStatus] = useState<SessionStatus>('loading');
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>();
   const [error, setError] = useState<ApiProblemError>();
   const refreshInFlight = useRef<Promise<void> | null>(null);
 
@@ -53,6 +56,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         }
         if (!Array.isArray(payload.workspaces)) throw new ApiProblemError(502, 'INVALID_API_RESPONSE');
         setWorkspaces(payload.workspaces);
+        setActiveWorkspaceId((current) => payload.workspaces!.some((workspace) => workspace.id === current)
+          ? current
+          : payload.workspaces![0]?.id);
         setStatus('authenticated');
       } catch (cause) {
         setError(cause instanceof ApiProblemError ? cause : new ApiProblemError(502, 'API_UNAVAILABLE'));
@@ -67,12 +73,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
     setWorkspaces([]);
+    setActiveWorkspaceId(undefined);
     setStatus('unauthenticated');
     router.replace('/login');
   }, [router]);
 
   useEffect(() => { void refreshSession(); }, [refreshSession]);
-  const value = useMemo(() => ({ status, workspaces, refreshSession, logout, error }), [status, workspaces, refreshSession, logout, error]);
+  const setActiveWorkspace = useCallback((id: string) => {
+    if (workspaces.some((workspace) => workspace.id === id)) setActiveWorkspaceId(id);
+  }, [workspaces]);
+  const value = useMemo(() => ({ status, workspaces, activeWorkspaceId, setActiveWorkspace, refreshSession, logout, error }), [status, workspaces, activeWorkspaceId, setActiveWorkspace, refreshSession, logout, error]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 
