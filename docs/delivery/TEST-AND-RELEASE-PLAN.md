@@ -1,5 +1,5 @@
 # Test and Release Plan — Healthcare MVP
-Version 1.0 | 2026-10-28 | Planning artefact — no tests executed yet
+Version 1.1 | 2026-10-28 | Planning artefact — no tests executed yet
 
 ## Test levels / quality gates
 - Static: strict TS, eslint boundary rules, format, dependency and secrets scanning, license review; Prisma format/validate, SQL migration test.
@@ -28,6 +28,14 @@ UAT-12 Failed queue after committed publication -> outbox retries, exactly one b
 UAT-13 CSV malformed dates/duplicates -> preview warns, no silent rows lost; spreadsheet injection escaped.
 UAT-14 Restored backup preserves published revisions and audit consistency.
 UAT-15 Generated result with mismatched snapshot hash rejected.
+
+## Cross-unit staffing acceptance (ADR-009)
+UAT-16 A manager uses only own-unit roster without any cross-unit setup.
+UAT-17 A manager registers emergency temporary cover with source-unit label, assignment interval and confirmation; home-unit affiliation is not modified.
+UAT-18 Two independent workspaces with identical hospital labels remain isolated; guessed IDs do not grant access.
+UAT-19 External person appears as TEMPORARY_COVER in calendar and exported output; source-unit approval and cross-unit conflicts are marked UNVERIFIED until authorized proof exists.
+UAT-20 Cancelling a temporary cover invalidates the draft and preserves prior published revisions.
+UAT-21 Shared-directory release/accept and verified cross-unit overlaps are future-stage tests; cannot be marked passed in MVP.
 
 ## Test data / fixtures
 - Small deterministic: 4 people x 7 days, explicitly hand-verifiable.
