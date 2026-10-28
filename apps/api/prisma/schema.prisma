@@ -7,10 +7,30 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-enum Profession { DOCTOR NURSE MIDWIFE TECHNICIAN OTHER }
-enum ScheduleStatus { DRAFT GENERATING READY PUBLISHED ARCHIVED }
-enum LeaveStatus { REQUESTED APPROVED REJECTED }
-enum AssignmentSource { GENERATED MANUAL SWAP }
+enum Profession {
+  DOCTOR
+  NURSE
+  MIDWIFE
+  TECHNICIAN
+  OTHER
+}
+enum ScheduleStatus {
+  DRAFT
+  GENERATING
+  READY
+  PUBLISHED
+  ARCHIVED
+}
+enum LeaveStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+}
+enum AssignmentSource {
+  GENERATED
+  MANUAL
+  SWAP
+}
 
 model Organization {
   id        String   @id @default(uuid())
