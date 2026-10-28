@@ -17,6 +17,12 @@ export class IdentityController {
   }
 
   @HttpCode(200)
+  @Post('refresh')
+  refresh(@Body() body: unknown) {
+    return this.identity.refresh(body);
+  }
+
+  @HttpCode(200)
   @Post('logout')
   logout(@Headers('authorization') authorization?: string) {
     return this.identity.logout(authorization);
