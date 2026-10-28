@@ -51,7 +51,9 @@ model Session {
   id        String @id @default(uuid())
   userId    String
   tokenHash String @unique
+  refreshTokenHash String? @unique
   expiresAt DateTime
+  refreshExpiresAt DateTime?
   revokedAt DateTime?
   createdAt DateTime @default(now())
   user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -83,6 +85,8 @@ model Organization {
   shiftTypes ShiftType[]
   rules RuleConfiguration[]
   memberships WorkspaceMembership[]
+  auditEntries AuditEntry[]
+  outboxEvents OutboxEvent[]
 }
 
 model Department {
@@ -197,4 +201,31 @@ model RuleConfiguration {
   parameters Json
   organization Organization @relation(fields: [organizationId], references: [id])
   @@unique([organizationId, code])
+}
+
+model AuditEntry {
+  id String @id @default(uuid())
+  organizationId String
+  actorUserId String
+  action String
+  resourceType String
+  resourceId String
+  occurredAt DateTime @default(now())
+  metadata Json?
+  organization Organization @relation(fields: [organizationId], references: [id])
+  @@index([organizationId, occurredAt])
+}
+
+model OutboxEvent {
+  id String @id @default(uuid())
+  organizationId String
+  eventType String
+  aggregateId String
+  payload Json
+  occurredAt DateTime @default(now())
+  deliveredAt DateTime?
+  attempts Int @default(0)
+  organization Organization @relation(fields: [organizationId], references: [id])
+  @@index([deliveredAt, occurredAt])
+  @@index([organizationId, occurredAt])
 }
