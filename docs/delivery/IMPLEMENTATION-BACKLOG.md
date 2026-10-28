@@ -1,5 +1,5 @@
 # Implementation Backlog — Healthcare MVP
-Version 1.0 | 2026-10-28 | All items are TODO (not implemented)
+Version 1.1 | 2026-10-28 | All items are TODO (not implemented)
 Priority P0 critical foundation, P1 MVP capability, P2 pilot launch/quality, P3 post-MVP. Dependencies refer to IDs. Estimates are **relative points** for prioritization, not delivery promises. Acceptance is required before moving to Done.
 
 ## Phase F0 — Architecture, reproducible bootstrap, security foundations
@@ -17,12 +17,12 @@ Priority P0 critical foundation, P1 MVP capability, P2 pilot launch/quality, P3 
 ## Phase F1 — Hospital and workforce master data
 | ID | P | SP | Task | Depends on | Acceptance evidence |
 |---|---|---:|---|---|---|
-| ORG-001 | P1 | 5 | Organization, department CRUD and user scope assignment | SEC-002 | org/department E2E |
+| ORG-001 | P1 | 5 | Self-service single-unit workspace creation and edit, optional hospital display name | SEC-002 | creator can start without hospital admin; duplicate hospital names isolated |
 | STAFF-001 | P1 | 8 | Employee, profession, skill, team, active status, FTE | ORG-001 | invalid skill and tenant errors tested |
 | STAFF-002 | P1 | 5 | CSV bulk preview/commit; XLSX optional | STAFF-001 | duplicate and bad row diagnostics; no partial untracked import |
 | AVAIL-001 | P1 | 5 | Approved leave and unavailability; availability preferences | STAFF-001 | approved absence blocks assignment |
 | SHIFT-001 | P1 | 8 | Shift types and coverage demand for actual dates | ORG-001 | overnight intervals and qualified coverage validated |
-| WEB-001 | P1 | 8 | Web app shell, secure login, org switcher, hospital/department screens | SEC-002 | role-aware navigation and E2E critical path |
+| WEB-001 | P1 | 8 | Web app shell, signup, unit-first onboarding, workspace switcher | SEC-002,ORG-001 | manager creates own roster without hospital admin or employee logins |
 | WEB-002 | P1 | 8 | Staff roster/import, absence, shift and coverage screens | STAFF-002,AVAIL-001,SHIFT-001 | forms validated, accessible and responsive |
 
 ## Phase F2 — Rules, schedule aggregate and optimization
@@ -50,6 +50,12 @@ Priority P0 critical foundation, P1 MVP capability, P2 pilot launch/quality, P3 
 | PERF-001 | P2 | 5 | 50 staff / 31 day benchmark and concurrent load tests | SOLVER-003,OBS-001 | reproducible report, thresholds assessed |
 | SEC-004 | P2 | 5 | Threat model, IDOR regression, privacy/export and data retention review | SEC-002,EXPORT-001 | signed-off security checklist |
 | PILOT-001 | P2 | 8 | Pilot datasets, UAT scripts, training and feedback triage | WEB-004,EXPORT-001,OPS-003,SEC-004 | pilot signoff incl infeasible scenario |
+
+## Unit-first nonfunctional acceptance
+- Two self-service managers entering identical hospital and unit names must have independent workspaces and strict tenant isolation.
+- Creator workspace ownership and audit creation must be one atomic transaction.
+- Schedule publish in app must never be displayed as institutional approval.
+- No hospital administrator or employee login is required for first roster.
 
 ## Post-MVP
 | ID | P | Work |
