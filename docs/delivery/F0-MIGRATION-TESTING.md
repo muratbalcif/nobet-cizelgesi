@@ -25,3 +25,10 @@ From repo root with Node 22, Postgres 16 and npm:
 7. npm run test:integration --workspace @nobet/api
 
 On failure: preserve logs, compare schema with migration, fix in a reviewable commit. Do not mark complete based only on checked-in YAML.
+
+## GitHub Actions verification checkpoint (2026-10-28)
+- Workflow run 40717148632, job 122917821188: concluded FAILURE.
+- GitHub API returned an empty job step list; downloadable logs returned BlobNotFound (404).
+- Cannot attribute failure to app compilation/migration or infrastructure/billing with available evidence. Check Actions run page and Billing & plans; once steps run, collect actual errors and resolve.
+- Tests and SQL migration are **authored but not passed**. No database migrated by this change.
+- Before merging, verify fresh-db migration, Prisma-generated DDL parity, typecheck, build, unit and integration tests. On any discrepancy, correct baseline migration before real data is introduced.
