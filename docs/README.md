@@ -22,3 +22,9 @@ ARCH-001 -> ARCH-002 -> TEST-001 / OPS-001 -> SEC-001 -> SEC-002 -> SEC-003. Do 
 
 ## Next stakeholder decisions
 Confirm first healthcare pilot profile, duty patterns, publication approval owner, organization membership invitations, legal policy values and acceptable retention periods. Document policy choices with versioned profiles, not implicit constants.
+
+## F0 testing
+- [Local test runbook](delivery/F0-TEST-RUNBOOK.md)
+- [Current implementation checkpoint](delivery/F0-IMPLEMENTATION-STATUS.md)
+- [Identity/workspace security checkpoint](delivery/F0-IDENTITY-WORKSPACE-STATUS.md)
+The implementation remains a **test candidate**, not approved for internet-facing production until CI, migrations, security and restore verification are completed.
