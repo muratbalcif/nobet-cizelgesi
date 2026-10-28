@@ -3,8 +3,12 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   api:
     runs-on: ubuntu-latest
@@ -31,17 +35,33 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      # Temporary bootstrap; after a verified lockfile is committed change to npm ci.
       - name: Install workspace dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
+      - name: Verify npm package signatures
+        run: npm audit signatures
+      - name: Audit dependencies
+        # Keep known high findings visible in the job log while preventing
+        # critical vulnerabilities from passing the required PR check.
+        run: npm audit --audit-level=critical
       - name: Generate Prisma client
         run: npm exec --workspace @nobet/api -- prisma generate
+      - name: Check Prisma schema formatting
+        run: |
+          cp apps/api/prisma/schema.prisma /tmp/prisma-schema.before.prisma
+          npm exec --workspace @nobet/api -- prisma format --schema prisma/schema.prisma
+          cmp --silent /tmp/prisma-schema.before.prisma apps/api/prisma/schema.prisma
       - name: Validate Prisma schema
         run: npm exec --workspace @nobet/api -- prisma validate
-      - name: Apply reviewed baseline migration to fresh database
+      - name: Apply all reviewed migrations to fresh database
         run: npm exec --workspace @nobet/api -- prisma migrate deploy
       - name: Verify migration status
         run: npm exec --workspace @nobet/api -- prisma migrate status
+      - name: Check database and Prisma schema parity
+        run: >-
+          npm exec --workspace @nobet/api -- prisma migrate diff
+          --from-url "$DATABASE_URL"
+          --to-schema-datamodel prisma/schema.prisma
+          --exit-code
       - name: Boundary rule checks
         run: npm run check:boundaries
       - name: Compile and typecheck

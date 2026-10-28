@@ -1,27 +1,35 @@
-import { Body, Controller, Get, Headers, Param, Post, UseGuards } from '@nestjs/common';
-import { SessionGuard } from '../../../shared/security/session.guard';
-import { WorkspacePermissionGuard, RequireWorkspacePermission } from '../../../shared/security/workspace-permission.guard';
+import { Body, Controller, Get, Param, Post, Req } from '@nestjs/common';
+import { RequestContext } from '../../../shared/http/request-context';
+import { ActorContext } from '../application/actor-context';
 import { WorkspacesService } from '../application/workspaces.service';
+import { Authenticated, CurrentActor, WorkspacePermission } from './access.decorators';
+import { CreateWorkspaceDto } from './create-workspace.dto';
+
+interface RequestWithContext extends RequestContext {}
 
 @Controller('workspaces')
-@UseGuards(SessionGuard)
 export class WorkspacesController {
   constructor(private readonly workspaces: WorkspacesService) {}
 
+  @Authenticated()
   @Post()
-  create(@Headers('authorization') authorization: string | undefined, @Body() body: unknown) {
-    return this.workspaces.create(authorization, body);
+  create(
+    @CurrentActor() actor: ActorContext,
+    @Body() body: CreateWorkspaceDto,
+    @Req() request: RequestWithContext,
+  ) {
+    return this.workspaces.create(actor, body, request);
   }
 
+  @Authenticated()
   @Get()
-  list(@Headers('authorization') authorization?: string) {
-    return this.workspaces.list(authorization);
+  list(@CurrentActor() actor: ActorContext) {
+    return this.workspaces.list(actor);
   }
 
+  @WorkspacePermission('schedule:read')
   @Get(':workspaceId')
-  @RequireWorkspacePermission('schedule:read')
-  @UseGuards(WorkspacePermissionGuard)
-  detail(@Headers('authorization') authorization: string | undefined, @Param('workspaceId') workspaceId: string) {
-    return this.workspaces.detail(authorization, workspaceId);
+  detail(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string) {
+    return this.workspaces.detail(actor, workspaceId);
   }
 }

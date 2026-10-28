@@ -1,0 +1,70 @@
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { RequestWithContext } from './request-context';
+
+interface ProblemResponse {
+  status(code: number): ProblemResponse;
+  type(contentType: string): ProblemResponse;
+  json(body: Record<string, unknown>): void;
+}
+
+const titles: Record<number, string> = {
+  [HttpStatus.BAD_REQUEST]: 'Bad Request',
+  [HttpStatus.UNAUTHORIZED]: 'Unauthorized',
+  [HttpStatus.FORBIDDEN]: 'Forbidden',
+  [HttpStatus.NOT_FOUND]: 'Not Found',
+  [HttpStatus.CONFLICT]: 'Conflict',
+  [HttpStatus.TOO_MANY_REQUESTS]: 'Too Many Requests',
+  [HttpStatus.SERVICE_UNAVAILABLE]: 'Service Unavailable',
+};
+
+@Catch()
+export class ApiExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(ApiExceptionFilter.name);
+
+  catch(exception: unknown, host: ArgumentsHost): void {
+    const http = host.switchToHttp();
+    const request = http.getRequest<RequestWithContext>();
+    const response = http.getResponse<ProblemResponse>();
+    const status = exception instanceof HttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
+    const code = this.safeCode(exception, status);
+    const requestId = request.requestId ?? randomUUID();
+    const correlationId = request.correlationId ?? requestId;
+    const route = request.route?.path ? `${request.baseUrl ?? ''}${request.route.path}` : 'unmatched';
+    const logRecord = JSON.stringify({
+      event: 'api.request.failed',
+      requestId,
+      correlationId,
+      method: request.method,
+      route,
+      status,
+      code,
+    });
+    if (status >= 500) this.logger.error(logRecord);
+    else this.logger.warn(logRecord);
+    response.status(status).type('application/problem+json').json({
+      type: 'about:blank',
+      title: titles[status] ?? (status >= 500 ? 'Internal Server Error' : 'Request Failed'),
+      status,
+      code,
+      requestId,
+      correlationId,
+    });
+  }
+
+  private safeCode(exception: unknown, status: number): string {
+    if (status >= 500) return 'INTERNAL_SERVER_ERROR';
+    if (exception instanceof HttpException) {
+      const body = exception.getResponse();
+      const candidate = typeof body === 'string'
+        ? body
+        : typeof body === 'object' && body !== null && 'code' in body
+          ? body.code
+          : typeof body === 'object' && body !== null && 'message' in body
+            ? body.message
+            : undefined;
+      if (typeof candidate === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(candidate)) return candidate;
+    }
+    return status === 400 ? 'BAD_REQUEST' : status === 401 ? 'UNAUTHORIZED' : status === 403 ? 'FORBIDDEN' : 'REQUEST_FAILED';
+  }
+}

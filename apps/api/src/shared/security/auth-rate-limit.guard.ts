@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, Injectable, TooManyRequestsException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { PrismaService } from '../database/prisma.service';
 
@@ -19,13 +19,13 @@ export class AuthRateLimitGuard implements CanActivate {
     const remoteIp = request.ip ?? request.socket?.remoteAddress ?? 'unknown';
     const ipKey = this.key('ip:' + remoteIp + ':' + route);
     const ipHits = await this.increment(ipKey);
-    if (ipHits > 30) throw new TooManyRequestsException('AUTH_RATE_LIMIT');
+    if (ipHits > 30) throw new HttpException('AUTH_RATE_LIMIT', HttpStatus.TOO_MANY_REQUESTS);
 
     // Also limit attempts against the same account from distributed source IPs.
     if (typeof request.body?.email === 'string') {
       const email = request.body.email.trim().toLowerCase().slice(0, 254);
       const accountHits = await this.increment(this.key('account:' + email + ':' + route));
-      if (accountHits > 10) throw new TooManyRequestsException('AUTH_RATE_LIMIT');
+      if (accountHits > 10) throw new HttpException('AUTH_RATE_LIMIT', HttpStatus.TOO_MANY_REQUESTS);
     }
     return true;
   }

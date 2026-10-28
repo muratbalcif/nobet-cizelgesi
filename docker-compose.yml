@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: nobet
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-localdev}
     ports:
-      - "127.0.0.1:55433:5432"
+      - "127.0.0.1:55434:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:

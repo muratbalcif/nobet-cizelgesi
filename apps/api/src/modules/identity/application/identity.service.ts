@@ -1,129 +1,277 @@
-import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { PrismaService } from '../../../shared/database/prisma.service';
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Inject,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { hashPassword, verifyPassword } from '../domain/password';
+import { AUTH_RATE_LIMITS, hashRateLimitKey, hashRateLimitSubject } from '../domain/auth-rate-limit';
+import { createOpaqueToken, hashToken, isUnexpired } from '../domain/auth-token';
+import { IDENTITY_EMAIL_SENDER, IdentityEmailSender } from './identity-email-sender.port';
+import { IdentitySessionVerifier } from './identity-session.port';
+import {
+  IDENTITY_PERSISTENCE,
+  IdentityActionPurpose,
+  IdentityPersistence,
+} from './identity-persistence.port';
 
-const ACCESS_MS = 15 * 60 * 1000;
-const REFRESH_MS = 7 * 24 * 60 * 60 * 1000;
+const ACCESS_TOKEN_MS = 15 * 60 * 1000;
+const REFRESH_TOKEN_MS = 30 * 24 * 60 * 60 * 1000;
+const VERIFICATION_TOKEN_MS = 24 * 60 * 60 * 1000;
+const PASSWORD_RESET_TOKEN_MS = 60 * 60 * 1000;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DUMMY_PASSWORD_HASH =
+  'scrypt$00000000000000000000000000000000$2a3ef513fc1c8f560cfd8fabcea90f1f30a556acbd23e93fb0de5ffab0fb6a2d472b1a3ea45cf45815ac2bca4b8a33967380b65446a821d5aa8da908bad98f10';
 
 @Injectable()
-export class IdentityService {
-  constructor(private readonly db: PrismaService) {}
+export class IdentityService implements IdentitySessionVerifier {
+  constructor(
+    @Inject(IDENTITY_PERSISTENCE) private readonly store: IdentityPersistence,
+    @Inject(IDENTITY_EMAIL_SENDER) private readonly emailSender: IdentityEmailSender,
+  ) {}
 
-  async register(body: unknown) {
+  async register(body: unknown, ip = 'unknown') {
     const fields = this.credentials(body);
-    if (fields.password.length < 12) throw new BadRequestException('PASSWORD_LENGTH_INVALID');
-    const passwordHash = await hashPassword(fields.password);
-    try {
-      const user = await this.db.user.create({ data: { email: fields.email, passwordHash } });
-      return this.createSession(user.id);
-    } catch (error: unknown) {
-      if (this.isUniqueConstraint(error)) throw new ConflictException('REGISTRATION_UNAVAILABLE');
-      throw error;
-    }
+    this.validateNewPassword(fields.password);
+    await this.limit('register', fields.email, ip);
+
+    const user = await this.store.createUser(fields.email, await hashPassword(fields.password));
+    if (user) await this.sendAction(user.id, fields.email, 'EMAIL_VERIFICATION');
+    // Keep both response and status identical for new and existing addresses.
+    return { message: 'If the address can be registered, a verification email will be sent.' };
   }
 
-  async login(body: unknown) {
+  async login(body: unknown, ip = 'unknown') {
     const fields = this.credentials(body);
-    const user = await this.db.user.findUnique({ where: { email: fields.email } });
-    if (!user || !(await verifyPassword(fields.password, user.passwordHash))) {
+    await this.limit('login', fields.email, ip);
+    const user = await this.store.findUserByEmail(fields.email);
+    const passwordMatches = await verifyPassword(fields.password, user?.passwordHash ?? DUMMY_PASSWORD_HASH);
+    if (!user || !passwordMatches || !user.emailVerifiedAt) {
       throw new UnauthorizedException('INVALID_CREDENTIALS');
     }
-    return this.createSession(user.id);
+    return this.createSessionPair(user.id);
+  }
+
+  async verifyEmail(body: unknown, ip = 'unknown') {
+    const token = this.actionToken(body);
+    await this.limit('verifyEmail', hashToken(token), ip);
+    const action = await this.store.findActionToken(hashToken(token));
+    const now = new Date();
+    if (!action || action.purpose !== 'EMAIL_VERIFICATION' || action.consumedAt || !isUnexpired(action.expiresAt, now)) {
+      throw new UnauthorizedException('ACTION_TOKEN_INVALID');
+    }
+    if (!(await this.store.consumeEmailVerification(action.id, action.userId, now))) {
+      throw new UnauthorizedException('ACTION_TOKEN_INVALID');
+    }
+    return { success: true };
+  }
+
+  async resendVerification(body: unknown, ip = 'unknown') {
+    const email = this.email(body);
+    await this.limit('resendVerification', email, ip);
+    const user = await this.store.findUserByEmail(email);
+    if (user && !user.emailVerifiedAt) await this.sendAction(user.id, email, 'EMAIL_VERIFICATION');
+    return { message: 'If the account needs verification, an email will be sent.' };
+  }
+
+  async requestPasswordReset(body: unknown, ip = 'unknown') {
+    const email = this.email(body);
+    await this.limit('passwordForgot', email, ip);
+    const user = await this.store.findUserByEmail(email);
+    if (user) await this.sendAction(user.id, email, 'PASSWORD_RESET');
+    return { message: 'If an account exists, a password reset email will be sent.' };
+  }
+
+  async resetPassword(body: unknown, ip = 'unknown') {
+    const data = this.object(body);
+    const token = this.actionToken(data);
+    if (typeof data.password !== 'string') throw new BadRequestException('INVALID_CREDENTIALS_FORMAT');
+    this.validateNewPassword(data.password);
+    await this.limit('passwordReset', hashToken(token), ip);
+    const action = await this.store.findActionToken(hashToken(token));
+    const now = new Date();
+    if (!action || action.purpose !== 'PASSWORD_RESET' || action.consumedAt || !isUnexpired(action.expiresAt, now)) {
+      throw new UnauthorizedException('ACTION_TOKEN_INVALID');
+    }
+    const changed = await this.store.resetPassword(action.id, action.userId, await hashPassword(data.password), now);
+    if (!changed) throw new UnauthorizedException('ACTION_TOKEN_INVALID');
+    return { success: true };
+  }
+
+  async refresh(body: unknown, ip = 'unknown') {
+    const data = this.object(body);
+    const token = this.bearerToken(data.refreshToken);
+    await this.limit('refresh', hashToken(token), ip);
+    const now = new Date();
+    const current = await this.store.findRefreshTokenByHash(hashToken(token));
+    if (!current) throw new UnauthorizedException('REFRESH_TOKEN_INVALID');
+    if (current.consumedAt || current.revokedAt) {
+      await this.store.revokeRefreshFamily(current.familyId, now);
+      throw new UnauthorizedException('REFRESH_TOKEN_REUSED');
+    }
+    if (!isUnexpired(current.expiresAt, now) || current.sessionRevokedAt) {
+      throw new UnauthorizedException('REFRESH_TOKEN_INVALID');
+    }
+
+    const accessToken = createOpaqueToken();
+    const refreshToken = createOpaqueToken();
+    const accessExpiresAt = new Date(now.getTime() + ACCESS_TOKEN_MS);
+    const refreshExpiresAt = current.expiresAt;
+    const rotated = await this.store.rotateRefreshToken(
+      current.id,
+      current.sessionId,
+      current.familyId,
+      hashToken(accessToken),
+      accessExpiresAt,
+      hashToken(refreshToken),
+      refreshExpiresAt,
+      now,
+    );
+    if (!rotated) throw new UnauthorizedException('REFRESH_TOKEN_REUSED');
+    return this.tokenResponse(accessToken, refreshToken, accessExpiresAt, refreshExpiresAt);
   }
 
   async requireUser(authorization: string | undefined): Promise<string> {
-    const token = this.accessToken(authorization);
-    const session = await this.db.session.findUnique({
-      where: { tokenHash: this.digest(token) },
-      select: { userId: true, expiresAt: true, revokedAt: true },
-    });
-    if (!session || session.revokedAt || session.expiresAt <= new Date()) {
+    const token = authorization?.match(/^Bearer ([a-f0-9]{64})$/i)?.[1];
+    if (!token) throw new UnauthorizedException('AUTH_REQUIRED');
+    const session = await this.store.findSessionByAccessTokenHash(hashToken(token));
+    if (!session || session.revokedAt || !isUnexpired(session.expiresAt)) {
       throw new UnauthorizedException('SESSION_INVALID');
     }
     return session.userId;
   }
 
-  async refresh(body: unknown) {
-    if (typeof body !== 'object' || !body || Array.isArray(body)) throw new UnauthorizedException('REFRESH_INVALID');
-    const value = (body as Record<string, unknown>).refreshToken;
-    if (typeof value !== 'string' || !/^[0-9a-f-]{36}\.[a-f0-9]{64}$/.test(value)) {
-      throw new UnauthorizedException('REFRESH_INVALID');
+  async logout(authorization: string | undefined, body?: unknown): Promise<{ success: true }> {
+    const accessToken = authorization?.match(/^Bearer ([a-f0-9]{64})$/i)?.[1];
+    let sessionId: string | null = null;
+    if (accessToken) {
+      await this.requireUser(authorization);
+      const session = await this.store.findSessionByAccessTokenHash(hashToken(accessToken));
+      sessionId = session?.id ?? null;
+    } else if (body && typeof body === 'object' && !Array.isArray(body)) {
+      const refreshToken = (body as Record<string, unknown>).refreshToken;
+      if (typeof refreshToken === 'string' && /^[a-f0-9]{64}$/i.test(refreshToken)) {
+        sessionId = await this.store.findSessionIdByRefreshTokenHash(hashToken(refreshToken));
+      }
     }
-    const sessionId = value.slice(0, 36);
-    const current = await this.db.session.findUnique({
-      where: { id: sessionId },
-      select: { refreshTokenHash: true, refreshExpiresAt: true, revokedAt: true },
-    });
-    if (!current || current.revokedAt || !current.refreshTokenHash) throw new UnauthorizedException('REFRESH_INVALID');
-    const suppliedHash = this.digest(value);
-    if (!this.hashesEqual(current.refreshTokenHash, suppliedHash)) {
-      await this.db.session.updateMany({ where: { id: sessionId }, data: { revokedAt: new Date() } });
-      throw new UnauthorizedException('REFRESH_REUSE_DETECTED');
-    }
-    if (!current.refreshExpiresAt || current.refreshExpiresAt <= new Date()) {
-      throw new UnauthorizedException('REFRESH_EXPIRED');
-    }
-    const token = randomBytes(32).toString('hex');
-    const refreshToken = sessionId + '.' + randomBytes(32).toString('hex');
-    const accessExpires = new Date(Date.now() + ACCESS_MS);
-    const updated = await this.db.session.updateMany({
-      where: { id: sessionId, refreshTokenHash: suppliedHash, revokedAt: null, refreshExpiresAt: { gt: new Date() } },
-      data: { tokenHash: this.digest(token), refreshTokenHash: this.digest(refreshToken), expiresAt: accessExpires },
-    });
-    if (updated.count !== 1) throw new UnauthorizedException('REFRESH_CONFLICT');
-    return { accessToken: token, refreshToken, tokenType: 'Bearer', expiresAt: accessExpires.toISOString() };
-  }
-
-  async logout(authorization: string | undefined): Promise<{ success: true }> {
-    const token = this.accessToken(authorization);
-    await this.requireUser(authorization);
-    await this.db.session.update({
-      where: { tokenHash: this.digest(token) },
-      data: { revokedAt: new Date() },
-    });
+    if (!sessionId) throw new UnauthorizedException('AUTH_REQUIRED');
+    await this.store.revokeSession(sessionId, new Date());
     return { success: true };
   }
 
-  private async createSession(userId: string) {
-    const token = randomBytes(32).toString('hex');
-    const sessionId = randomUUID();
-    const refreshToken = sessionId + '.' + randomBytes(32).toString('hex');
-    const expiresAt = new Date(Date.now() + ACCESS_MS);
-    const refreshExpiresAt = new Date(Date.now() + REFRESH_MS);
-    await this.db.session.create({
-      data: { id: sessionId, userId, tokenHash: this.digest(token), refreshTokenHash: this.digest(refreshToken), expiresAt, refreshExpiresAt },
-    });
-    return { accessToken: token, refreshToken, tokenType: 'Bearer', expiresAt: expiresAt.toISOString() };
+  private async createSessionPair(userId: string) {
+    const accessToken = createOpaqueToken();
+    const refreshToken = createOpaqueToken();
+    const now = new Date();
+    const accessExpiresAt = new Date(now.getTime() + ACCESS_TOKEN_MS);
+    const refreshExpiresAt = new Date(now.getTime() + REFRESH_TOKEN_MS);
+    await this.store.createSessionPair(
+      userId,
+      hashToken(accessToken),
+      accessExpiresAt,
+      randomUUID(),
+      hashToken(refreshToken),
+      refreshExpiresAt,
+    );
+    return this.tokenResponse(accessToken, refreshToken, accessExpiresAt, refreshExpiresAt);
   }
 
-  private accessToken(authorization: string | undefined) {
-    const token = authorization?.match(/^Bearer ([a-f0-9]{64})$/i)?.[1];
-    if (!token) throw new UnauthorizedException('AUTH_REQUIRED');
-    return token;
+  private tokenResponse(accessToken: string, refreshToken: string, accessExpiresAt: Date, refreshExpiresAt: Date) {
+    return {
+      accessToken,
+      refreshToken,
+      tokenType: 'Bearer',
+      expiresAt: accessExpiresAt.toISOString(),
+      refreshExpiresAt: refreshExpiresAt.toISOString(),
+    };
+  }
+
+  private async sendAction(userId: string, email: string, purpose: IdentityActionPurpose): Promise<void> {
+    const token = createOpaqueToken();
+    const now = new Date();
+    const ttl = purpose === 'EMAIL_VERIFICATION' ? VERIFICATION_TOKEN_MS : PASSWORD_RESET_TOKEN_MS;
+    await this.store.createActionToken(userId, purpose, hashToken(token), new Date(now.getTime() + ttl), now);
+    if (purpose === 'EMAIL_VERIFICATION') await this.emailSender.sendVerificationEmail(email, token);
+    else await this.emailSender.sendPasswordResetEmail(email, token);
+  }
+
+  private async limit(
+    operation: keyof typeof AUTH_RATE_LIMITS,
+    subject: string,
+    ip: string,
+  ): Promise<void> {
+    const policy = AUTH_RATE_LIMITS[operation];
+    const now = new Date();
+    const resetBefore = new Date(now.getTime() - policy.windowMs);
+    const purgeBefore = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const ipSubject = `ip:${ip || 'unknown'}`;
+    const ipCount = await this.store.consumeRateLimitBucket(
+      hashRateLimitKey(`${operation}:ip`, ipSubject, ''),
+      hashRateLimitSubject(ipSubject),
+      `${operation}:ip`,
+      now,
+      resetBefore,
+      purgeBefore,
+    );
+    if (ipCount > policy.ipAttempts) {
+      throw new HttpException('RATE_LIMITED', HttpStatus.TOO_MANY_REQUESTS);
+    }
+    const subjectCount = await this.store.consumeRateLimitBucket(
+      hashRateLimitKey(operation, subject, ''),
+      hashRateLimitSubject(subject),
+      operation,
+      now,
+      resetBefore,
+      purgeBefore,
+    );
+    if (subjectCount > policy.attempts) {
+      throw new HttpException('RATE_LIMITED', HttpStatus.TOO_MANY_REQUESTS);
+    }
   }
 
   private credentials(body: unknown): { email: string; password: string } {
-    if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new BadRequestException('INVALID_BODY');
-    const data = body as Record<string, unknown>;
-    if (typeof data.email !== 'string' || typeof data.password !== 'string') {
+    const data = this.object(body);
+    if (typeof data.password !== 'string' || data.password.length === 0 || data.password.length > 128) {
       throw new BadRequestException('INVALID_CREDENTIALS_FORMAT');
     }
-    const email = data.email.trim().toLowerCase();
-    if (email.length > 254 || !EMAIL_PATTERN.test(email) || data.password.length > 128 || data.password.length === 0) {
-      throw new BadRequestException('INVALID_CREDENTIALS_FORMAT');
+    return { email: this.normalizedEmail(data.email), password: data.password };
+  }
+
+  private email(body: unknown): string {
+    const data = this.object(body);
+    return this.normalizedEmail(data.email);
+  }
+
+  private normalizedEmail(value: unknown): string {
+    if (typeof value !== 'string') throw new BadRequestException('INVALID_CREDENTIALS_FORMAT');
+    const email = value.trim().toLowerCase();
+    if (email.length > 254 || !EMAIL_PATTERN.test(email)) throw new BadRequestException('INVALID_CREDENTIALS_FORMAT');
+    return email;
+  }
+
+  private validateNewPassword(password: string): void {
+    if (password.length < 12 || password.length > 128) throw new BadRequestException('PASSWORD_LENGTH_INVALID');
+  }
+
+  private actionToken(body: unknown): string {
+    const data = this.object(body);
+    return this.bearerToken(data.token);
+  }
+
+  private bearerToken(value: unknown): string {
+    if (typeof value !== 'string' || !/^[a-f0-9]{64}$/i.test(value)) {
+      throw new BadRequestException('INVALID_TOKEN_FORMAT');
     }
-    return { email, password: data.password };
+    return value.toLowerCase();
   }
 
-  private digest(token: string) { return createHash('sha256').update(token).digest('hex'); }
-
-  private hashesEqual(a: string, b: string) {
-    return /^[a-f0-9]{64}$/.test(a) && timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
-  }
-
-  private isUniqueConstraint(error: unknown): boolean {
-    return typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002';
+  private object(body: unknown): Record<string, unknown> {
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+      throw new BadRequestException('INVALID_BODY');
+    }
+    return body as Record<string, unknown>;
   }
 }
