@@ -64,7 +64,7 @@ ALTER TABLE "Employee" ADD CONSTRAINT "Employee_organizationId_fkey" FOREIGN KEY
  REFERENCES "Organization"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "Employee" ADD CONSTRAINT "Employee_departmentId_organizationId_fkey"
  FOREIGN KEY ("departmentId","organizationId") REFERENCES "Department"("id","organizationId")
- ON DELETE SET NULL ON UPDATE CASCADE;
+ ON DELETE RESTRICT ON UPDATE CASCADE;
 
 CREATE TABLE "EmployeeSkill" (
   "id" TEXT NOT NULL, "organizationId" TEXT NOT NULL, "employeeId" TEXT NOT NULL, "code" TEXT NOT NULL,
