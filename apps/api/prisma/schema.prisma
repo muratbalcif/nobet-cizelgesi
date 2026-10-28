@@ -1,0 +1,139 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Profession { DOCTOR NURSE MIDWIFE TECHNICIAN OTHER }
+enum ScheduleStatus { DRAFT GENERATING READY PUBLISHED ARCHIVED }
+enum LeaveStatus { REQUESTED APPROVED REJECTED }
+enum AssignmentSource { GENERATED MANUAL SWAP }
+
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  timezone  String   @default("Europe/Istanbul")
+  createdAt DateTime @default(now())
+  departments Department[]
+  employees Employee[]
+  schedules Schedule[]
+  shiftTypes ShiftType[]
+  rules RuleConfiguration[]
+}
+
+model Department {
+  id             String @id @default(uuid())
+  organizationId String
+  name           String
+  organization Organization @relation(fields: [organizationId], references: [id])
+  employees Employee[]
+  schedules Schedule[]
+  @@unique([organizationId, name])
+  @@unique([id, organizationId])
+}
+
+model Employee {
+  id             String @id @default(uuid())
+  organizationId String
+  departmentId   String?
+  fullName       String
+  profession     Profession
+  active         Boolean @default(true)
+  organization Organization @relation(fields: [organizationId], references: [id])
+  department Department? @relation(fields: [departmentId, organizationId], references: [id, organizationId])
+  skills EmployeeSkill[]
+  leaves LeaveRequest[]
+  assignments Assignment[]
+  @@unique([id, organizationId])
+  @@index([organizationId, profession, active])
+}
+
+model EmployeeSkill {
+  id String @id @default(uuid())
+  organizationId String
+  employeeId String
+  code String
+  employee Employee @relation(fields: [employeeId, organizationId], references: [id, organizationId])
+  @@unique([employeeId, code])
+}
+
+model LeaveRequest {
+  id String @id @default(uuid())
+  organizationId String
+  employeeId String
+  startsAt DateTime
+  endsAt DateTime
+  status LeaveStatus @default(REQUESTED)
+  employee Employee @relation(fields: [employeeId, organizationId], references: [id, organizationId])
+  @@index([organizationId, startsAt, endsAt])
+}
+
+model ShiftType {
+  id String @id @default(uuid())
+  organizationId String
+  code String
+  name String
+  startMinute Int
+  durationMinutes Int
+  organization Organization @relation(fields: [organizationId], references: [id])
+  instances ShiftInstance[]
+  @@unique([organizationId, code])
+  @@unique([id, organizationId])
+}
+
+model Schedule {
+  id String @id @default(uuid())
+  organizationId String
+  departmentId String
+  name String
+  startDate DateTime @db.Date
+  endDate DateTime @db.Date
+  status ScheduleStatus @default(DRAFT)
+  version Int @default(1)
+  organization Organization @relation(fields: [organizationId], references: [id])
+  department Department @relation(fields: [departmentId, organizationId], references: [id, organizationId])
+  shifts ShiftInstance[]
+  @@unique([id, organizationId])
+}
+
+model ShiftInstance {
+  id String @id @default(uuid())
+  organizationId String
+  scheduleId String
+  shiftTypeId String
+  startsAt DateTime
+  endsAt DateTime
+  requiredCount Int
+  requiredSkillCode String?
+  schedule Schedule @relation(fields: [scheduleId, organizationId], references: [id, organizationId])
+  shiftType ShiftType @relation(fields: [shiftTypeId, organizationId], references: [id, organizationId])
+  assignments Assignment[]
+  @@unique([id, organizationId])
+  @@index([organizationId, startsAt])
+}
+
+model Assignment {
+  id String @id @default(uuid())
+  organizationId String
+  shiftId String
+  employeeId String
+  source AssignmentSource @default(GENERATED)
+  shift ShiftInstance @relation(fields: [shiftId, organizationId], references: [id, organizationId])
+  employee Employee @relation(fields: [employeeId, organizationId], references: [id, organizationId])
+  @@unique([shiftId, employeeId])
+  @@index([organizationId, employeeId])
+}
+
+model RuleConfiguration {
+  id String @id @default(uuid())
+  organizationId String
+  code String
+  enabled Boolean @default(true)
+  hard Boolean @default(true)
+  parameters Json
+  organization Organization @relation(fields: [organizationId], references: [id])
+  @@unique([organizationId, code])
+}
