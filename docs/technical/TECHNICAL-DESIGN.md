@@ -1,9 +1,14 @@
 # Technical Design Document — Healthcare MVP
-Version 1.1 | 2026-10-28 | Proposed implementation design
+Version 1.2 | 2026-10-28 | Proposed implementation design
 Design authority: docs/architecture/adr/ADR-001..ADR-007. This document is a target design, NOT a claim of completed implementation.
 
 ## Primary tenancy/onboarding decision (ADR-008)
 The first user is a hospital **unit manager**. Self-service signup atomically creates a single-unit workspace and grants its creator owner/scheduler/publish permissions, without institutional admin action. The free-text hospital display name is descriptive only: no automatic cross-workspace joining or hospital validation. In-app publish is distinct from official institutional approval. Staff accounts are not required. The Organization tenant in the bootstrap will be exposed as Workspace in the MVP application layer; institution-level structures remain future extensions. Independent workspaces cannot guarantee cross-unit scheduling collision detection.
+
+## Cross-unit staffing design (ADR-009)
+The same user can plan home-unit staff or temporary external emergency cover. Keep workspace as the isolation boundary, never use free-text hospital name to merge memberships or personnel. Extend Workforce with ExternalPerson (tenant-local, minimum details) and temporary source/home affiliation metadata; Scheduling includes TemporaryStaffingRequest and AssignmentKind (HOME, TEMPORARY_COVER), a finite request lifecycle and evidence/verification flags. MVP stores manually confirmed external coverage without reading another workspace. Validation distinguishes VERIFIED vs UNVERIFIED when other unit absences/assignments cannot be accessed; independent-workspace overlap must never appear as a passed check. Rule evaluation must still enforce all verifiable local hard constraints. Linked authorizations, source approval and shared checking will be separate future capability.
+Proposed MVP endpoints: POST /v1/external-persons, POST /v1/temporary-cover-requests, POST /v1/temporary-cover-requests/:id/confirm, POST /v1/temporary-cover-requests/:id/cancel, GET /v1/temporary-cover-requests; all workspace-scoped, audited and revision-aware. Future linked workflow endpoints require explicit scoped grants.
+Test: independently registered hospital names never share data; external cover warnings remain visible in editor/exports; cancellation revises draft; unauthorized cross-tenant request rejected.
 
 ## 1. Deployment topology
 - Web: Next.js + TypeScript UI; server-side session handling where appropriate.
