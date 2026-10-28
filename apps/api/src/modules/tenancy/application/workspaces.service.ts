@@ -23,6 +23,14 @@ export class WorkspacesService {
       await tx.workspaceMembership.create({
         data: { organizationId: workspace.id, userId, role: 'OWNER' },
       });
+      await tx.auditEntry.create({
+        data: { organizationId: workspace.id, actorUserId: userId,
+          action: 'WORKSPACE_CREATED', resourceType: 'Workspace', resourceId: workspace.id },
+      });
+      await tx.outboxEvent.create({
+        data: { organizationId: workspace.id, eventType: 'workspace.created.v1',
+          aggregateId: workspace.id, payload: { workspaceId: workspace.id } },
+      });
       return workspace;
     });
   }
