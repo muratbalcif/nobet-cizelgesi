@@ -6,10 +6,15 @@ Date: 2026-10-28
 - Scheduling pure domain value objects, tenancy role/permission domain policy and unit tests; module boundary static check (ARCH-002 partial; SEC-002 domain-only).
 - GitHub Actions quality workflow and unit tests (OPS-001 / TEST-001 partial).
 
+## Identity & Workspace implementation slice
+- Added User, Session, WorkspaceMembership Prisma models (migration not yet generated or run).
+- Implemented preliminary register/login/logout and self-service workspace creation/list/detail endpoints with database-backed membership lookup.
+- See [F0 identity and workspace status](F0-IDENTITY-WORKSPACE-STATUS.md) for explicit limitations and hardening tasks.
+
 ## Important blockers / deferred work
 - No npm lockfile: package registry was not available to the authoring environment. CI uses npm install temporarily; generate root package-lock.json with npm install on a connected machine, commit it, and replace CI with npm ci --ignore-scripts only when appropriate to build tooling. Verify dependency integrity and audit before release.
 - GitHub Actions workflow is committed, NOT evidence that it ran or passed.
-- Identity, secure session, persisted organization membership, API guards, tenant-scoped DB migration, outbox, integration/E2E test harness are NOT implemented. Do not process real personal data or deploy as production.
+- Identity and membership basic code exists, but secure production auth, reusable API guards, migrations, outbox, integration/E2E harness and internet exposure hardening are NOT implemented. Do not process real personal data or deploy as production.
 - Unit tests validate only elementary interval, overlap, rest and revision transition invariants; not a complete schedule/healthcare legal validator.
 
 ## Local verification commands
