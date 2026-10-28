@@ -1,5 +1,5 @@
 # PRD — Nöbet Çizelgesi / Healthcare MVP
-Version: 1.1 | Date: 2026-10-28 | State: Proposed for product approval
+Version: 1.2 | Date: 2026-10-28 | State: Proposed for product approval
 References: ../architecture/README.md and ADR-001..007.
 
 ## Product vision
@@ -29,6 +29,13 @@ A multi-tenant, auditable healthcare duty-roster SaaS: authorized schedulers ass
 - Draft/ready/published immutable revision history, edit-and-revalidate, publish with authorization, export XLSX and PDF.
 - Audit and operational telemetry with personal data redaction.
 - Initial responsive web app in Turkish; architecture prepared for localization.
+
+## Temporary cross-unit emergency staffing (ADR-009)
+- Two modes: normally a manager schedules their own unit's personnel; in emergencies they may record a dated temporary person from another unit without changing that person's home affiliation.
+- MVP: manually registered external cover with source unit label, date window and explicit manual confirmation. The app marks independent-workspace source approval, qualification and cross-unit conflict checks as UNVERIFIED, not successful.
+- Future: authorized linked-workspace request -> source release -> destination acceptance, shared identity, overlap and workload checks. No implicit linking based on hospital or employee name.
+- FR-015: emergency temporary staff entry, verification warnings, roster/export identification and revision-aware audit.
+- Privacy: minimal information; no patient data or unverified source-unit roster access.
 
 ## Out of scope
 - Native Android/iOS, payroll/timeclock/HIS integration, automatic employment law compliance certification, AI natural-language rules, automated swaps, complex leave entitlement calculations, patient data, SMS delivery, advanced multi-region hosting.
@@ -79,6 +86,6 @@ Published schedule updated -> new draft derived from current published revision 
 1. Initial pilot institution type (public hospital, private hospital, clinic) and employment arrangements.
 2. Default creator has in-app publish permission; optional second approver is a later policy. In-app publishing does not constitute official hospital approval.
 3. Exact minimum rest, work caps, holiday treatment and role-specific contractual policies; must be reviewed per institution/region.
-4. Departments sharing staff and global vs departmental workload balancing.
+4. Cross-unit data sharing and global workload balancing require verified collaborative grants; unlinked external cover is explicitly unverified.
 5. Availability of historical roster data and appropriate retention.
 6. Pricing/subscription limits and external sharing/notification requirements.
