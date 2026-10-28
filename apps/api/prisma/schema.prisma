@@ -32,9 +32,49 @@ enum AssignmentSource {
   SWAP
 }
 
+enum WorkspaceRole {
+  OWNER
+  SCHEDULER
+  VIEWER
+}
+
+model User {
+  id           String @id @default(uuid())
+  email        String @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  sessions     Session[]
+  memberships  WorkspaceMembership[]
+}
+
+model Session {
+  id        String @id @default(uuid())
+  userId    String
+  tokenHash String @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, expiresAt])
+}
+
+model WorkspaceMembership {
+  id             String @id @default(uuid())
+  userId         String
+  organizationId String
+  role           WorkspaceRole @default(OWNER)
+  active         Boolean @default(true)
+  createdAt      DateTime @default(now())
+  user           User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  @@unique([userId, organizationId])
+  @@index([organizationId, active])
+}
+
 model Organization {
   id        String   @id @default(uuid())
   name      String
+  unitName  String   @default("Main Unit")
   timezone  String   @default("Europe/Istanbul")
   createdAt DateTime @default(now())
   departments Department[]
@@ -42,6 +82,7 @@ model Organization {
   schedules Schedule[]
   shiftTypes ShiftType[]
   rules RuleConfiguration[]
+  memberships WorkspaceMembership[]
 }
 
 model Department {
