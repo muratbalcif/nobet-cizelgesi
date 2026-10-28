@@ -1,6 +1,9 @@
 # Technical Design Document — Healthcare MVP
-Version 1.0 | 2026-10-28 | Proposed implementation design
+Version 1.1 | 2026-10-28 | Proposed implementation design
 Design authority: docs/architecture/adr/ADR-001..ADR-007. This document is a target design, NOT a claim of completed implementation.
+
+## Primary tenancy/onboarding decision (ADR-008)
+The first user is a hospital **unit manager**. Self-service signup atomically creates a single-unit workspace and grants its creator owner/scheduler/publish permissions, without institutional admin action. The free-text hospital display name is descriptive only: no automatic cross-workspace joining or hospital validation. In-app publish is distinct from official institutional approval. Staff accounts are not required. The Organization tenant in the bootstrap will be exposed as Workspace in the MVP application layer; institution-level structures remain future extensions. Independent workspaces cannot guarantee cross-unit scheduling collision detection.
 
 ## 1. Deployment topology
 - Web: Next.js + TypeScript UI; server-side session handling where appropriate.
@@ -88,4 +91,4 @@ Deploy pinned images to staging; migrate via prisma migrate deploy; smoke checks
 - Data loss -> encryption, PITR where available, restore drills and immutable revision records.
 
 ## 12. Decisions still open
-Hosting region/data retention, actual healthcare policy regimes, MVP pilot staffing volumes, organization sign-up workflow, publication approval workflow and billing phase. Record selections in new ADRs instead of silently changing contracts.
+Hosting region/data retention, actual healthcare policy regimes, MVP pilot staffing volumes, optional institutional identity verification, future second-person publication approval and billing phase. Record selections in new ADRs instead of silently changing contracts.
