@@ -25,3 +25,11 @@ DATABASE_URL='postgresql://nobet:localdev@localhost:55433/nobet?schema=public' n
 ```
 
 Next: finish ARCH-001 reproducible lockfile and validate CI; SEC-001/SEC-002 identity + DB-backed membership + guards and secure Prisma migration, with Postgres integration tests.
+
+## Current checkpoint (2026-10-28 — F0 local-test candidate)
+- Immutable migration baseline updated with User/Session/WorkspaceMembership, AuthThrottle, AuditEntry, OutboxEvent.
+- Added 15-minute access tokens, 7-day rotating refresh tokens, refresh-reuse session revocation, cross-instance PostgreSQL auth throttle.
+- SessionGuard and scoped WorkspacePermissionGuard applied to workspace controller; workspace bootstrap writes membership + audit + outbox in one DB transaction.
+- Added token refresh/replay, workspace audit, composite tenant FK and concurrent throttle integration scenarios.
+- Run [F0 local verification](F0-TEST-RUNBOOK.md) on a **new empty local database**. Tests have not been executed successfully in authoring environment.
+- Complete for **maintainer test candidate**, NOT security/release sign-off: email verification/recovery, external notification delivery, privileged MFA, comprehensive security testing, lockfile and green CI remain open.
