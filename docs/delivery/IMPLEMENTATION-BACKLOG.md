@@ -1,5 +1,5 @@
 # Implementation Backlog — Healthcare MVP
-Version 1.1 | 2026-10-28 | All items are TODO (not implemented)
+Version 1.2 | 2026-10-28 | All items are TODO (not implemented)
 Priority P0 critical foundation, P1 MVP capability, P2 pilot launch/quality, P3 post-MVP. Dependencies refer to IDs. Estimates are **relative points** for prioritization, not delivery promises. Acceptance is required before moving to Done.
 
 ## Phase F0 — Architecture, reproducible bootstrap, security foundations
@@ -24,6 +24,14 @@ Priority P0 critical foundation, P1 MVP capability, P2 pilot launch/quality, P3 
 | SHIFT-001 | P1 | 8 | Shift types and coverage demand for actual dates | ORG-001 | overnight intervals and qualified coverage validated |
 | WEB-001 | P1 | 8 | Web app shell, signup, unit-first onboarding, workspace switcher | SEC-002,ORG-001 | manager creates own roster without hospital admin or employee logins |
 | WEB-002 | P1 | 8 | Staff roster/import, absence, shift and coverage screens | STAFF-002,AVAIL-001,SHIFT-001 | forms validated, accessible and responsive |
+
+## Emergency temporary staffing (included in MVP; future linked collaboration is out of MVP)
+| ID | P | SP | Task | Depends on | Acceptance evidence |
+|---|---|---:|---|---|---|
+| STAFF-003 | P1 | 5 | Tenant-local minimal external person record, source-unit label and temporary time interval | STAFF-001,SEC-002 | own staff unaffected; another workspace data never queried |
+| COVER-001 | P1 | 8 | Manually confirmed emergency cover state machine and audit trail | STAFF-003,AVAIL-001 | bounded dated cover, cancellation and authorization tested |
+| COVER-002 | P1 | 5 | Mark external cover and UNVERIFIED cross-unit checks in schedule/editor/export | COVER-001,WEB-004,EXPORT-001 | source approval/overlap cannot be falsely shown as verified |
+| COVER-003 | P3 | 13 | Future verified linked-unit release/accept and shared overlap checks | SEC-002,COVER-001 | scoped grants, source sign-off and no data leakage |
 
 ## Phase F2 — Rules, schedule aggregate and optimization
 | ID | P | SP | Task | Depends on | Acceptance evidence |
