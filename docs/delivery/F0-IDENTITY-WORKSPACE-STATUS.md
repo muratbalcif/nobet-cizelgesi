@@ -36,3 +36,6 @@ Date: 2026-10-28 | State: code committed for review; not production-ready
 
 ## Smoke test after migration, on local dev only
 Use synthetic account details. POST auth/register, capture returned bearer token; POST workspaces with {hospitalName,unitName}; GET workspaces; try GET with a different account and expect 403; logout then retry GET and expect 401.
+
+## Updated authentication/security implementation (2026-10-28)
+The earlier 7-day single bearer token statement above is superseded: access tokens now expire after 15 minutes; refresh tokens expire after 7 days and rotate, with reuse detection that revokes the session. Authentication routes have PostgreSQL-backed atomic throttling shared across API replicas. Workspace routes use a centralized SessionGuard and resource detail uses a WorkspacePermissionGuard. Workspace bootstrap commits membership, audit and outbox in a single transaction. Refresh endpoint is POST /v1/auth/refresh {refreshToken}. These changes are **unverified until CI/local tests pass**. Email ownership verification, reset/recovery flow, MFA, browser token storage strategy, complete route audit, retention and scheduled throttle cleanup remain open. The 7-day bearer limitations in the initial section are historical and no longer describe the updated code.
