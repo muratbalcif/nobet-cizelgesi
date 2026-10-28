@@ -70,5 +70,14 @@ jobs:
           npm run build
       - name: Pure domain unit tests
         run: npm run test:unit
+      - name: Web panel typecheck, build and unit tests
+        run: |
+          npm run typecheck:web
+          npm run build:web
+          npm run test:web:unit
+      - name: Install Chromium for browser tests
+        run: npm exec --workspace @nobet/web -- playwright install --with-deps chromium
+      - name: Web panel browser end-to-end tests
+        run: npm run test:web:e2e
       - name: Real PostgreSQL and API integration tests
         run: npm run test:integration --workspace @nobet/api

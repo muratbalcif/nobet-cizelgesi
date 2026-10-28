@@ -16,10 +16,10 @@ export class PrismaWorkspacePersistence implements WorkspacePersistence {
     @Inject(AUDIT_OUTBOX_WRITER) private readonly auditOutbox: AuditOutboxWriter,
   ) {}
 
-  createForOwner(userId: string, name: string, unitName: string, audit: WorkspaceAuditContext): Promise<WorkspaceRecord> {
+  createForOwner(userId: string, name: string, unitName: string, timezone: string, audit: WorkspaceAuditContext): Promise<WorkspaceRecord> {
     return this.db.$transaction(async (tx) => {
       const workspace = await tx.organization.create({
-        data: { name, unitName },
+        data: { name, unitName, timezone },
         select: { id: true, name: true, unitName: true, timezone: true },
       });
       await tx.workspaceMembership.create({

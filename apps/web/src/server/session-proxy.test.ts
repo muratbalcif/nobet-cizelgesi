@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { fetchWithSessionRefresh } from './session-proxy';
+
+test('workspace request rotates a refresh token once and retries with the new access token', async () => {
+  const previousBase = process.env.API_INTERNAL_BASE_URL;
+  const previousFetch = globalThis.fetch;
+  process.env.API_INTERNAL_BASE_URL = 'https://api.example.test/v1';
+  const calls: Array<{ url: string; authorization: string | null; body: string | undefined }> = [];
+  let workspaceAttempts = 0;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    calls.push({ url, authorization: headers.get('authorization'), body: typeof init?.body === 'string' ? init.body : undefined });
+    if (url.endsWith('/auth/refresh')) {
+      return Response.json({
+        accessToken: 'b'.repeat(64),
+        refreshToken: 'c'.repeat(64),
+        tokenType: 'Bearer',
+        expiresAt: '2026-10-29T12:15:00.000Z',
+        refreshExpiresAt: '2026-11-28T12:00:00.000Z',
+      });
+    }
+    workspaceAttempts += 1;
+    if (workspaceAttempts === 1) return Response.json({ status: 401, code: 'SESSION_INVALID' }, { status: 401 });
+    return Response.json([{ id: 'workspace-1' }]);
+  };
+
+  try {
+    const result = await fetchWithSessionRefresh(new Request('http://localhost:3001/api/backend/workspaces'), '/workspaces', {
+      accessToken: 'a'.repeat(64),
+      refreshToken: 'r'.repeat(64),
+    });
+    assert.deepEqual(await result.response.json(), [{ id: 'workspace-1' }]);
+    assert.deepEqual(result.rotatedTokens, {
+      accessToken: 'b'.repeat(64),
+      refreshToken: 'c'.repeat(64),
+      tokenType: 'Bearer',
+      expiresAt: '2026-10-29T12:15:00.000Z',
+      refreshExpiresAt: '2026-11-28T12:00:00.000Z',
+    });
+    assert.equal(result.clearSession, false);
+    assert.equal(calls.length, 3);
+    assert.equal(calls[0]?.authorization, `Bearer ${'a'.repeat(64)}`);
+    assert.equal(calls[1]?.url, 'https://api.example.test/v1/auth/refresh');
+    assert.match(calls[1]?.body ?? '', /"refreshToken":"r{64}"/);
+    assert.equal(calls[2]?.authorization, `Bearer ${'b'.repeat(64)}`);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousBase === undefined) delete process.env.API_INTERNAL_BASE_URL;
+    else process.env.API_INTERNAL_BASE_URL = previousBase;
+  }
+});
+
+test('replayed or expired refresh token clears the session and is not retried repeatedly', async () => {
+  const previousFetch = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    calls.push(url);
+    return Response.json({ status: 401, code: url.endsWith('/auth/refresh') ? 'REFRESH_TOKEN_REUSED' : 'SESSION_INVALID' }, { status: 401 });
+  };
+
+  try {
+    const result = await fetchWithSessionRefresh(new Request('http://localhost:3001/api/backend/workspaces'), '/workspaces', {
+      accessToken: 'a'.repeat(64),
+      refreshToken: 'r'.repeat(64),
+    });
+    assert.equal(result.response.status, 401);
+    assert.equal(result.clearSession, true);
+    assert.equal(result.rotatedTokens, undefined);
+    assert.deepEqual(calls, ['http://127.0.0.1:3000/v1/workspaces', 'http://127.0.0.1:3000/v1/auth/refresh']);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});

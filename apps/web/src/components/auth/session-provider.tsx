@@ -1,0 +1,83 @@
+'use client';
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { ApiProblemError } from '@/shared/api/api-error';
+import { unauthorizedRedirectTarget } from '@/client/auth-redirect';
+
+export interface WorkspaceSummary {
+  id: string;
+  name: string;
+  unitName: string;
+  timezone: string;
+  role: 'OWNER' | 'SCHEDULER' | 'VIEWER';
+}
+
+type SessionStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'error';
+interface SessionContextValue {
+  status: SessionStatus;
+  workspaces: WorkspaceSummary[];
+  refreshSession(): Promise<void>;
+  logout(): Promise<void>;
+  error?: ApiProblemError;
+}
+
+const SessionContext = createContext<SessionContextValue | null>(null);
+
+export function SessionProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const [status, setStatus] = useState<SessionStatus>('loading');
+  const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
+  const [error, setError] = useState<ApiProblemError>();
+  const refreshInFlight = useRef<Promise<void> | null>(null);
+
+  const refreshSession = useCallback(async () => {
+    if (refreshInFlight.current) return refreshInFlight.current;
+    const pending = (async () => {
+      setStatus('loading');
+      setError(undefined);
+      try {
+        const response = await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' });
+        const payload = await response.json() as { workspaces?: WorkspaceSummary[]; code?: string; correlationId?: string };
+        if (!response.ok) {
+          if (response.status === 401) {
+            setWorkspaces([]);
+            setStatus('unauthenticated');
+            const redirect = typeof window === 'undefined'
+              ? '/login'
+              : unauthorizedRedirectTarget(401, window.location.pathname, window.location.search) ?? '/login';
+            router.replace(redirect);
+            return;
+          }
+          throw new ApiProblemError(response.status, payload.code ?? 'REQUEST_FAILED', payload.correlationId);
+        }
+        if (!Array.isArray(payload.workspaces)) throw new ApiProblemError(502, 'INVALID_API_RESPONSE');
+        setWorkspaces(payload.workspaces);
+        setStatus('authenticated');
+      } catch (cause) {
+        setError(cause instanceof ApiProblemError ? cause : new ApiProblemError(502, 'API_UNAVAILABLE'));
+        setStatus('error');
+      }
+    })();
+    refreshInFlight.current = pending;
+    try { await pending; }
+    finally { if (refreshInFlight.current === pending) refreshInFlight.current = null; }
+  }, [router]);
+
+  const logout = useCallback(async () => {
+    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    setWorkspaces([]);
+    setStatus('unauthenticated');
+    router.replace('/login');
+  }, [router]);
+
+  useEffect(() => { void refreshSession(); }, [refreshSession]);
+  const value = useMemo(() => ({ status, workspaces, refreshSession, logout, error }), [status, workspaces, refreshSession, logout, error]);
+  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+}
+
+export function useSession(): SessionContextValue {
+  const value = useContext(SessionContext);
+  if (!value) throw new Error('useSession must be used inside SessionProvider');
+  return value;
+}

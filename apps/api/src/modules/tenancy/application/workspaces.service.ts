@@ -15,12 +15,13 @@ export class WorkspacesService {
 
   async create(
     actor: ActorContext,
-    values: { hospitalName: unknown; unitName: unknown },
+    values: { hospitalName: unknown; unitName: unknown; timezone: unknown },
     request: RequestContext,
   ) {
     const hospitalName = this.requireName(values.hospitalName, 'HOSPITAL_NAME_INVALID');
     const unitName = this.requireName(values.unitName, 'UNIT_NAME_INVALID');
-    return this.workspaces.createForOwner(actor.userId, hospitalName, unitName, {
+    const timezone = values.timezone === undefined ? 'Europe/Istanbul' : this.requireTimezone(values.timezone);
+    return this.workspaces.createForOwner(actor.userId, hospitalName, unitName, timezone, {
       actorId: actor.userId,
       correlationId: request.correlationId,
       requestId: request.requestId,
@@ -50,5 +51,18 @@ export class WorkspacesService {
       throw new BadRequestException(error);
     }
     return value.trim();
+  }
+
+  private requireTimezone(value: unknown): string {
+    if (typeof value !== 'string' || value.trim().length === 0 || value.trim().length > 100) {
+      throw new BadRequestException('TIMEZONE_INVALID');
+    }
+    const timezone = value.trim();
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: timezone });
+    } catch {
+      throw new BadRequestException('TIMEZONE_INVALID');
+    }
+    return timezone;
   }
 }

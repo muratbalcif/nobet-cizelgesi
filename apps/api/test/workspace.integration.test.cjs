@@ -97,15 +97,28 @@ test('two self-service unit managers remain isolated and sessions can be revoked
     const tokenA = loginA.json.accessToken;
     const tokenB = loginB.json.accessToken;
     assert.match(tokenA, /^[a-f0-9]{64}$/);
-    const workspaceA = await request('/workspaces', 'POST', tokenA, { hospitalName: 'Shared display name', unitName: 'Emergency' });
+    const invalidTimezone = await request('/workspaces', 'POST', tokenA, {
+      hospitalName: 'Shared display name', unitName: 'Emergency', timezone: 'Mars/Phobos',
+    });
+    if (invalidTimezone.status === 201 && invalidTimezone.json.id) workspaceIds.push(invalidTimezone.json.id);
+    assert.equal(invalidTimezone.status, 400);
+    const workspaceA = await request('/workspaces', 'POST', tokenA, {
+      hospitalName: 'Shared display name', unitName: 'Emergency', timezone: 'Europe/London', role: 'VIEWER',
+    });
     if (workspaceA.status === 201 && workspaceA.json.id) workspaceIds.push(workspaceA.json.id);
-    const workspaceB = await request('/workspaces', 'POST', tokenB, { hospitalName: 'Shared display name', unitName: 'Emergency' });
+    const workspaceB = await request('/workspaces', 'POST', tokenB, {
+      hospitalName: 'Shared display name', unitName: 'Emergency', timezone: 'Asia/Dubai', role: 'VIEWER',
+    });
     if (workspaceB.status === 201 && workspaceB.json.id) workspaceIds.push(workspaceB.json.id);
     assert.equal(workspaceA.status, 201);
     assert.equal(workspaceB.status, 201);
     assert.notEqual(workspaceA.json.id, workspaceB.json.id);
+    assert.equal(workspaceA.json.timezone, 'Europe/London');
+    assert.equal(workspaceB.json.timezone, 'Asia/Dubai');
     const listA = await request('/workspaces', 'GET', tokenA);
     assert.deepEqual(listA.json.map((x) => x.id), [workspaceA.json.id]);
+    assert.equal(listA.json[0].role, 'OWNER');
+    assert.equal((await request('/workspaces', 'GET', tokenB)).json[0].role, 'OWNER');
     assert.equal((await request('/workspaces/' + workspaceB.json.id, 'GET', tokenA)).status, 403);
     assert.equal((await request('/workspaces/' + workspaceA.json.id, 'GET', tokenB)).status, 403);
     assert.equal((await request('/workspaces/' + workspaceA.json.id)).status, 401);
