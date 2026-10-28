@@ -173,3 +173,11 @@ CREATE INDEX "OutboxEvent_deliveredAt_occurredAt_idx" ON "OutboxEvent"("delivere
 CREATE INDEX "OutboxEvent_organizationId_occurredAt_idx" ON "OutboxEvent"("organizationId","occurredAt");
 ALTER TABLE "OutboxEvent" ADD CONSTRAINT "OutboxEvent_organizationId_fkey"
  FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+CREATE TABLE "AuthThrottle" (
+  "key" TEXT NOT NULL,
+  "hits" INTEGER NOT NULL DEFAULT 0,
+  "windowEndsAt" TIMESTAMP(3) NOT NULL,
+  CONSTRAINT "AuthThrottle_pkey" PRIMARY KEY ("key")
+);
+CREATE INDEX "AuthThrottle_windowEndsAt_idx" ON "AuthThrottle"("windowEndsAt");
