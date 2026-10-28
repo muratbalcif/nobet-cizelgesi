@@ -1,9 +1,13 @@
 # PRD — Nöbet Çizelgesi / Healthcare MVP
-Version: 1.0 | Date: 2026-10-28 | State: Proposed for product approval
+Version: 1.1 | Date: 2026-10-28 | State: Proposed for product approval
 References: ../architecture/README.md and ADR-001..007.
 
 ## Product vision
 A multi-tenant, auditable healthcare duty-roster SaaS: authorized schedulers assign qualified personnel to coverage requirements while respecting immutable published records, approved absence and configured institution policies. No representation that automated outputs guarantee regulatory compliance.
+
+## Primary buyer and operator
+- **Any hospital unit responsible person** creates an independent unit workspace directly; no hospital administrator, organization-wide rollout or invitation is required for first use.
+- Hospital name is descriptive free text and does not prove official hospital identity; see ADR-008.
 
 ## Personas / JTBD
 - Organization owner: configure organization and delegate access; manage subscriptions later.
@@ -30,8 +34,8 @@ A multi-tenant, auditable healthcare duty-roster SaaS: authorized schedulers ass
 - Native Android/iOS, payroll/timeclock/HIS integration, automatic employment law compliance certification, AI natural-language rules, automated swaps, complex leave entitlement calculations, patient data, SMS delivery, advanced multi-region hosting.
 
 ## User journeys
-### Setup
-Owner signs in -> creates organization -> creates departments -> invites managers -> configures shift catalog and typed policy -> imports staff.
+### Setup (default MVP)
+Unit manager signs up -> enters hospital label and unit name -> isolated workspace and owner membership are created -> imports staff -> configures shifts, demand and rules. No hospital admin or institution-wide account is necessary.
 ### Plan
 Scheduler chooses department/date period -> imports approved leave/preferences -> defines coverage -> validates inputs -> requests generation -> sees result, metrics and issue list -> manually corrects with immediate validation -> requests approval / publishes -> exports/share securely.
 ### Revision
@@ -73,7 +77,7 @@ Published schedule updated -> new draft derived from current published revision 
 
 ## Open decisions requiring stakeholder validation
 1. Initial pilot institution type (public hospital, private hospital, clinic) and employment arrangements.
-2. Whether schedules require second-person approval or scheduler with publish grant.
+2. Default creator has in-app publish permission; optional second approver is a later policy. In-app publishing does not constitute official hospital approval.
 3. Exact minimum rest, work caps, holiday treatment and role-specific contractual policies; must be reviewed per institution/region.
 4. Departments sharing staff and global vs departmental workload balancing.
 5. Availability of historical roster data and appropriate retention.
