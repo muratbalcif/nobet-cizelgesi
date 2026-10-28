@@ -229,3 +229,10 @@ model OutboxEvent {
   @@index([deliveredAt, occurredAt])
   @@index([organizationId, occurredAt])
 }
+
+model AuthThrottle {
+  key String @id
+  hits Int @default(0)
+  windowEndsAt DateTime
+  @@index([windowEndsAt])
+}
