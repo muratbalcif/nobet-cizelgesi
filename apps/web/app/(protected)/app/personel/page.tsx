@@ -8,5 +8,5 @@ export default function PersonnelPage() {
   const { workspaces, activeWorkspaceId } = useSession();
   const workspace = workspaces.find((item) => item.id === activeWorkspaceId) ?? workspaces[0];
   if (!workspace) return <EmptyState title="Çalışma alanı seçilmedi" description="Personel listesini açmak için bir çalışma alanı oluşturun." />;
-  return <EmployeeList workspaceId={workspace.id} canManage={workspace.role === 'OWNER' || workspace.role === 'SCHEDULER'} />;
+  return <EmployeeList key={workspace.id} workspaceId={workspace.id} canManage={workspace.role === 'OWNER' || workspace.role === 'SCHEDULER'} />;
 }

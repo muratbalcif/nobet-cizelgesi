@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { SessionProvider, useSession } from '@/components/auth/session-provider';
 import { LogoutButton } from '@/components/auth/logout-button';
 import { WorkspaceSwitcher } from '@/components/workspaces/workspace-switcher';
@@ -14,7 +15,7 @@ function ProtectedShell({ children }: { children: React.ReactNode }) {
   return <>
     <header className="border-b border-slate-200 bg-white">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
-        <a href="/app" className="text-lg font-semibold tracking-tight text-slate-950">Nöbet <span className="text-teal-800">Çizelgesi</span></a>
+        <Link href="/app" className="text-lg font-semibold tracking-tight text-slate-950">Nöbet <span className="text-teal-800">Çizelgesi</span></Link>
         <div className="flex items-center gap-3"><WorkspaceSwitcher workspaces={workspaces} value={activeWorkspaceId} onChange={setActiveWorkspace} /><LogoutButton /></div>
       </div>
     </header>

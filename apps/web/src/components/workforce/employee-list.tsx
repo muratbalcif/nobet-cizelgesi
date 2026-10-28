@@ -42,7 +42,7 @@ export function EmployeeList({ workspaceId, canManage }: { workspaceId: string; 
     setLoading(true);
     setError(undefined);
     void webApi<EmployeePage>(`/workspaces/${workspaceId}/employees?${query}`, { signal: controller.signal })
-      .then(setResult)
+      .then((nextResult) => { if (!controller.signal.aborted) setResult(nextResult); })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted) setError(cause instanceof ApiProblemError ? cause : new ApiProblemError(502, 'API_UNAVAILABLE'));
       })

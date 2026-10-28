@@ -183,6 +183,6 @@ test('workspace selection survives personnel navigation and old tenant rows clea
   await workspaceSelect.selectOption(firstWorkspace);
   await expect(page.getByText('Test Hemşire 01')).toBeVisible();
   await workspaceSelect.selectOption(createdSecond.body.id);
-  await expect(page.getByText('Personel listesi alınamadı. Bağlantınızı kontrol edip yeniden deneyin.')).toBeVisible();
+  await expect(page.getByText('Personel listesi yenilenemedi.')).toBeVisible();
   await expect(page.getByText('Test Hemşire 01')).toHaveCount(0);
 });

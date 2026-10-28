@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { webApi } from '@/client/api';
 import { useSession } from '@/components/auth/session-provider';
@@ -97,10 +98,10 @@ export function WorkspaceDashboard() {
     </section>
 
     <section aria-label="Hızlı işlemler" className="grid gap-3 sm:grid-cols-3">
-      {quickActions.map((action) => <a key={action.href} href={action.href} className="group flex min-h-28 items-start gap-4 rounded-2xl border border-slate-200 bg-white p-5 transition hover:border-teal-300 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700">
+      {quickActions.map((action) => <Link key={action.href} href={action.href} className="group flex min-h-28 items-start gap-4 rounded-2xl border border-slate-200 bg-white p-5 transition hover:border-teal-300 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700">
         <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-xl bg-teal-50 text-xl text-teal-800">{action.icon}</span>
         <span><span className="block font-semibold text-slate-950 group-hover:text-teal-900">{action.title}</span><span className="mt-1 block text-sm text-slate-600">{action.description}</span></span>
-      </a>)}
+      </Link>)}
     </section>
 
     <section className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
