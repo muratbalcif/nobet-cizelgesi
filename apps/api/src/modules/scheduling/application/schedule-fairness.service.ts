@@ -18,10 +18,11 @@ export class ScheduleFairnessService {
       throw new BadRequestException('FAIRNESS_RANGE_INVALID');
     const snapshot = await this.calendar.readMonth(organizationId, year, month);
     const start = new Date(Date.UTC(year,month-1,1));
+    const end = new Date(Date.UTC(year,month,1));
     const historyStart = new Date(start.getTime()-90*86400000);
     const published = await this.db.schedule.findMany({where:{organizationId,currentPublishedRevisionId:{not:null}},select:{currentPublishedRevisionId:true}});
     const publishedRevisionIds = published.flatMap(p=>p.currentPublishedRevisionId?[p.currentPublishedRevisionId]:[]);
-    const [people, history, rules] = await Promise.all([
+    const [people, history, rules, externalRequests] = await Promise.all([
       this.db.employee.findMany({where:{organizationId,active:true},select:{id:true,fullName:true,fte:true},orderBy:{fullName:'asc'}}),
       this.db.assignment.findMany({
         where:{organizationId,
@@ -31,6 +32,8 @@ export class ScheduleFairnessService {
       }),
       this.db.ruleSetVersion.findFirst({where:{organizationId},orderBy:{createdAt:'desc'},
         select:{id:true,version:true,schemaVersion:true,snapshot:true,checksum:true}}),
+      this.db.temporaryStaffingRequest.findMany({where:{organizationId,status:{not:'CANCELLED'},startsAt:{lt:end},endsAt:{gt:start}},
+        select:{id:true,sourceUnitLabel:true,startsAt:true,endsAt:true,status:true,externalPerson:{select:{displayName:true}}}}),
     ]);
     const historyMinutes=new Map<string,number>();
     const historyKeys=new Set<string>();
@@ -59,7 +62,7 @@ export class ScheduleFairnessService {
       weights, ...result,
       limitations:['PREFERENCE_SATISFACTION_UNAVAILABLE','EXTERNAL_PERSON_STATS_UNVERIFIED',
         'HISTORICAL_MINUTES_FROM_PUBLISHED_REVISIONS_ONLY','NOT_A_SOLVER_OBJECTIVE','HISTORY_ONLY_CURRENT_PUBLISHED_REVISIONS','DEFAULT_WEIGHTS_FOR_UNCONFIGURED_DIMENSIONS'],
-      externalStaff:{category:'TEMPORARY_COVER',verificationStatus:'UNVERIFIED',rows:[],
-        note:'External temporary records are not linked to verified shift assignments in this report.'} };
+      externalStaff:{category:'TEMPORARY_COVER',verificationStatus:'UNVERIFIED',rows:externalRequests.map(r=>({requestId:r.id,displayName:r.externalPerson.displayName,sourceUnitLabel:r.sourceUnitLabel,startsAt:r.startsAt.toISOString(),endsAt:r.endsAt.toISOString(),status:r.status,verificationStatus:'UNVERIFIED'})),
+        note:'Temporary requests are shown separately; they are not proven roster assignments and are excluded from totals.'} };
   }
 }
