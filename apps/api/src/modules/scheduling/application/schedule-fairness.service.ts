@@ -53,8 +53,7 @@ export class ScheduleFairnessService {
           externalPerson:{select:{displayName:true}}},
       }),
       this.db.availability.findMany({
-        where:{organizationId,kind:'PREFERENCE',startsAt:{lt:end},endsAt:{gt:start},
-          employeeId:{in:assignedIds}},
+        where:{organizationId,kind:'PREFERENCE',startsAt:{lt:end},endsAt:{gt:start}},
         select:{employeeId:true,preferenceCode:true,startsAt:true,endsAt:true},
       }),
     ]);
