@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { ActorContext } from '../../tenancy/application/actor-context';
 import { RequestContext } from '../../../shared/http/request-context';
 import { ScheduleRevisionStatus } from '../domain/schedule-status';
+import { assertAssignmentCommand, ScheduleAssignmentCommand, ScheduleAssignmentCommandError } from '../domain/schedule-assignment';
 import {
   CreateScheduleInput,
   ScheduleRevisionPatch,
@@ -40,6 +41,16 @@ export class ScheduleRevisionService {
 
   transitionRevision(actor: ActorContext, workspaceId: string, scheduleId: string, revisionId: string, expectedVersion: number, status: ScheduleRevisionStatus, request: RequestContext) {
     return this.persistence.transitionRevision(workspaceId, scheduleId, revisionId, expectedVersion, status, this.audit(actor, request));
+  }
+
+  changeAssignments(actor: ActorContext, workspaceId: string, scheduleId: string, revisionId: string, command: ScheduleAssignmentCommand, request: RequestContext) {
+    try {
+      assertAssignmentCommand(command);
+    } catch (error) {
+      if (error instanceof ScheduleAssignmentCommandError) throw new BadRequestException(error.code);
+      throw error;
+    }
+    return this.persistence.changeAssignments(workspaceId, scheduleId, revisionId, command, this.audit(actor, request));
   }
 
   private validatePeriod(startDate: string, endDate: string): void {

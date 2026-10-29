@@ -116,6 +116,7 @@ export class PrismaScheduleCalendarQuery implements ScheduleCalendarQuery {
           revisionId: revision.id,
           revisionNumber: revision.revisionNumber,
           revisionStatus: revision.status,
+          revisionVersion: revision.version,
           startsAt: shift.startsAt.toISOString(),
           endsAt: shift.endsAt.toISOString(),
           shiftTypeId: shift.shiftType.id,

@@ -33,6 +33,7 @@ export interface ScheduleCalendarItem {
   revisionId: string;
   revisionNumber: number;
   revisionStatus: CalendarRevisionStatus;
+  revisionVersion: number;
   startsAt: string;
   endsAt: string;
   shiftTypeId: string;

@@ -32,6 +32,15 @@ export function workspaceApiPath(segments: string[], method: string): string | n
     && segments[2] === 'schedules' && segments[3] === 'calendar' && method === 'GET') {
     return `/workspaces/${segments[1]}/schedules/calendar`;
   }
+  if (segments.length === 5 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'schedules' && WORKSPACE_ID.test(segments[3] ?? '') && segments[4] === 'revisions' && method === 'POST') {
+    return `/workspaces/${segments[1]}/schedules/${segments[3]}/revisions`;
+  }
+  if (segments.length === 7 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'schedules' && WORKSPACE_ID.test(segments[3] ?? '') && segments[4] === 'revisions'
+    && WORKSPACE_ID.test(segments[5] ?? '') && segments[6] === 'assignments' && method === 'PATCH') {
+    return `/workspaces/${segments[1]}/schedules/${segments[3]}/revisions/${segments[5]}/assignments`;
+  }
   if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
     && segments[2] === 'employees' && ['GET', 'POST'].includes(method)) {
     return `/workspaces/${segments[1]}/employees`;

@@ -18,7 +18,7 @@ const dashboards = new Map<string, {
 }>();
 interface MockCalendarItem {
   localDate: string; shiftId: string; scheduleId: string; scheduleName: string; departmentId: string; departmentName: string;
-  revisionId: string; revisionNumber: number; revisionStatus: 'DRAFT' | 'GENERATING' | 'READY' | 'PUBLISHED';
+  revisionId: string; revisionNumber: number; revisionStatus: 'DRAFT' | 'GENERATING' | 'READY' | 'PUBLISHED'; revisionVersion: number;
   startsAt: string; endsAt: string; shiftTypeId: string; shiftTypeName: string; shiftPeriod: 'DAY' | 'NIGHT'; requiredCount: number;
   assignments: Array<{ employeeId: string; fullName: string; profession: string; source: 'GENERATED' | 'MANUAL'; departmentName: string | null; skills: string[]; verificationStatus: 'VERIFIED' | 'UNVERIFIED_EXTERNAL' }>;
   assignedCount: number; openCount: number; warningCodes: string[];
@@ -301,37 +301,66 @@ const server = createServer(async (request, response) => {
     temporaryPeopleByWorkspace.set(workspace.id, []);
     ruleVersionsByWorkspace.set(workspace.id, []);
     const calendarEmployees = employeesByWorkspace.get(workspace.id) ?? [];
+    const octoberScheduleId = randomUUID();
+    const octoberRevisionId = randomUUID();
+    const monthlyScheduleId = randomUUID();
+    const publishedRevisionId = randomUUID();
+    const draftRevisionId = randomUUID();
+    const octoberShiftId = randomUUID();
+    const dayShiftId = randomUUID();
+    const nightShiftId = randomUUID();
     const calendarRows: MockCalendarItem[] = [
       {
-        localDate: '2026-10-31', shiftId: `shift-october-${workspace.id}`, scheduleId: `schedule-october-${workspace.id}`,
+        localDate: '2026-10-31', shiftId: octoberShiftId, scheduleId: octoberScheduleId,
         scheduleName: 'Ekim çizelgesi', departmentId: `department-${workspace.id}`, departmentName: workspace.unitName,
-        revisionId: `revision-october-${workspace.id}`, revisionNumber: 1, revisionStatus: 'PUBLISHED',
+        revisionId: octoberRevisionId, revisionNumber: 1, revisionStatus: 'PUBLISHED', revisionVersion: 1,
         startsAt: '2026-10-31T05:00:00.000Z', endsAt: '2026-10-31T13:00:00.000Z', shiftTypeId: `day-${workspace.id}`,
         shiftTypeName: 'Ekim gündüz vardiyası', shiftPeriod: 'DAY', requiredCount: 1,
         assignments: [{ employeeId: calendarEmployees[0]?.id ?? 'employee-1', fullName: calendarEmployees[0]?.fullName ?? 'Test personel', profession: 'NURSE', source: 'MANUAL', departmentName: workspace.unitName, skills: ['ACLS'], verificationStatus: 'VERIFIED' }],
         assignedCount: 1, openCount: 0, warningCodes: [],
       },
       {
-        localDate: '2026-11-02', shiftId: `shift-day-${workspace.id}`, scheduleId: `schedule-day-${workspace.id}`,
+        localDate: '2026-11-02', shiftId: dayShiftId, scheduleId: monthlyScheduleId,
         scheduleName: 'Kasım çizelgesi', departmentId: `department-${workspace.id}`, departmentName: workspace.unitName,
-        revisionId: `revision-published-${workspace.id}`, revisionNumber: 1, revisionStatus: 'PUBLISHED',
+        revisionId: publishedRevisionId, revisionNumber: 1, revisionStatus: 'PUBLISHED', revisionVersion: 1,
         startsAt: '2026-11-02T05:00:00.000Z', endsAt: '2026-11-02T13:00:00.000Z', shiftTypeId: `day-${workspace.id}`,
         shiftTypeName: 'Gündüz vardiyası', shiftPeriod: 'DAY', requiredCount: 2,
         assignments: [{ employeeId: calendarEmployees[0]?.id ?? 'employee-1', fullName: calendarEmployees[0]?.fullName ?? 'Test personel', profession: 'NURSE', source: 'MANUAL', departmentName: workspace.unitName, skills: ['ACLS'], verificationStatus: 'VERIFIED' }],
         assignedCount: 1, openCount: 1, warningCodes: [],
       },
       {
-        localDate: '2026-11-03', shiftId: `shift-night-${workspace.id}`, scheduleId: `schedule-night-${workspace.id}`,
+        localDate: '2026-11-03', shiftId: nightShiftId, scheduleId: monthlyScheduleId,
         scheduleName: 'Kasım çizelgesi', departmentId: `department-${workspace.id}`, departmentName: workspace.unitName,
-        revisionId: `revision-draft-${workspace.id}`, revisionNumber: 2, revisionStatus: 'DRAFT',
+        revisionId: draftRevisionId, revisionNumber: 2, revisionStatus: 'DRAFT', revisionVersion: 4,
         startsAt: '2026-11-03T17:00:00.000Z', endsAt: '2026-11-04T05:00:00.000Z', shiftTypeId: `night-${workspace.id}`,
-        shiftTypeName: 'Nöbet', shiftPeriod: 'NIGHT', requiredCount: 1,
+        shiftTypeName: 'Nöbet', shiftPeriod: 'NIGHT', requiredCount: workspace.unitName === 'Sürükle Bırak Birimi' || workspace.unitName === 'Geçersiz Atama' ? 2 : 1,
         assignments: [
           { employeeId: calendarEmployees[1]?.id ?? 'employee-2', fullName: calendarEmployees[1]?.fullName ?? 'Sentetik personel', profession: 'NURSE', source: 'GENERATED', departmentName: workspace.unitName, skills: ['ACLS'], verificationStatus: 'VERIFIED' },
         ],
-        assignedCount: 1, openCount: 0, warningCodes: ['UNVERIFIED_EXTERNAL'],
+        assignedCount: 1, openCount: workspace.unitName === 'Sürükle Bırak Birimi' || workspace.unitName === 'Geçersiz Atama' ? 1 : 0,
+        warningCodes: workspace.unitName === 'Sürükle Bırak Birimi' || workspace.unitName === 'Geçersiz Atama' ? [] : ['UNVERIFIED_EXTERNAL'],
       },
     ];
+    if (workspace.unitName === 'Sürükle Bırak Birimi') {
+      const employee = calendarEmployees[2];
+      calendarRows.push({
+        localDate: '2026-11-04', shiftId: randomUUID(), scheduleId: monthlyScheduleId,
+        scheduleName: 'Kasım çizelgesi', departmentId: `department-${workspace.id}`, departmentName: workspace.unitName,
+        revisionId: draftRevisionId, revisionNumber: 2, revisionStatus: 'DRAFT', revisionVersion: 4,
+        startsAt: '2026-11-04T17:00:00.000Z', endsAt: '2026-11-05T05:00:00.000Z', shiftTypeId: `night-${workspace.id}`,
+        shiftTypeName: 'Gece ek vardiya', shiftPeriod: 'NIGHT', requiredCount: 1,
+        assignments: [{ employeeId: employee?.id ?? 'employee-3', fullName: employee?.fullName ?? 'Sentetik personel 03', profession: 'NURSE', source: 'MANUAL', departmentName: workspace.unitName, skills: ['ACLS'], verificationStatus: 'VERIFIED' }],
+        assignedCount: 1, openCount: 0, warningCodes: [],
+      });
+      calendarRows.push({
+        localDate: '2026-11-06', shiftId: randomUUID(), scheduleId: monthlyScheduleId,
+        scheduleName: 'Kasım çizelgesi', departmentId: `department-${workspace.id}`, departmentName: workspace.unitName,
+        revisionId: draftRevisionId, revisionNumber: 2, revisionStatus: 'DRAFT', revisionVersion: 4,
+        startsAt: '2026-11-06T08:00:00.000Z', endsAt: '2026-11-06T16:00:00.000Z', shiftTypeId: `day-${workspace.id}`,
+        shiftTypeName: 'Gündüz boş vardiya', shiftPeriod: 'DAY', requiredCount: 1,
+        assignments: [], assignedCount: 0, openCount: 1, warningCodes: [],
+      });
+    }
     calendarsByWorkspace.set(workspace.id, workspace.unitName === 'Boş Birim' ? [] : calendarRows.filter((row) =>
       row.localDate.startsWith('2026-11-') || (workspace.unitName === 'Acil Servis' && row.localDate.startsWith('2026-10-'))));
     response.writeHead(201).end(JSON.stringify(workspace));
@@ -353,6 +382,81 @@ const server = createServer(async (request, response) => {
     }
     response.writeHead(200).end(JSON.stringify(dashboard));
     return;
+  }
+  const assignmentMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/schedules\/([^/]+)\/revisions\/([^/]+)\/assignments$/);
+  const forkMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/schedules\/([^/]+)\/revisions$/);
+  if ((assignmentMatch && request.method === 'PATCH') || (forkMatch && request.method === 'POST')) {
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
+    const session = sessionsByAccess.get(token);
+    if (!session || session.accessExpiresAt.getTime() <= Date.now()) {
+      response.writeHead(401).end(JSON.stringify({ status: 401, code: 'AUTH_REQUIRED' })); return;
+    }
+    const workspaceId = (assignmentMatch ?? forkMatch)![1];
+    const workspace = (workspaces.get(token) ?? []).find((item) => item.id === workspaceId);
+    if (!workspace) { response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' })); return; }
+    if (workspace.role === 'VIEWER') { response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_PERMISSION_DENIED' })); return; }
+    if (workspace.unitName === 'Geçersiz Atama') { response.writeHead(409).end(JSON.stringify({ status: 409, code: 'EMPLOYEE_SHIFT_OVERLAP' })); return; }
+    const rows = calendarsByWorkspace.get(workspaceId) ?? [];
+    if (assignmentMatch) {
+      const scheduleId = assignmentMatch[2];
+      const revisionId = assignmentMatch[3];
+      const target = rows.find((item) => item.scheduleId === scheduleId && item.revisionId === revisionId && item.shiftId === body.shiftId);
+      if (!target || target.revisionStatus === 'PUBLISHED' || target.revisionVersion !== body.expectedVersion) {
+        response.writeHead(409).end(JSON.stringify({ status: 409, code: 'SCHEDULE_REVISION_VERSION_CONFLICT' })); return;
+      }
+      if (body.operation === 'SWAP') {
+        const other = rows.find((item) => item.scheduleId === scheduleId && item.revisionId === revisionId && item.shiftId === body.sourceAssignmentShiftId
+          && item.assignments.some(({ employeeId }) => employeeId === body.replacementEmployeeId));
+        const targetAssignment = target.assignments.find(({ employeeId }) => employeeId === body.employeeId);
+        if (!other || !targetAssignment) { response.writeHead(409).end(JSON.stringify({ status: 409, code: 'SCHEDULE_ASSIGNMENT_NOT_FOUND' })); return; }
+        const otherIndex = other.assignments.findIndex(({ employeeId }) => employeeId === body.replacementEmployeeId);
+        const targetIndex = target.assignments.findIndex(({ employeeId }) => employeeId === body.employeeId);
+        const employeeRows = employeesByWorkspace.get(workspaceId) ?? [];
+        other.assignments[otherIndex] = { ...other.assignments[otherIndex], employeeId: String(body.employeeId), fullName: employeeRows.find(({ id }) => id === body.employeeId)?.fullName ?? 'Personel' };
+        target.assignments[targetIndex] = { ...targetAssignment, employeeId: String(body.replacementEmployeeId), fullName: employeeRows.find(({ id }) => id === body.replacementEmployeeId)?.fullName ?? 'Personel' };
+        for (const item of rows.filter((row) => row.scheduleId === scheduleId && row.revisionId === revisionId)) {
+          item.revisionVersion += 1; item.revisionStatus = 'DRAFT';
+        }
+      } else if (body.operation === 'MOVE') {
+        const source = rows.find((item) => item.scheduleId === scheduleId && item.revisionId === revisionId && item.shiftId === body.sourceAssignmentShiftId);
+        const sourceIndex = source?.assignments.findIndex(({ employeeId }) => employeeId === body.employeeId) ?? -1;
+        const employee = (employeesByWorkspace.get(workspaceId) ?? []).find(({ id }) => id === body.employeeId);
+        if (!source || source === target || sourceIndex < 0) { response.writeHead(409).end(JSON.stringify({ status: 409, code: 'SCHEDULE_ASSIGNMENT_NOT_FOUND' })); return; }
+        if (!employee) { response.writeHead(404).end(JSON.stringify({ status: 404, code: 'EMPLOYEE_NOT_FOUND' })); return; }
+        if (target.assignments.length >= target.requiredCount || target.assignments.some(({ employeeId }) => employeeId === body.employeeId)) {
+          response.writeHead(409).end(JSON.stringify({ status: 409, code: 'SCHEDULE_ASSIGNMENT_CAPACITY_EXCEEDED' })); return;
+        }
+        source.assignments.splice(sourceIndex, 1);
+        source.assignedCount = source.assignments.length; source.openCount = Math.max(0, source.requiredCount - source.assignedCount);
+        target.assignments.push({ employeeId: employee.id, fullName: employee.fullName, profession: employee.profession, source: 'MANUAL', departmentName: workspace.unitName, skills: employee.skills, verificationStatus: 'VERIFIED' });
+        for (const item of rows.filter((row) => row.scheduleId === scheduleId && row.revisionId === revisionId)) {
+          item.revisionVersion += 1; item.revisionStatus = 'DRAFT';
+        }
+      } else if (body.operation === 'ASSIGN' || body.operation === 'REPLACE' || body.operation === 'REMOVE') {
+        if (body.operation === 'REMOVE' || body.operation === 'REPLACE') target.assignments = target.assignments.filter(({ employeeId }) => employeeId !== body.employeeId);
+        if (body.operation !== 'REMOVE') {
+          const employee = (employeesByWorkspace.get(workspaceId) ?? []).find(({ id }) => id === (body.operation === 'REPLACE' ? body.replacementEmployeeId : body.employeeId));
+          if (!employee) { response.writeHead(404).end(JSON.stringify({ status: 404, code: 'EMPLOYEE_NOT_FOUND' })); return; }
+          target.assignments.push({ employeeId: employee.id, fullName: employee.fullName, profession: employee.profession, source: 'MANUAL', departmentName: workspace.unitName, skills: employee.skills, verificationStatus: 'VERIFIED' });
+        }
+      }
+      target.assignedCount = target.assignments.length;
+      target.openCount = Math.max(0, target.requiredCount - target.assignedCount);
+      if (body.operation !== 'MOVE' && body.operation !== 'SWAP') { target.revisionStatus = 'DRAFT'; target.revisionVersion += 1; }
+      response.writeHead(200).end(JSON.stringify({ ok: true, version: target.revisionVersion })); return;
+    }
+    const [, , scheduleId] = forkMatch!;
+    const sourceRevisionId = String(body.sourceRevisionId ?? '');
+    const source = rows.filter((item) => item.scheduleId === scheduleId && item.revisionId === sourceRevisionId);
+    if (!source.length || source[0].revisionStatus !== 'PUBLISHED' || source.some((item) => item.revisionVersion !== body.expectedVersion)) {
+      response.writeHead(409).end(JSON.stringify({ status: 409, code: 'SCHEDULE_REVISION_SOURCE_STALE' })); return;
+    }
+    const revisionId = `revision-fork-${randomUUID()}`;
+    const shiftMap = new Map<string, string>();
+    for (const item of source) shiftMap.set(item.shiftId, `shift-fork-${randomUUID()}`);
+    rows.push(...source.map((item) => ({ ...structuredClone(item), shiftId: shiftMap.get(item.shiftId)!, revisionId,
+      revisionNumber: item.revisionNumber + 1, revisionStatus: 'DRAFT' as const, revisionVersion: 1 })));
+    response.writeHead(201).end(JSON.stringify({ id: revisionId, status: 'DRAFT', version: 1 })); return;
   }
   const calendarMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/schedules\/calendar$/);
   if (calendarMatch && request.method === 'GET') {

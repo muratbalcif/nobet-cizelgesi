@@ -143,6 +143,8 @@ test('calendar returns newest revision and only a verified matching solver resul
   assert.equal(calendar.json.timezone, 'America/Los_Angeles');
   assert.deepEqual(calendar.json.items.map((item) => item.localDate), ['2026-11-01']);
   assert.equal(calendar.json.items[0].revisionId, forked.json.id);
+  assert.equal(calendar.json.items[0].revisionVersion, forked.json.version);
+  assert.equal(calendar.json.items[0].shiftId, forkShiftId);
   assert.equal(calendar.json.items[0].revisionStatus, 'DRAFT');
   assert.equal(calendar.json.items[0].assignedCount, 1);
   assert.equal(calendar.json.items[0].openCount, 1);

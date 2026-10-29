@@ -6,8 +6,10 @@ const { AUTHORIZATION_POLICY } = require('../dist/modules/tenancy/presentation/a
 const { ScheduleRevisionsController } = require('../dist/modules/scheduling/presentation/schedule-revisions.controller');
 const { ScheduleGenerationController } = require('../dist/modules/optimization/presentation/schedule-generation.controller');
 const { WorkspaceGenerationJobsController } = require('../dist/modules/optimization/presentation/workspace-generation-jobs.controller');
+const { ScheduleRevisionService } = require('../dist/modules/scheduling/application/schedule-revision.service');
+const { assertAssignmentCommand } = require('../dist/modules/scheduling/domain/schedule-assignment');
 const { GenerateScheduleDto } = require('../dist/modules/optimization/presentation/schedule-generation.dto');
-const { CreateScheduleDto, ForkScheduleRevisionDto, PublishScheduleRevisionDto, ScheduleRevisionPageDto, TransitionScheduleRevisionDto } = require('../dist/modules/scheduling/presentation/schedule-revision.dto');
+const { AssignmentCommandDto, CreateScheduleDto, ForkScheduleRevisionDto, PublishScheduleRevisionDto, ScheduleRevisionPageDto, TransitionScheduleRevisionDto } = require('../dist/modules/scheduling/presentation/schedule-revision.dto');
 
 function errors(dto, Type) { return validateSync(Object.assign(new Type(), dto), { whitelist: true, forbidNonWhitelisted: true }); }
 
@@ -29,6 +31,65 @@ test('schedule revision DTOs require tenant-safe identifiers, date ranges, and e
   assert.ok(errors({ expectedVersion: 1, status: 'ARCHIVED' }, TransitionScheduleRevisionDto).length > 0);
   assert.ok(errors({ expectedVersion: 1, status: 'PUBLISHED' }, TransitionScheduleRevisionDto).length > 0);
   assert.equal(errors({ expectedVersion: 1 }, PublishScheduleRevisionDto).length, 0);
+});
+
+test('assignment commands accept the exact fields required by each operation', () => {
+  const shiftId = 'e6a7a5ae-ea50-4736-a360-2bcb5694d001';
+  const employeeId = 'a1571cf4-4e55-4aef-a80f-d9190e291eb5';
+  const replacementEmployeeId = '20c526a9-a5b1-4b96-a539-4d6d35433c15';
+
+  assert.equal(assertAssignmentCommand({ expectedVersion: 1, operation: 'ASSIGN', shiftId, employeeId }), undefined);
+  assert.equal(assertAssignmentCommand({ expectedVersion: 2, operation: 'REMOVE', shiftId, employeeId }), undefined);
+  assert.equal(assertAssignmentCommand({ expectedVersion: 3, operation: 'REPLACE', shiftId, employeeId, replacementEmployeeId }), undefined);
+  assert.equal(assertAssignmentCommand({ expectedVersion: 3, operation: 'SWAP', shiftId, employeeId, replacementEmployeeId, sourceAssignmentShiftId: 'a10c5218-4d12-41b9-a67f-4d898670a823' }), undefined);
+  assert.equal(assertAssignmentCommand({ expectedVersion: 3, operation: 'MOVE', shiftId, employeeId, sourceAssignmentShiftId: 'a10c5218-4d12-41b9-a67f-4d898670a823' }), undefined);
+  assert.throws(() => assertAssignmentCommand({ expectedVersion: 3, operation: 'SWAP', shiftId, employeeId, replacementEmployeeId }), { message: 'SCHEDULE_ASSIGNMENT_SWAP_SOURCE_REQUIRED' });
+  assert.throws(() => assertAssignmentCommand({ expectedVersion: 3, operation: 'MOVE', shiftId, employeeId }), { message: 'SCHEDULE_ASSIGNMENT_SWAP_SOURCE_REQUIRED' });
+  assert.throws(() => assertAssignmentCommand({ expectedVersion: 1, operation: 'ASSIGN', shiftId }), { message: 'SCHEDULE_ASSIGNMENT_EMPLOYEE_REQUIRED' });
+  assert.throws(() => assertAssignmentCommand({ expectedVersion: 1, operation: 'REPLACE', shiftId, employeeId }), { message: 'SCHEDULE_ASSIGNMENT_REPLACEMENT_REQUIRED' });
+  assert.throws(() => assertAssignmentCommand({ expectedVersion: 1, operation: 'REPLACE', shiftId, employeeId, replacementEmployeeId: employeeId }), { message: 'SCHEDULE_ASSIGNMENT_REPLACEMENT_MUST_DIFFER' });
+  assert.throws(() => assertAssignmentCommand({ expectedVersion: 1, operation: 'ASSIGN', shiftId, employeeId, replacementEmployeeId }), { message: 'SCHEDULE_ASSIGNMENT_UNEXPECTED_REPLACEMENT' });
+  assert.throws(() => assertAssignmentCommand({ expectedVersion: 0, operation: 'ASSIGN', shiftId, employeeId }), { message: 'SCHEDULE_REVISION_VERSION_INVALID' });
+  assert.throws(() => assertAssignmentCommand({ expectedVersion: Number.MAX_SAFE_INTEGER + 1, operation: 'ASSIGN', shiftId, employeeId }), { message: 'SCHEDULE_REVISION_VERSION_INVALID' });
+  assert.throws(() => assertAssignmentCommand({ expectedVersion: 1, operation: 'UNKNOWN', shiftId, employeeId }), { message: 'SCHEDULE_ASSIGNMENT_OPERATION_INVALID' });
+});
+
+test('assignment endpoint is workspace-scoped and DTO rejects tenant fields and operation mismatches', () => {
+  const policy = Reflect.getMetadata(AUTHORIZATION_POLICY, ScheduleRevisionsController.prototype.changeAssignments);
+  assert.deepEqual(policy, { kind: 'workspace', permission: 'schedule:edit' });
+  const shiftId = 'e6a7a5ae-ea50-4736-a360-2bcb5694d001';
+  const employeeId = 'a1571cf4-4e55-4aef-a80f-d9190e291eb5';
+  const replacementEmployeeId = '20c526a9-a5b1-4b96-a539-4d6d35433c15';
+  assert.equal(errors({ expectedVersion: 2, operation: 'ASSIGN', shiftId, employeeId }, AssignmentCommandDto).length, 0);
+  assert.equal(errors({ expectedVersion: 3, operation: 'REMOVE', shiftId, employeeId }, AssignmentCommandDto).length, 0);
+  assert.equal(errors({ expectedVersion: 4, operation: 'REPLACE', shiftId, employeeId, replacementEmployeeId }, AssignmentCommandDto).length, 0);
+  assert.ok(errors({ expectedVersion: 1, operation: 'ASSIGN', shiftId, employeeId, replacementEmployeeId }, AssignmentCommandDto).length > 0);
+  assert.ok(errors({ expectedVersion: 1, operation: 'REPLACE', shiftId, employeeId }, AssignmentCommandDto).length > 0);
+  assert.equal(errors({ expectedVersion: 4, operation: 'SWAP', shiftId, employeeId, replacementEmployeeId, sourceAssignmentShiftId: 'a10c5218-4d12-41b9-a67f-4d898670a823' }, AssignmentCommandDto).length, 0);
+  assert.equal(errors({ expectedVersion: 4, operation: 'MOVE', shiftId, employeeId, sourceAssignmentShiftId: 'a10c5218-4d12-41b9-a67f-4d898670a823' }, AssignmentCommandDto).length, 0);
+  assert.ok(errors({ expectedVersion: 0, operation: 'REMOVE', shiftId, employeeId }, AssignmentCommandDto).length > 0);
+  assert.ok(errors({ expectedVersion: 1, operation: 'REMOVE', shiftId, employeeId, organizationId: 'client-selected' }, AssignmentCommandDto).length > 0);
+});
+
+test('schedule assignment service passes workspace command and request audit context to persistence', async () => {
+  const calls = [];
+  const service = new ScheduleRevisionService({ changeAssignments: (...args) => { calls.push(args); return Promise.resolve({ version: 2 }); } });
+  const command = { expectedVersion: 1, operation: 'ASSIGN', shiftId: 'e6a7a5ae-ea50-4736-a360-2bcb5694d001', employeeId: 'a1571cf4-4e55-4aef-a80f-d9190e291eb5' };
+  const actor = { userId: 'user-1' };
+  const request = { correlationId: 'correlation-1', requestId: 'request-1' };
+
+  const result = await service.changeAssignments(actor, 'workspace-1', 'schedule-1', 'revision-1', command, request);
+
+  assert.deepEqual(result, { version: 2 });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 'workspace-1');
+  assert.equal(calls[0][1], 'schedule-1');
+  assert.equal(calls[0][2], 'revision-1');
+  assert.deepEqual(calls[0][3], command);
+  assert.equal(calls[0][4].actorId, 'user-1');
+  assert.equal(calls[0][4].correlationId, 'correlation-1');
+  assert.equal(calls[0][4].requestId, 'request-1');
+  assert.match(calls[0][4].eventId, /^[0-9a-f-]{36}$/u);
 });
 
 test('schedule generation endpoints require workspace permissions and idempotent revision input', () => {

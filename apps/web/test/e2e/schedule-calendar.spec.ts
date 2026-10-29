@@ -132,3 +132,100 @@ test('tablet matrix keeps horizontal scrolling inside its own region', async ({ 
   await expect(page.getByRole('table', { name: 'Personel matrisi' })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(768);
 });
+
+test('calendar previews a dragged available person and commits only after the server accepts it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1800 });
+  await loginAndCreateWorkspace(page, 'calendar-drag@example.test', 'Sürükle Bırak Birimi');
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  const target = page.getByRole('grid', { name: 'Aylık nöbet görünümü' }).getByRole('article', { name: 'Nöbet, Kasım çizelgesi' });
+  const employee = page.getByRole('region', { name: 'Vardiyaya sürüklenecek personel' }).getByText('Test Hemşire 04', { exact: true });
+  await expect(employee).toHaveAttribute('draggable', 'true');
+  await employee.dragTo(target);
+  await expect(page.getByRole('button', { name: 'Önizlemeyi geri al' })).toBeVisible();
+  await expect(target.getByText('Test Hemşire 04', { exact: true })).toHaveCount(0);
+  await expect(target.getByLabel('Atama önizlemesi')).toContainText(/atama önizlemesi/u);
+  await page.getByRole('button', { name: 'Değişikliği doğrula ve kaydet' }).click();
+  await expect(page.getByRole('status')).toContainText('sunucu tarafından doğrulanıp kaydedildi');
+  await expect(target.getByText('Test Hemşire 04', { exact: true })).toBeVisible();
+});
+
+test('calendar drag swaps two assignments atomically and updates from the refreshed server read', async ({ page }) => {
+  let assignmentStatus: number | undefined;
+  let assignmentResponseDetail = '';
+  page.on('response', async (response) => { if (response.url().includes('/assignments')) { assignmentStatus = response.status(); assignmentResponseDetail = `${response.status()} ${response.url()} ${await response.text()}`; } });
+  await loginAndCreateWorkspace(page, 'calendar-swap@example.test', 'Sürükle Bırak Birimi');
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  const grid = page.getByRole('grid', { name: 'Aylık nöbet görünümü' });
+  const target = grid.getByRole('article', { name: 'Nöbet, Kasım çizelgesi' });
+  const source = grid.getByRole('article', { name: 'Gece ek vardiya, Kasım çizelgesi' });
+  await source.getByText('Test Hemşire 03', { exact: true }).dragTo(target);
+  await expect(page.getByLabel('Atama önizlemesi')).toContainText(/değişim önizlemesi/u);
+  await expect(target.getByText('Test Hemşire 03', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Değişikliği doğrula ve kaydet' }).click();
+  await expect.poll(() => assignmentStatus).not.toBeUndefined();
+  expect(assignmentStatus, assignmentResponseDetail).toBe(200);
+  await expect(target.getByText('Test Hemşire 03', { exact: true })).toBeVisible();
+  await expect(source.getByText('Test Hemşire 02', { exact: true })).toBeVisible();
+});
+
+test('calendar drag moves an assigned person from its source shift into an open slot', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1800 });
+  await loginAndCreateWorkspace(page, 'calendar-move@example.test', 'Sürükle Bırak Birimi');
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  const grid = page.getByRole('grid', { name: 'Aylık nöbet görünümü' });
+  const source = grid.getByRole('article', { name: 'Gece ek vardiya, Kasım çizelgesi' });
+  const target = grid.getByRole('article', { name: 'Gündüz boş vardiya, Kasım çizelgesi' });
+  await source.getByText('Test Hemşire 03', { exact: true }).dragTo(target);
+  await expect(target.getByLabel('Atama önizlemesi')).toContainText(/taşıma önizlemesi/u);
+  await expect(source.getByText('Test Hemşire 03', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Değişikliği doğrula ve kaydet' }).click();
+  await expect(page.getByRole('status')).toContainText('sunucu tarafından doğrulanıp kaydedildi');
+  await expect(source.getByText('Test Hemşire 03', { exact: true })).toHaveCount(0);
+  await expect(target.getByText('Test Hemşire 03', { exact: true })).toBeVisible();
+});
+
+test('server rejection discards the proposed assignment without changing the calendar', async ({ page }) => {
+  await loginAndCreateWorkspace(page, 'calendar-drag-reject@example.test', 'Geçersiz Atama');
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  const target = page.getByRole('grid', { name: 'Aylık nöbet görünümü' }).getByRole('article', { name: 'Nöbet, Kasım çizelgesi' });
+  await page.getByLabel('Düzenlenecek vardiya').selectOption({ label: '2026-11-03 · Nöbet · 1/2' });
+  await page.getByLabel('Taşınacak personel').selectOption({ label: 'Test Hemşire 04' });
+  await page.getByRole('button', { name: 'Önizlemeyi göster' }).click();
+  await expect(target.getByLabel('Atama önizlemesi')).toContainText(/atama önizlemesi/u);
+  await page.getByRole('button', { name: 'Değişikliği doğrula ve kaydet' }).click();
+  await expect(page.getByRole('region', { name: 'Nöbet atama düzenleme' }).getByRole('alert')).toContainText('Atama doğrulanamadı');
+  await expect(target.getByLabel('Atama önizlemesi')).toHaveCount(0);
+  await expect(target.getByText('Test Hemşire 04', { exact: true })).toHaveCount(0);
+});
+
+test('touch selection and keyboard activation can propose and confirm without dragging; viewers have no editor', async ({ page }) => {
+  let assignmentStatus: number | undefined;
+  let assignmentResponseDetail = '';
+  page.on('response', async (response) => { if (response.url().includes('/assignments')) { assignmentStatus = response.status(); assignmentResponseDetail = `${response.status()} ${response.url()} ${await response.text()}`; } });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await loginAndCreateWorkspace(page, 'calendar-mobile-edit@example.test', 'Sürükle Bırak Birimi');
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  await page.getByLabel('Düzenlenecek vardiya').selectOption({ label: '2026-11-03 · Nöbet · 1/2' });
+  await page.getByLabel('Taşınacak personel').selectOption({ label: 'Test Hemşire 04' });
+  const previewButton = page.getByRole('button', { name: 'Önizlemeyi göster' });
+  await previewButton.focus();
+  await previewButton.press('Enter');
+  await expect(page.getByLabel('Atama önizlemesi')).toContainText(/atama önizlemesi/u);
+  const confirmButton = page.getByRole('button', { name: 'Değişikliği doğrula ve kaydet' });
+  await confirmButton.focus();
+  await confirmButton.press('Enter');
+  await expect.poll(() => assignmentStatus).not.toBeUndefined();
+  expect(assignmentStatus, assignmentResponseDetail).toBe(200);
+  await expect(page.getByRole('status')).toContainText('sunucu tarafından doğrulanıp kaydedildi');
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+
+  await page.context().clearCookies();
+  await loginAndCreateWorkspace(page, 'calendar-viewer-edit@example.test', 'İkinci Birim');
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Nöbet atama düzenleme' })).toHaveCount(0);
+});

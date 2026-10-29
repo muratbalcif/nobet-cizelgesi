@@ -5,6 +5,7 @@ import { RequestContext } from '../../../shared/http/request-context';
 import { ScheduleRevisionService } from '../application/schedule-revision.service';
 import {
   CreateScheduleDto,
+  AssignmentCommandDto,
   ForkScheduleRevisionDto,
   PublishScheduleRevisionDto,
   ScheduleRevisionPageDto,
@@ -45,6 +46,14 @@ export class ScheduleRevisionsController {
   @WorkspacePermission('schedule:edit')
   updateDraft(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string, @Param('scheduleId', ParseUUIDPipe) scheduleId: string, @Param('revisionId', ParseUUIDPipe) revisionId: string, @Body() body: UpdateScheduleRevisionDto, @Req() request: RequestContext) {
     return this.revisions.updateDraftRevision(actor, workspaceId, scheduleId, revisionId, body.expectedVersion, body, request);
+  }
+
+  @Patch('schedules/:scheduleId/revisions/:revisionId/assignments')
+  @WorkspacePermission('schedule:edit')
+  changeAssignments(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string,
+    @Param('scheduleId', ParseUUIDPipe) scheduleId: string, @Param('revisionId', ParseUUIDPipe) revisionId: string,
+    @Body() body: AssignmentCommandDto, @Req() request: RequestContext) {
+    return this.revisions.changeAssignments(actor, workspaceId, scheduleId, revisionId, body, request);
   }
 
   @Post('schedules/:scheduleId/revisions/:revisionId/transitions')
