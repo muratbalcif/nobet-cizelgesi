@@ -2,6 +2,17 @@ export type CalendarRevisionStatus = 'DRAFT' | 'GENERATING' | 'READY' | 'PUBLISH
 export type CalendarVerificationStatus = 'VERIFIED' | 'UNVERIFIED_EXTERNAL';
 export type CalendarAssignmentSource = 'GENERATED' | 'MANUAL' | 'SWAP';
 
+export interface ScheduleCalendarPersonnel {
+  id: string;
+  fullName: string;
+  active: boolean;
+}
+
+export interface ScheduleCalendarHoliday {
+  date: string;
+  name: string;
+}
+
 export interface ScheduleCalendarAssignment {
   employeeId: string;
   fullName: string;
@@ -39,6 +50,8 @@ export interface ScheduleCalendarResponse {
   timezone: string;
   year: number;
   month: number;
+  personnel: ScheduleCalendarPersonnel[];
+  holidays: ScheduleCalendarHoliday[];
   items: ScheduleCalendarItem[];
 }
 

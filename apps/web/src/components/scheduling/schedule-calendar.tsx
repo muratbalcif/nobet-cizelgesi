@@ -16,6 +16,9 @@ import {
   ScheduleCalendarResponse,
   verificationStatusLabel,
 } from './schedule-calendar-types';
+import { calendarDayMarkers } from './schedule-calendar-presenters';
+import { SchedulePersonnelMatrix } from './schedule-personnel-matrix';
+import { ScheduleCalendarMobile } from './schedule-calendar-mobile';
 
 const weekdays = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
 const months = Array.from({ length: 12 }, (_, index) => index + 1);
@@ -48,7 +51,7 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
   const [year, setYear] = useState(Number(today.slice(0, 4)));
   const [month, setMonth] = useState(Number(today.slice(5, 7)));
   const [activeDate, setActiveDate] = useState(today);
-  const [view, setView] = useState<'month' | 'week'>('month');
+  const [view, setView] = useState<'month' | 'week' | 'matrix'>('month');
   const [employeeId, setEmployeeId] = useState('');
   const [shiftTypeId, setShiftTypeId] = useState('');
   const [data, setData] = useState<ScheduleCalendarResponse>();
@@ -57,7 +60,8 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
   const [attempt, setAttempt] = useState(0);
 
   const monthDates = useMemo(() => calendarMonthDates(year, month, timezone), [year, month, timezone]);
-  const dates = useMemo(() => view === 'month' ? monthDates : calendarWeekDates(activeDate), [view, monthDates, activeDate]);
+  const dates = useMemo(() => view === 'week' ? calendarWeekDates(activeDate) : monthDates, [view, monthDates, activeDate]);
+  const matrixDates = useMemo(() => Array.from({ length: new Date(Date.UTC(year, month, 0)).getUTCDate() }, (_, index) => `${year}-${String(month).padStart(2, '0')}-${String(index + 1).padStart(2, '0')}`), [year, month]);
   const dateButtonRefs = useRef(new Map<string, HTMLButtonElement>());
 
   useEffect(() => {
@@ -112,10 +116,18 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
   const items = data?.items ?? [];
   const filtered = useMemo(() => filterCalendarItems(items, employeeId || null, shiftTypeId || null), [items, employeeId, shiftTypeId]);
   const byDate = useMemo(() => groupCalendarItemsByLocalDate(filtered), [filtered]);
-  const employees = useMemo(() => uniqueBy(items.flatMap(({ assignments }) => assignments.map((assignment) => ({ id: assignment.employeeId, name: assignment.fullName }))), ({ id }) => id), [items]);
+  const employees = useMemo(() => uniqueBy([
+    ...(data?.personnel ?? []).map(({ id, fullName }) => ({ id, name: fullName })),
+    ...items.flatMap(({ assignments }) => assignments.map((assignment) => ({ id: assignment.employeeId, name: assignment.fullName }))),
+  ], ({ id }) => id), [data?.personnel, items]);
   const shiftTypes = useMemo(() => uniqueBy(items.map(({ shiftTypeId: id, shiftTypeName: name }) => ({ id, name })), ({ id }) => id), [items]);
   const monthLabel = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(year, month - 1, 1)));
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
+  const moveDay = useCallback((delta: number) => {
+    const next = new Date(`${activeDate}T00:00:00.000Z`);
+    next.setUTCDate(next.getUTCDate() + delta);
+    changeActiveDate(next.toISOString().slice(0, 10));
+  }, [activeDate, changeActiveDate]);
 
   if (loading && !data) return <LoadingState label="Nöbet çizelgesi yükleniyor" />;
   if (error && !data) return <ErrorState message="Nöbet çizelgesi alınamadı. Bağlantıyı kontrol edip yeniden deneyin." correlationId={error.correlationId} onRetry={retry} />;
@@ -143,13 +155,16 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
       <div className="flex gap-2" aria-label="Takvim görünümü">
         <button type="button" aria-label="Aylık görünüm" aria-pressed={view === 'month'} onClick={() => setView('month')} className={`min-h-11 flex-1 rounded-lg border px-3 text-sm font-semibold xl:flex-none ${view === 'month' ? 'border-teal-800 bg-teal-800 text-white' : 'border-slate-300 bg-white text-slate-800'}`}>Ay</button>
         <button type="button" aria-label="Haftalık görünüm" aria-pressed={view === 'week'} onClick={() => setView('week')} className={`min-h-11 flex-1 rounded-lg border px-3 text-sm font-semibold xl:flex-none ${view === 'week' ? 'border-teal-800 bg-teal-800 text-white' : 'border-slate-300 bg-white text-slate-800'}`}>Hafta</button>
+        <button type="button" aria-label="Personel matrisi" aria-pressed={view === 'matrix'} onClick={() => setView('matrix')} className={`min-h-11 flex-1 rounded-lg border px-3 text-sm font-semibold xl:flex-none ${view === 'matrix' ? 'border-teal-800 bg-teal-800 text-white' : 'border-slate-300 bg-white text-slate-800'}`}>Personel matrisi</button>
       </div>
     </section>
 
-    <div className="flex flex-wrap items-end justify-between gap-2"><h2 className="text-xl font-semibold capitalize text-slate-950" aria-live="polite">{view === 'month' ? monthLabel : `${localDateLabel(dates[0] ?? activeDate)} – ${localDateLabel(dates.at(-1) ?? activeDate)}`}</h2><p className="text-sm text-slate-500">{filtered.length} vardiya · {loading ? 'Güncelleniyor…' : 'Güncel görünüm'}</p></div>
+    <div className="flex flex-wrap items-end justify-between gap-2"><h2 className="text-xl font-semibold capitalize text-slate-950" aria-live="polite">{view === 'week' ? `${localDateLabel(dates[0] ?? activeDate)} – ${localDateLabel(dates.at(-1) ?? activeDate)}` : monthLabel}</h2><p className="text-sm text-slate-600">{filtered.length} vardiya · {loading ? 'Güncelleniyor…' : 'Güncel görünüm'}</p></div>
     {items.length === 0 && !loading ? <EmptyState title="Bu ay için nöbet kaydı yok" description="Seçilen dönem için bir çizelge revizyonunda vardiya bulunmuyor." /> : null}
 
-    {items.length > 0 ? <section role="grid" aria-rowcount={Math.ceil(dates.length / 7) + 1} aria-colcount={7} aria-label={view === 'month' ? 'Aylık nöbet görünümü' : 'Haftalık nöbet görünümü'} onKeyDown={(event) => {
+    {view === 'matrix' && data ? <SchedulePersonnelMatrix dates={matrixDates} personnel={data.personnel ?? []} holidays={data.holidays ?? []} items={filtered} timezone={data.timezone ?? timezone} /> : null}
+
+    {view !== 'matrix' && items.length > 0 ? <section role="grid" aria-rowcount={Math.ceil(dates.length / 7) + 1} aria-colcount={7} aria-label={view === 'month' ? 'Aylık nöbet görünümü' : 'Haftalık nöbet görünümü'} onKeyDown={(event) => {
       const target = event.target;
       if (!(target instanceof HTMLButtonElement) || !target.dataset.calendarDate) return;
       const date = target.dataset.calendarDate;
@@ -164,19 +179,22 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
       const next = new Date(`${date}T00:00:00.000Z`);
       next.setUTCDate(next.getUTCDate() + offset);
       changeActiveDate(next.toISOString().slice(0, 10), true);
-    }} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+    }} className="hidden overflow-hidden rounded-2xl border border-slate-200 bg-white md:block">
       <div role="row" aria-rowindex={1} className="grid grid-cols-7 border-b border-slate-200 bg-slate-50">{weekdays.map((day, index) => <div role="columnheader" aria-colindex={index + 1} key={day} className="px-0.5 py-2 text-center text-[10px] font-semibold text-slate-600 sm:px-3 sm:py-3 sm:text-xs">{day}</div>)}</div>
       {Array.from({ length: Math.ceil(dates.length / 7) }, (_, rowIndex) => <div role="row" aria-rowindex={rowIndex + 2} key={`week-${rowIndex}`} className="grid grid-cols-7">{dates.slice(rowIndex * 7, rowIndex * 7 + 7).map((date, colIndex) => {
         const dateItems = byDate.get(date) ?? [];
+        const markers = calendarDayMarkers(date, data?.holidays ?? []);
         const inMonth = date.startsWith(`${year}-${String(month).padStart(2, '0')}-`);
-        return <div role="gridcell" aria-colindex={colIndex + 1} key={date} aria-label={`${localDateLabel(date)}${dateItems.length ? `, ${dateItems.length} vardiya` : ', vardiya yok'}`} className={`min-h-28 min-w-0 border-b border-r border-slate-100 p-1 sm:min-h-40 sm:p-2 ${view === 'month' && !inMonth ? 'bg-slate-50 text-slate-400' : 'bg-white'}`}>
+        return <div role="gridcell" aria-colindex={colIndex + 1} key={date} aria-label={`${localDateLabel(date)}${markers.labels.length ? `, ${markers.labels.join(', ')}` : ''}${dateItems.length ? `, ${dateItems.length} vardiya` : ', vardiya yok'}`} className={`min-h-28 min-w-0 border-b border-r border-slate-100 p-1 sm:min-h-40 sm:p-2 ${view === 'month' && !inMonth ? 'bg-slate-50 text-slate-400' : markers.holidayName ? 'bg-amber-50' : markers.weekend ? 'bg-slate-50' : 'bg-white'}`}>
           <button ref={(element) => { if (element) dateButtonRefs.current.set(date, element); else dateButtonRefs.current.delete(date); }} type="button" data-calendar-date={date} tabIndex={activeDate === date ? 0 : -1} onClick={() => changeActiveDate(date)} aria-label={`${localDateLabel(date)} seç`} className={`grid size-7 place-items-center rounded-full text-xs font-semibold sm:size-8 sm:text-sm ${activeDate === date ? 'bg-teal-800 text-white' : 'text-slate-900 hover:bg-slate-100'}`}>{Number(date.slice(-2))}</button>
+          {markers.labels.map((label) => <span key={label} title={label} className={`mt-1 block truncate rounded px-1 py-0.5 text-[9px] font-semibold sm:text-[10px] ${label.startsWith('Tatil:') ? 'bg-amber-100 text-amber-950' : 'bg-slate-200 text-slate-900'}`}>{label}</span>)}
           <ul className="mt-1 space-y-1">{dateItems.map((item) => <li key={item.shiftId}>
             <CalendarShiftCard item={item} timezone={data?.timezone ?? timezone} />
           </li>)}</ul>
         </div>;
       })}</div>)}
     </section> : null}
+    {view !== 'matrix' ? <ScheduleCalendarMobile date={activeDate} holidays={data?.holidays ?? []} items={byDate.get(activeDate) ?? []} timezone={data?.timezone ?? timezone} onDateChange={(value) => { if (value) changeActiveDate(value); }} onDayMove={moveDay} /> : null}
   </section>;
 }
 
