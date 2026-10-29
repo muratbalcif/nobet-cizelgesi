@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../shared/database/prisma.service';
 import { AuditOutboxWriter, AUDIT_OUTBOX_WRITER } from '../../audit/application/audit-outbox.port';
 import { ScheduleExportAudit, ScheduleExportSnapshot, ScheduleExportSnapshotQuery } from '../application/schedule-export.port';
-import { localCalendarDate, verifiedSolverAssignments } from '../domain/schedule-calendar';
+import { localCalendarDate, solverProjectionVersionMatches, verifiedSolverAssignments } from '../domain/schedule-calendar';
 
 @Injectable()
 export class PrismaScheduleExportSnapshotQuery implements ScheduleExportSnapshotQuery {
@@ -15,7 +15,7 @@ export class PrismaScheduleExportSnapshotQuery implements ScheduleExportSnapshot
     const schedule = await client.schedule.findFirst({
       where: { id: scheduleId, organizationId: workspaceId },
       select: {
-        id: true, name: true, startDate: true, endDate: true, department: { select: { name: true } },
+        id: true, departmentId: true, name: true, startDate: true, endDate: true, department: { select: { name: true } },
         organization: { select: { id: true, name: true, unitName: true, timezone: true } },
         revisions: {
           where: { id: revisionId, organizationId: workspaceId }, take: 1,
@@ -38,8 +38,16 @@ export class PrismaScheduleExportSnapshotQuery implements ScheduleExportSnapshot
     const revision = schedule?.revisions[0];
     if (!schedule || !revision || schedule.organization.id !== workspaceId) throw new NotFoundException('SCHEDULE_REVISION_NOT_FOUND');
 
+    const personnel = await client.employee.findMany({
+      where: { organizationId: workspaceId, departmentId: schedule.departmentId, active: true },
+      orderBy: { fullName: 'asc' },
+      select: { id: true, fullName: true, profession: true },
+    });
+
     const job = revision.generationJobs[0];
-    const solver = job?.status === 'COMPLETED' && job.sourceRevisionVersion === revision.version && revision.rulesetVersionId
+    const solver = job?.status === 'COMPLETED'
+      && solverProjectionVersionMatches(job.sourceRevisionVersion, revision.version, revision.status)
+      && revision.rulesetVersionId
       ? verifiedSolverAssignments(job.result, {
         jobId: job.jobId, tenantId: workspaceId, scheduleId, revisionId,
         snapshotHash: job.snapshotHash, rulesetVersionId: revision.rulesetVersionId,
@@ -76,6 +84,7 @@ export class PrismaScheduleExportSnapshotQuery implements ScheduleExportSnapshot
       workspaceId, scheduleId, revisionId, revisionVersion: revision.version,
       workspace: { name: schedule.organization.name, unitName: schedule.organization.unitName, timezone: schedule.organization.timezone },
       schedule: { name: schedule.name, startDate: dateOnly(revision.startDate), endDate: dateOnly(revision.endDate), departmentName: schedule.department.name },
+      personnel,
       revision: {
         revisionNumber: revision.revisionNumber, status: revision.status, createdAt: revision.createdAt.toISOString(),
         publishedAt: revision.publishedAt?.toISOString() ?? null, rulesetVersionId: revision.rulesetVersionId,

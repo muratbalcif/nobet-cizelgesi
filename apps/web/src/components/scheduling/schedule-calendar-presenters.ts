@@ -12,6 +12,7 @@ export interface CalendarDayMarkers {
 
 export interface PersonnelMatrixRow {
   personnel: ScheduleCalendarPersonnel;
+  dutyCount: number;
   shiftsByDate: Record<string, ScheduleCalendarItem[]>;
 }
 
@@ -33,12 +34,18 @@ export function buildPersonnelMatrixRows(
   personnel: readonly ScheduleCalendarPersonnel[],
   dates: readonly string[],
   items: readonly ScheduleCalendarItem[],
+  countItems: readonly ScheduleCalendarItem[] = items,
 ): PersonnelMatrixRow[] {
-  return personnel.map((person) => ({
-    personnel: person,
-    shiftsByDate: Object.fromEntries(dates.map((date) => [date, items.filter((item) =>
-      item.localDate === date && item.assignments.some((assignment) => assignment.employeeId === person.id))])),
-  }));
+  return personnel.map((person) => {
+    const shiftsByDate = Object.fromEntries(dates.map((date) => [date, items.filter((item) =>
+      item.localDate === date && item.assignments.some((assignment) => assignment.employeeId === person.id))]));
+    return {
+      personnel: person,
+      dutyCount: countItems.filter((item) => dates.includes(item.localDate)
+        && item.assignments.some((assignment) => assignment.employeeId === person.id)).length,
+      shiftsByDate,
+    };
+  });
 }
 
 export function shiftPeriodLabel(period: ScheduleCalendarItem['shiftPeriod']): string | null {

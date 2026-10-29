@@ -5,6 +5,7 @@ import { PrismaService } from '../../../shared/database/prisma.service';
 import { normalizeSkillLabel } from '../../../shared/domain/skill-label';
 import { AUDIT_OUTBOX_WRITER, AuditOutboxWriter } from '../../audit/application/audit-outbox.port';
 import { verifyRuleSetVersion } from '../../policies/domain/rule-set-policy';
+import { dailyNeedRules } from '../domain/shift-plan-policy';
 import {
   assertDraftRevisionForUpdate,
   forkPublishedRevision,
@@ -53,22 +54,75 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
       await this.lockWorkspace(tx, organizationId);
       const department = await tx.department.findFirst({ where: { id: input.departmentId, organizationId }, select: { id: true } });
       if (!department) throw new NotFoundException('DEPARTMENT_NOT_FOUND');
+      const startDate = date(input.startDate);
+      const endDate = date(input.endDate);
+      // A month/department has one schedule aggregate. Re-generating creates a
+      // new immutable revision under it, instead of another calendar card.
+      // The workspace advisory lock serializes concurrent create requests.
+      const existingRows = await tx.schedule.findMany({
+        where: { organizationId, departmentId: department.id, startDate, endDate },
+        include: {
+          revisions: {
+            where: { organizationId },
+            orderBy: { revisionNumber: 'desc' },
+            take: 1,
+            include: { _count: { select: { shifts: true, generationJobs: true, solverInputSnapshots: true } } },
+          },
+        },
+      });
+      // Schedule itself has no creation timestamp. Use the latest revision
+      // activity when older releases have already created duplicate aggregates.
+      const existing = existingRows.sort((left, right) =>
+        (right.revisions[0]?.updatedAt.getTime() ?? 0) - (left.revisions[0]?.updatedAt.getTime() ?? 0),
+      )[0];
+
+      if (existing) {
+        const latest = existing.revisions[0];
+        if (latest?.status === 'GENERATING') throw new ConflictException('SCHEDULE_GENERATION_IN_PROGRESS');
+
+        // A previous request may have created the schedule but failed before
+        // preparing shifts. Reuse that untouched draft so a retry is harmless.
+        if (latest?.status === 'DRAFT' && latest._count.shifts === 0
+          && latest._count.generationJobs === 0 && latest._count.solverInputSnapshots === 0) {
+          return tx.schedule.findUniqueOrThrow({
+            where: { id_organizationId: { id: existing.id, organizationId } },
+            include: { revisions: { where: { id: latest.id }, include: revisionInclude } },
+          });
+        }
+
+        const revisionNumber = (latest?.revisionNumber ?? 0) + 1;
+        const revision = await tx.scheduleRevision.create({
+          data: {
+            organizationId,
+            scheduleId: existing.id,
+            revisionNumber,
+            status: 'DRAFT',
+            version: 1,
+            startDate,
+            endDate,
+            parentRevisionId: latest?.id,
+          },
+        });
+        await this.appendAudit(tx, { ...audit, eventId: randomUUID() }, organizationId, revision.id,
+          'schedule.revision.created', 'ScheduleRevision', {
+            revisionNumber: String(revision.revisionNumber),
+            parentRevisionId: latest?.id ?? null,
+            reason: 'REGENERATION',
+          });
+        return tx.schedule.findUniqueOrThrow({
+          where: { id_organizationId: { id: existing.id, organizationId } },
+          include: { revisions: { where: { id: revision.id }, include: revisionInclude } },
+        });
+      }
+
       const schedule = await tx.schedule.create({
         data: {
           organizationId,
           departmentId: department.id,
           name: input.name,
-          startDate: date(input.startDate),
-          endDate: date(input.endDate),
-          revisions: {
-            create: {
-              revisionNumber: 1,
-              status: 'DRAFT',
-              version: 1,
-              startDate: date(input.startDate),
-              endDate: date(input.endDate),
-            },
-          },
+          startDate,
+          endDate,
+          revisions: { create: { revisionNumber: 1, status: 'DRAFT', version: 1, startDate, endDate } },
         },
         include: { revisions: { include: revisionInclude } },
       });
@@ -78,6 +132,62 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
         'schedule.revision.created', 'ScheduleRevision', { revisionNumber: String(initialRevision.revisionNumber) });
       return schedule;
     }, { maxWait: 5_000, timeout: 15_000 });
+  }
+
+  async prepareDraftShifts(organizationId: string, scheduleId: string, revisionId: string, expectedVersion: number, audit: ScheduleRevisionAuditContext) {
+    return this.db.$transaction(async (tx) => {
+      await this.lockSchedule(tx, organizationId, scheduleId);
+      const [schedule, revision, organization, ruleSet] = await Promise.all([
+        tx.schedule.findFirst({ where: { id: scheduleId, organizationId }, select: { departmentId: true } }),
+        tx.scheduleRevision.findFirst({ where: { id: revisionId, scheduleId, organizationId }, include: { _count: { select: { shifts: true } } } }),
+        tx.organization.findFirst({ where: { id: organizationId }, select: { timezone: true } }),
+        tx.ruleSet.findUnique({ where: { organizationId }, select: { id: true, currentVersion: true } }),
+      ]);
+      if (!schedule) throw new NotFoundException('SCHEDULE_NOT_FOUND');
+      if (!revision) throw new NotFoundException('SCHEDULE_REVISION_NOT_FOUND');
+      if (revision.status !== 'DRAFT' || revision.version !== expectedVersion) throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
+      if (revision._count.shifts > 0) throw new ConflictException('SCHEDULE_SHIFTS_ALREADY_PREPARED');
+      if (!organization) throw new NotFoundException('WORKSPACE_NOT_FOUND');
+      const startDate = isoDate(revision.startDate);
+      const endDate = isoDate(revision.endDate);
+      const days = (Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86_400_000 + 1;
+      if (days < 1 || days > 93) throw new BadRequestException('SCHEDULE_GENERATION_RANGE_INVALID');
+      if (!ruleSet || ruleSet.currentVersion < 1) throw new BadRequestException('SCHEDULE_RULESET_REQUIRED');
+      const rulesetVersion = await tx.ruleSetVersion.findFirst({ where: { ruleSetId: ruleSet.id, organizationId, version: ruleSet.currentVersion } });
+      if (!rulesetVersion) throw new BadRequestException('SCHEDULE_RULESET_REQUIRED');
+      try { verifyRuleSetVersion(rulesetVersion); }
+      catch { throw new BadRequestException('SCHEDULE_RULESET_CHECKSUM_INVALID'); }
+
+      const [ruleRows, holidays] = await Promise.all([
+        tx.shiftNeedRule.findMany({ where: { organizationId, active: true, shiftType: { active: true } }, include: { shiftType: { select: { id: true, startMinute: true, durationMinutes: true } } } }),
+        tx.workspaceHoliday.findMany({ where: { organizationId, active: true, date: { gte: revision.startDate, lte: revision.endDate } }, select: { date: true } }),
+      ]);
+      const rules = ruleRows.map((row) => ({ id: row.id, shiftTypeId: row.shiftTypeId, dayType: row.dayType,
+        weekday: row.weekday, requiredCount: row.requiredCount, profession: row.profession,
+        requiredSkillCode: row.requiredSkillCode, active: row.active }));
+      const needs = dailyNeedRules(rules, holidays.map(({ date }) => isoDate(date)), startDate, endDate);
+      if (!needs.length) throw new BadRequestException('SCHEDULE_SHIFT_NEEDS_REQUIRED');
+      const rulesById = new Map(ruleRows.map((row) => [row.id, row]));
+      const rows = needs.map((need) => {
+        const source = rulesById.get(need.ruleId);
+        if (!source) throw new BadRequestException('SCHEDULE_SHIFT_NEED_INVALID');
+        const startsAt = zonedLocalStart(need.localDate, source.shiftType.startMinute, organization.timezone);
+        const endsAt = new Date(startsAt.getTime() + source.shiftType.durationMinutes * 60_000);
+        return { organizationId, scheduleId, revisionId, shiftTypeId: source.shiftTypeId, startsAt, endsAt,
+          requiredCount: need.requiredCount, requiredSkillCode: need.requiredSkillCode };
+      });
+      await tx.shiftInstance.createMany({ data: rows });
+      const updated = await tx.scheduleRevision.updateMany({
+        where: { id: revisionId, scheduleId, organizationId, status: 'DRAFT', version: expectedVersion },
+        data: { rulesetVersionId: rulesetVersion.id, version: { increment: 1 } },
+      });
+      if (updated.count !== 1) throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
+      await tx.schedule.update({ where: { id_organizationId: { id: scheduleId, organizationId } }, data: { version: { increment: 1 } } });
+      await this.appendAudit(tx, audit, organizationId, revisionId, 'schedule.revision.shifts_prepared', 'ScheduleRevision', {
+        shiftCount: String(rows.length), rulesetVersionId: rulesetVersion.id, startDate, endDate,
+      });
+      return { scheduleId, revisionId, status: 'DRAFT', version: expectedVersion + 1, shiftCount: rows.length, rulesetVersionId: rulesetVersion.id };
+    }, { maxWait: 5_000, timeout: 20_000, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
   async getSchedule(organizationId: string, scheduleId: string) {
@@ -450,6 +560,170 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
     } catch (error) {
       this.mapDomainError(error);
     }
+  }
+
+  async clearRevisionAssignments(organizationId: string, scheduleId: string, revisionId: string, expectedVersion: number, audit: ScheduleRevisionAuditContext) {
+    try {
+      return await this.db.$transaction(async (tx) => {
+        await this.lockSchedule(tx, organizationId, scheduleId);
+        const schedule = await tx.schedule.findFirst({ where: { id: scheduleId, organizationId }, select: { id: true } });
+        if (!schedule) throw new NotFoundException('SCHEDULE_NOT_FOUND');
+        const revision = await tx.scheduleRevision.findFirst({ where: { id: revisionId, scheduleId, organizationId }, include: revisionInclude });
+        if (!revision) throw new NotFoundException('SCHEDULE_REVISION_NOT_FOUND');
+        if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1 || revision.version !== expectedVersion) {
+          throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
+        }
+        if (revision.status === 'PUBLISHED' || revision.status === 'ARCHIVED' || revision.status === 'GENERATING') {
+          throw new ConflictException('SCHEDULE_REVISION_IMMUTABLE');
+        }
+
+        const solver = await this.currentSolverProjection(tx, organizationId, scheduleId, revision);
+        this.assertNoUnverifiedExternalWarning(solver);
+        const baseAssignments = solver?.assignments ?? revision.shifts.flatMap((shift) => shift.assignments.map((assignment) => ({
+          shiftId: shift.id, employeeId: assignment.employeeId, source: assignment.source,
+        })));
+        await this.assertSolverAssignmentsBelongToRevision(tx, organizationId, revision.shifts, baseAssignments, solver !== undefined);
+        const removedCount = baseAssignments.length;
+        if (removedCount === 0) throw new ConflictException('SCHEDULE_ASSIGNMENTS_EMPTY');
+        if (solver) {
+          await tx.assignment.deleteMany({ where: { organizationId, revisionId } });
+          await tx.assignment.createMany({ data: baseAssignments.map((assignment) => ({
+            organizationId, revisionId, shiftId: assignment.shiftId, employeeId: assignment.employeeId, source: 'GENERATED' as const,
+          })) });
+        }
+        const deleted = await tx.assignment.deleteMany({ where: { organizationId, revisionId } });
+        if (deleted.count !== removedCount) throw new ConflictException('SCHEDULE_ASSIGNMENT_STATE_CONFLICT');
+
+        const changed = await tx.scheduleRevision.updateMany({
+          where: { id: revisionId, scheduleId, organizationId, status: revision.status, version: expectedVersion },
+          data: { status: 'DRAFT', version: { increment: 1 } },
+        });
+        if (changed.count !== 1) throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
+        await tx.schedule.update({ where: { id_organizationId: { id: scheduleId, organizationId } }, data: { version: { increment: 1 } } });
+        await this.appendAudit(tx, audit, organizationId, revisionId, 'schedule.assignments.cleared', 'ScheduleRevision', { removedCount: String(removedCount) });
+        return tx.scheduleRevision.findUniqueOrThrow({ where: { id: revisionId }, include: revisionInclude });
+      }, { maxWait: 5_000, timeout: 15_000 });
+    } catch (error) {
+      this.mapDomainError(error);
+    }
+  }
+
+  async clearRevisionShifts(organizationId: string, scheduleId: string, revisionId: string, expectedVersion: number, audit: ScheduleRevisionAuditContext) {
+    try {
+      return await this.db.$transaction(async (tx) => {
+        await this.lockSchedule(tx, organizationId, scheduleId);
+        const schedule = await tx.schedule.findFirst({ where: { id: scheduleId, organizationId }, select: { id: true } });
+        if (!schedule) throw new NotFoundException('SCHEDULE_NOT_FOUND');
+        const revision = await tx.scheduleRevision.findFirst({
+          where: { id: revisionId, scheduleId, organizationId },
+          include: revisionInclude,
+        });
+        if (!revision) throw new NotFoundException('SCHEDULE_REVISION_NOT_FOUND');
+        if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1 || revision.version !== expectedVersion) {
+          throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
+        }
+        if (revision.status === 'PUBLISHED' || revision.status === 'ARCHIVED' || revision.status === 'GENERATING') {
+          throw new ConflictException('SCHEDULE_REVISION_IMMUTABLE');
+        }
+        if (revision.shifts.length === 0) throw new ConflictException('SCHEDULE_SHIFTS_EMPTY');
+
+        const shiftIds = revision.shifts.map(({ id }) => id);
+        const removedAssignmentCount = revision.shifts.reduce((total, shift) => total + shift.assignments.length, 0);
+        // Delete assignments explicitly instead of depending only on the FK
+        // cascade: some existing local databases may have an older constraint.
+        const assignments = await tx.assignment.deleteMany({
+          where: { organizationId, revisionId, shiftId: { in: shiftIds } },
+        });
+        if (assignments.count !== removedAssignmentCount) throw new ConflictException('SCHEDULE_ASSIGNMENT_STATE_CONFLICT');
+        const removed = await tx.shiftInstance.deleteMany({ where: { organizationId, scheduleId, revisionId, id: { in: shiftIds } } });
+        if (removed.count !== shiftIds.length) throw new ConflictException('SCHEDULE_SHIFT_STATE_CONFLICT');
+
+        const changed = await tx.scheduleRevision.updateMany({
+          where: { id: revisionId, scheduleId, organizationId, status: revision.status, version: expectedVersion },
+          data: { status: 'DRAFT', version: { increment: 1 } },
+        });
+        if (changed.count !== 1) throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
+        await tx.schedule.update({ where: { id_organizationId: { id: scheduleId, organizationId } }, data: { version: { increment: 1 } } });
+        await this.appendAudit(tx, audit, organizationId, revisionId, 'schedule.shifts.cleared', 'ScheduleRevision', {
+          removedShiftCount: String(removed.count),
+          removedAssignmentCount: String(removedAssignmentCount),
+        });
+        return tx.scheduleRevision.findUniqueOrThrow({ where: { id: revisionId }, include: revisionInclude });
+      }, { maxWait: 5_000, timeout: 15_000 });
+    } catch (error) {
+      this.mapDomainError(error);
+    }
+  }
+
+  async clearMonthShifts(organizationId: string, year: number, month: number, audit: ScheduleRevisionAuditContext) {
+    const monthStart = new Date(Date.UTC(year, month - 1, 1));
+    const monthEndExclusive = new Date(Date.UTC(year, month, 1));
+    return this.db.$transaction(async (tx) => {
+      await this.lockWorkspace(tx, organizationId);
+      const schedules = await tx.schedule.findMany({
+        where: {
+          organizationId,
+          revisions: { some: { organizationId, startDate: { lt: monthEndExclusive }, endDate: { gte: monthStart } } },
+        },
+        select: { id: true },
+      });
+      const summary = {
+        year, month, schedulesCleared: 0, revisionsCleared: 0, shiftsRemoved: 0,
+        assignmentsRemoved: 0, generationJobsCancelled: 0, publishedPreserved: 0, archivedPreserved: 0,
+      };
+
+      for (const candidate of schedules) {
+        await this.lockSchedule(tx, organizationId, candidate.id);
+        // Match the calendar read model: only the latest revision of each
+        // schedule is visible, and published/archive snapshots stay immutable.
+        const revision = await tx.scheduleRevision.findFirst({
+          where: { scheduleId: candidate.id, organizationId },
+          orderBy: { revisionNumber: 'desc' },
+          include: revisionInclude,
+        });
+        if (!revision || revision.startDate >= monthEndExclusive || revision.endDate < monthStart) continue;
+        if (revision.status === 'PUBLISHED') { summary.publishedPreserved += 1; continue; }
+        if (revision.status === 'ARCHIVED') { summary.archivedPreserved += 1; continue; }
+        if (!['DRAFT', 'READY', 'GENERATING'].includes(revision.status)) continue;
+        if (revision.shifts.length === 0 && revision.status !== 'GENERATING') continue;
+
+        // Mark jobs cancelled first. A running worker checks this DB state
+        // before persisting solver output, so it cannot repopulate the cleared revision.
+        const cancelledJobs = await tx.generationJob.updateMany({
+          where: { organizationId, scheduleId: candidate.id, revisionId: revision.id, status: { in: ['QUEUED', 'RUNNING'] } },
+          data: { status: 'CANCELLED', cancelledAt: new Date(), errorCode: null },
+        });
+        const changed = await tx.scheduleRevision.updateMany({
+          where: { id: revision.id, scheduleId: candidate.id, organizationId, status: revision.status, version: revision.version },
+          data: { status: 'DRAFT', version: { increment: 1 } },
+        });
+        if (changed.count !== 1) throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
+
+        const shiftIds = revision.shifts.map(({ id }) => id);
+        const assignmentCount = revision.shifts.reduce((total, shift) => total + shift.assignments.length, 0);
+        if (shiftIds.length) {
+          const assignments = await tx.assignment.deleteMany({ where: { organizationId, revisionId: revision.id, shiftId: { in: shiftIds } } });
+          if (assignments.count !== assignmentCount) throw new ConflictException('SCHEDULE_ASSIGNMENT_STATE_CONFLICT');
+          const shifts = await tx.shiftInstance.deleteMany({ where: { organizationId, scheduleId: candidate.id, revisionId: revision.id, id: { in: shiftIds } } });
+          if (shifts.count !== shiftIds.length) throw new ConflictException('SCHEDULE_SHIFT_STATE_CONFLICT');
+          summary.shiftsRemoved += shifts.count;
+          summary.assignmentsRemoved += assignments.count;
+        }
+        await tx.schedule.update({
+          where: { id_organizationId: { id: candidate.id, organizationId } },
+          data: { status: 'DRAFT', version: { increment: 1 } },
+        });
+        summary.schedulesCleared += 1;
+        summary.revisionsCleared += 1;
+        summary.generationJobsCancelled += cancelledJobs.count;
+        await this.appendAudit(tx, { ...audit, eventId: randomUUID() }, organizationId, revision.id,
+          'schedule.calendar.shifts.cleared', 'ScheduleRevision', {
+            year: String(year), month: String(month), removedShiftCount: String(shiftIds.length),
+            removedAssignmentCount: String(assignmentCount), cancelledJobCount: String(cancelledJobs.count),
+          });
+      }
+      return summary;
+    }, { maxWait: 5_000, timeout: 30_000 });
   }
 
   async transitionRevision(organizationId: string, scheduleId: string, revisionId: string, expectedVersion: number, status: ScheduleRevisionStatus, audit: ScheduleRevisionAuditContext) {
@@ -877,6 +1151,27 @@ function date(value: string): Date {
 
 function isoDate(value: Date): string {
   return value.toISOString().slice(0, 10);
+}
+
+function zonedLocalStart(localDate: string, minuteOfDay: number, timeZone: string): Date {
+  const [year, month, day] = localDate.split('-').map(Number);
+  const target = Date.UTC(year, month - 1, day, Math.floor(minuteOfDay / 60), minuteOfDay % 60);
+  let candidate = target;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(candidate));
+    const get = (key: Intl.DateTimeFormatPartTypes) => Number(parts.find(({ type }) => type === key)?.value);
+    const represented = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'));
+    const correction = represented - candidate;
+    if (correction === 0) break;
+    candidate = target - correction;
+  }
+  const result = new Date(candidate);
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(result);
+  const get = (key: Intl.DateTimeFormatPartTypes) => Number(parts.find(({ type }) => type === key)?.value);
+  if (get('year') !== year || get('month') !== month || get('day') !== day || get('hour') !== Math.floor(minuteOfDay / 60) || get('minute') !== minuteOfDay % 60) {
+    throw new BadRequestException('SCHEDULE_SHIFT_LOCAL_TIME_INVALID');
+  }
+  return result;
 }
 
 function hasIndependentValidation(value: Prisma.JsonValue | null, jobId: string, tenantId: string, scheduleId: string, revisionId: string, snapshotHash: string): boolean {

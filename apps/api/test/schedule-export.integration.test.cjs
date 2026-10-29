@@ -168,7 +168,7 @@ test('schedule PDF export enforces workspace permission, stays pinned to revisio
   const afterRevision = await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: revisionId }, select: { status: true, version: true, publishedAt: true } });
   assert.deepEqual(afterRevision, beforeRevision);
   const actor = await prisma.user.findUniqueOrThrow({ where: { email: owner.email }, select: { id: true } });
-  const event = await prisma.auditEvent.findFirstOrThrow({ where: { organizationId: workspaceId, action: 'scheduling.schedule.pdf_exported', aggregateId: revisionId } });
+  const event = await prisma.auditEvent.findFirstOrThrow({ where: { organizationId: workspaceId, action: 'scheduling.schedule.pdf_exported', aggregateId: revisionId, payload: { path: ['paper'], equals: 'A3' } } });
   const outbox = await prisma.outboxEvent.findFirstOrThrow({ where: { organizationId: workspaceId, eventType: 'scheduling.schedule.pdf_exported', aggregateId: revisionId } });
   assert.equal(event.actorId, actor.id);
   assert.equal(event.payload.paper, 'A3');

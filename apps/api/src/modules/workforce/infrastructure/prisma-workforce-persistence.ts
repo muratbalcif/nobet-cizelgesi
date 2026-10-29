@@ -42,11 +42,12 @@ export class PrismaWorkforcePersistence implements WorkforcePersistence {
 
   async create(organizationId: string, input: EmployeeInput, audit: EmployeeAuditContext) {
     return this.db.$transaction(async (tx) => {
-      await this.assertDepartmentTenant(tx, organizationId, input.departmentId);
+      const departmentId = input.departmentId ?? await this.defaultDepartmentId(tx, organizationId);
+      await this.assertDepartmentTenant(tx, organizationId, departmentId);
       const row = await tx.employee.create({
         data: {
           organizationId,
-          departmentId: input.departmentId,
+          departmentId,
           fullName: input.fullName,
           profession: input.profession,
           fte: new Prisma.Decimal(input.fte),
@@ -151,10 +152,12 @@ export class PrismaWorkforcePersistence implements WorkforcePersistence {
         });
         if (existing) return this.replayReceipt(existing, idempotencyKey, contentHash);
 
-        const [employees, departments] = await Promise.all([
+        const [employees, departments, organization] = await Promise.all([
           tx.employee.findMany({ where: { organizationId }, select: { fullName: true } }),
           tx.department.findMany({ where: { organizationId }, select: { id: true, name: true } }),
+          tx.organization.findUnique({ where: { id: organizationId }, select: { unitName: true } }),
         ]);
+        const defaultDepartmentId = departments.find(({ name }) => name === organization?.unitName)?.id;
         const validation = validateEmployeeImportRows(rows, mapping, employees, departments);
         const ready = validation.filter((row) => row.status === 'READY');
         const employeeIds = new Map<number, string>(ready.map(({ sourceRow }) => [sourceRow, randomUUID()]));
@@ -163,7 +166,7 @@ export class PrismaWorkforcePersistence implements WorkforcePersistence {
           await tx.employee.createMany({ data: ready.map(({ sourceRow, employee }) => ({
             id: employeeIds.get(sourceRow)!,
             organizationId,
-            departmentId: employee!.departmentId,
+            departmentId: employee!.departmentId ?? defaultDepartmentId,
             fullName: employee!.fullName,
             profession: employee!.profession as Profession,
             fte: new Prisma.Decimal(employee!.fte),
@@ -230,6 +233,13 @@ export class PrismaWorkforcePersistence implements WorkforcePersistence {
     if (!departmentId) return;
     const department = await tx.department.findFirst({ where: { id: departmentId, organizationId }, select: { id: true } });
     if (!department) throw new BadRequestException('DEPARTMENT_NOT_IN_WORKSPACE');
+  }
+
+  private async defaultDepartmentId(tx: Prisma.TransactionClient, organizationId: string): Promise<string | undefined> {
+    const organization = await tx.organization.findUnique({ where: { id: organizationId }, select: { unitName: true } });
+    if (!organization) return undefined;
+    const department = await tx.department.findFirst({ where: { organizationId, name: organization.unitName }, select: { id: true } });
+    return department?.id;
   }
 
   private async appendAudit(tx: Prisma.TransactionClient, audit: EmployeeAuditContext, organizationId: string, employeeId: string, action: string, changedFields: string[]): Promise<void> {

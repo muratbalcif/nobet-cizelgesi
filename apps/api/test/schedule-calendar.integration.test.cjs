@@ -75,6 +75,7 @@ after(async () => {
     await prisma.schedule.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.ruleSetVersion.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.ruleSet.deleteMany({ where: { organizationId: { in: workspaceIds } } });
+    await prisma.shiftNeedRule.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.shiftType.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.employee.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.department.deleteMany({ where: { organizationId: { in: workspaceIds } } });
@@ -107,26 +108,29 @@ test('calendar returns newest revision and only a verified matching solver resul
   });
   assert.equal(created.status, 201);
   const latest = created.json.revisions[0];
+  const ruleSet = await prisma.ruleSet.create({ data: { organizationId: workspaceId, currentVersion: 1 } });
+  const ruleSnapshot = { minimumRestMinutes: 660, maximumWorkMinutesPerRolling7Days: 2880, maximumConsecutiveShiftDays: 5, fairnessWeights: { weekend: 10, night: 10, holiday: 10, preference: 5 }, requiredQualifications: [] };
+  const ruleVersion = await prisma.ruleSetVersion.create({ data: { organizationId: workspaceId, ruleSetId: ruleSet.id, version: 1, schemaVersion: 2,
+    checksum: checksumRuleSetSnapshot(ruleSnapshot, 2), snapshot: ruleSnapshot, createdBy: ownerRow.id } });
+  await prisma.scheduleRevision.update({ where: { id: latest.id }, data: { rulesetVersionId: ruleVersion.id } });
   const employee = await prisma.employee.create({ data: { organizationId: workspaceId, departmentId: department.id, fullName: 'Synthetic Calendar Nurse', profession: 'NURSE' } });
   await prisma.employee.create({ data: { organizationId: workspaceId, fullName: 'Inactive Calendar Doctor', profession: 'DOCTOR', active: false } });
   await prisma.employee.create({ data: { organizationId: outsiderWorkspaceId, fullName: 'Foreign Workspace Nurse', profession: 'NURSE' } });
   const shiftType = await prisma.shiftType.create({ data: { organizationId: workspaceId, code: `CAL${randomUUID().slice(0, 5).toUpperCase()}`, name: 'Night shift', startMinute: 1320, durationMinutes: 600 } });
   const shift = await prisma.shiftInstance.create({
     data: { organizationId: workspaceId, scheduleId: created.json.id, revisionId: latest.id, shiftTypeId: shiftType.id,
-      startsAt: new Date('2026-11-01T07:30:00Z'), endsAt: new Date('2026-11-01T17:30:00Z'), requiredCount: 2 },
+      startsAt: new Date('2026-11-01T07:30:00Z'), endsAt: new Date('2026-11-01T17:30:00Z'), requiredCount: 1 },
   });
   await prisma.assignment.create({ data: { organizationId: workspaceId, revisionId: latest.id, shiftId: shift.id, employeeId: employee.id, source: 'MANUAL' } });
+  await prisma.shiftNeedRule.create({ data: { organizationId: workspaceId, shiftTypeId: shiftType.id, dayType: 'WEEKEND', requiredCount: 1, profession: 'NURSE' } });
   assert.equal((await request(`/workspaces/${workspaceId}/schedules/${created.json.id}/revisions/${latest.id}/transitions`, 'POST', owner.token, { expectedVersion: 1, status: 'READY' })).status, 201);
-  assert.equal((await request(`/workspaces/${workspaceId}/schedules/${created.json.id}/revisions/${latest.id}/publish`, 'POST', owner.token, { expectedVersion: 2 })).status, 201);
+  assert.equal((await request(`/workspaces/${workspaceId}/schedules/${created.json.id}/revisions/${latest.id}/publish`, 'POST', owner.token, { expectedVersion: 2, idempotencyKey: randomUUID() })).status, 201);
   const forked = await request(`/workspaces/${workspaceId}/schedules/${created.json.id}/revisions`, 'POST', owner.token, { sourceRevisionId: latest.id, expectedVersion: 3 });
   assert.equal(forked.status, 201);
   const publishedSnapshot = await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: latest.id }, select: { status: true, version: true } });
-  const ruleSet = await prisma.ruleSet.create({ data: { organizationId: workspaceId, currentVersion: 1 } });
-  const ruleSnapshot = { minimumRestMinutes: 660, maximumWorkMinutesPerRolling7Days: 2880, maximumConsecutiveShiftDays: 5, fairnessWeights: { weekend: 10, night: 10, holiday: 10, preference: 5 }, requiredQualifications: [] };
-  const ruleVersion = await prisma.ruleSetVersion.create({ data: { organizationId: workspaceId, ruleSetId: ruleSet.id, version: 1, schemaVersion: 2,
-    checksum: checksumRuleSetSnapshot(ruleSnapshot, 2), snapshot: ruleSnapshot, createdBy: ownerRow.id } });
-  await prisma.scheduleRevision.update({ where: { id: forked.json.id }, data: { rulesetVersionId: ruleVersion.id } });
   const forkShiftId = forked.json.shifts[0].id;
+  await prisma.shiftInstance.update({ where: { id: forkShiftId }, data: { requiredCount: 2 } });
+  await prisma.scheduleRevision.update({ where: { id: forked.json.id }, data: { rulesetVersionId: ruleVersion.id } });
   const jobId = randomUUID();
   const snapshotHash = `sha256:${'a'.repeat(64)}`;
   const solverResult = {

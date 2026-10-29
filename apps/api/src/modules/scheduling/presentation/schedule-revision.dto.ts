@@ -17,6 +17,10 @@ export class ForkScheduleRevisionDto {
   @IsInt() @Min(1) @Max(Number.MAX_SAFE_INTEGER) expectedVersion!: number;
 }
 
+export class PrepareScheduleShiftsDto {
+  @IsInt() @Min(1) @Max(Number.MAX_SAFE_INTEGER) expectedVersion!: number;
+}
+
 export class UpdateScheduleRevisionDto {
   @IsInt() @Min(1) @Max(Number.MAX_SAFE_INTEGER) expectedVersion!: number;
   @Matches(LOCAL_DATE) startDate!: string;
@@ -62,6 +66,19 @@ export class AssignmentCommandDto {
   @IsUUID() employeeId!: string;
   @IsOptional() @IsUUID() replacementEmployeeId?: string;
   @IsOptional() @IsUUID() sourceAssignmentShiftId?: string;
+}
+
+export class ClearRevisionAssignmentsDto {
+  @IsInt() @Min(1) @Max(Number.MAX_SAFE_INTEGER) expectedVersion!: number;
+}
+
+export class ClearRevisionShiftsDto {
+  @IsInt() @Min(1) @Max(Number.MAX_SAFE_INTEGER) expectedVersion!: number;
+}
+
+export class ClearScheduleCalendarDto {
+  @Type(() => Number) @IsInt() @Min(2000) @Max(2100) year!: number;
+  @Type(() => Number) @IsInt() @Min(1) @Max(12) month!: number;
 }
 
 export class ScheduleRevisionPageDto {

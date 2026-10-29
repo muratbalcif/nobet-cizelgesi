@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {
   localCalendarDate,
   monthSearchWindow,
+  solverProjectionVersionMatches,
   verifiedSolverAssignments,
 } = require('../dist/modules/scheduling/domain/schedule-calendar');
 
@@ -19,6 +20,15 @@ test('month query window includes the full IANA timezone offset at both month ed
 test('calendar local date follows the DST offset active at the shift instant', () => {
   assert.equal(localCalendarDate('2026-03-08T07:30:00.000Z', 'America/Los_Angeles'), '2026-03-07');
   assert.equal(localCalendarDate('2026-03-08T08:30:00.000Z', 'America/Los_Angeles'), '2026-03-08');
+});
+
+test('generated assignments remain visible after READY validation and publication version increments', () => {
+  assert.equal(solverProjectionVersionMatches(2, 3, 'GENERATING'), true);
+  assert.equal(solverProjectionVersionMatches(2, 4, 'READY'), true);
+  assert.equal(solverProjectionVersionMatches(2, 5, 'PUBLISHED'), true);
+  assert.equal(solverProjectionVersionMatches(2, 2, 'READY'), false);
+  assert.equal(solverProjectionVersionMatches(2, 4, 'DRAFT'), false);
+  assert.equal(solverProjectionVersionMatches(2, 99, 'ARCHIVED'), false);
 });
 
 test('verified solver assignments require matching identity, rule version and independent attestation', () => {

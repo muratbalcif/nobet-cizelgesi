@@ -51,6 +51,7 @@ export function ShiftPlanner({ workspaceId, canManage }: { workspaceId: string; 
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [editingType, setEditingType] = useState<ShiftType>();
+  const [editingRule, setEditingRule] = useState<ShiftNeedRule>();
   const [shiftCode, setShiftCode] = useState('');
   const [shiftName, setShiftName] = useState('');
   const [startTime, setStartTime] = useState('08:00');
@@ -105,6 +106,19 @@ export function ShiftPlanner({ workspaceId, canManage }: { workspaceId: string; 
     setShiftCode(''); setShiftName(''); setStartTime('08:00'); setDuration('480'); setCustomDuration(''); setPeriod('DAY');
   }
 
+  function resetRuleForm() {
+    setEditingRule(undefined);
+    setShiftTypeId(shiftTypes?.find((item) => item.active && item.period !== null)?.id ?? '');
+    setDayType('WEEKDAY'); setWeekday(''); setRequiredCount('1'); setProfession('NURSE'); setRequiredSkillCode('');
+  }
+
+  function editRule(rule: ShiftNeedRule) {
+    setEditingRule(rule);
+    setShiftTypeId(rule.shiftTypeId); setDayType(rule.dayType); setWeekday(rule.weekday ? String(rule.weekday) : '');
+    setRequiredCount(String(rule.requiredCount)); setProfession(rule.profession); setRequiredSkillCode(rule.requiredSkillCode ?? '');
+    setMutationError(undefined);
+  }
+
   function editType(item: ShiftType) {
     setEditingType(item);
     setShiftCode(item.code); setShiftName(item.name); setStartTime(minuteLabel(item.startMinute));
@@ -141,8 +155,8 @@ export function ShiftPlanner({ workspaceId, canManage }: { workspaceId: string; 
     }
     setSaving(true);
     try {
-      await webApi(`/workspaces/${workspaceId}/shift-needs/rules`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ shiftTypeId, dayType, ...(weekdayNumber ? { weekday: weekdayNumber } : {}), requiredCount: Number(requiredCount), profession, ...(requiredSkillCode.trim() ? { requiredSkillCode: requiredSkillCode.trim().toUpperCase() } : {}) }) });
-      setRequiredSkillCode(''); reload();
+      await webApi(`/workspaces/${workspaceId}/shift-needs/rules${editingRule ? `/${editingRule.id}` : ''}`, { method: editingRule ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ shiftTypeId, dayType, ...(weekdayNumber ? { weekday: weekdayNumber } : {}), requiredCount: Number(requiredCount), profession, ...(requiredSkillCode.trim() ? { requiredSkillCode: requiredSkillCode.trim().toUpperCase() } : {}) }) });
+      resetRuleForm(); reload();
     } catch (cause) { setMutationError(errorMessage(cause)); }
     finally { setSaving(false); }
   }
@@ -221,7 +235,7 @@ export function ShiftPlanner({ workspaceId, canManage }: { workspaceId: string; 
 
       <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
         <div><h2 className="text-lg font-semibold text-slate-950">Günlük ihtiyaç kuralları</h2><p className="mt-1 text-sm text-slate-600">Hafta içi/sonu genel veya belirli gün; tatiller için ayrı ihtiyaç.</p></div>
-        {ruleRows.length ? <ul className="divide-y divide-slate-100">{ruleRows.map((rule) => <li key={rule.id} className="flex items-center justify-between gap-3 py-3"><div><p className="font-medium text-slate-900">{rule.shiftType.name} · {professionLabel(rule.profession)}{rule.requiredSkillCode ? ` · ${rule.requiredSkillCode}` : ''}</p><p className="mt-1 text-sm text-slate-600">{dayTypeLabel(rule.dayType)}{rule.weekday ? ` · ${weekdays[rule.weekday - 1]}` : ' · Genel'} · {rule.requiredCount} kişi{!rule.active ? ' · Pasif' : ''}</p></div>{canManage ? <button type="button" disabled={saving} onClick={() => void toggleActive(`/workspaces/${workspaceId}/shift-needs/rules/${rule.id}/active`, !rule.active)} className="min-h-9 shrink-0 rounded-lg border border-slate-300 px-3 text-sm font-medium">{rule.active ? 'Pasifleştir' : 'Etkinleştir'}</button> : null}</li>)}</ul> : <EmptyState title="İhtiyaç kuralı yok" description="Vardiya türü başına meslek ve gereken kişi sayısını tanımlayın." />}
+        {ruleRows.length ? <ul className="divide-y divide-slate-100">{ruleRows.map((rule) => <li key={rule.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="font-medium text-slate-900">{rule.shiftType.name} · {professionLabel(rule.profession)}{rule.requiredSkillCode ? ` · ${rule.requiredSkillCode}` : ''}</p><p className="mt-1 text-sm text-slate-600">{dayTypeLabel(rule.dayType)}{rule.weekday ? ` · ${weekdays[rule.weekday - 1]}` : ' · Genel'} · {rule.requiredCount} kişi{!rule.active ? ' · Pasif' : ''}</p></div>{canManage ? <div className="flex shrink-0 gap-2"><button type="button" disabled={saving} onClick={() => editRule(rule)} className="min-h-9 rounded-lg border border-slate-300 px-3 text-sm font-medium">Düzenle</button><button type="button" disabled={saving} onClick={() => void toggleActive(`/workspaces/${workspaceId}/shift-needs/rules/${rule.id}/active`, !rule.active)} className="min-h-9 rounded-lg border border-slate-300 px-3 text-sm font-medium">{rule.active ? 'Pasifleştir' : 'Etkinleştir'}</button></div> : null}</li>)}</ul> : <EmptyState title="İhtiyaç kuralı yok" description="Vardiya türü başına meslek ve gereken kişi sayısını tanımlayın." />}
         {canManage ? <form onSubmit={(event) => void submitRule(event)} className="grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
           <label className="text-sm font-medium text-slate-700 sm:col-span-2">Vardiya türü<select required value={shiftTypeId} onChange={(event) => setShiftTypeId(event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3"><option value="">Vardiya seçin</option>{configuredTypes.map((type) => <option key={type.id} value={type.id}>{type.name} · {periodLabel(type.period)}</option>)}</select></label>
           <label className="text-sm font-medium text-slate-700">Gün türü<select value={dayType} onChange={(event) => { setDayType(event.target.value as NeedDayType); setWeekday(''); }} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3"><option value="WEEKDAY">Hafta içi</option><option value="WEEKEND">Hafta sonu</option><option value="HOLIDAY">Tatil</option></select></label>
@@ -229,7 +243,7 @@ export function ShiftPlanner({ workspaceId, canManage }: { workspaceId: string; 
           <label className="text-sm font-medium text-slate-700">Meslek<select value={profession} onChange={(event) => setProfession(event.target.value as Profession)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3">{professionOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
           <label className="text-sm font-medium text-slate-700">Gerekli kişi sayısı<input type="number" min="1" max="99" step="1" value={requiredCount} onChange={(event) => setRequiredCount(event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" /></label>
           <label className="text-sm font-medium text-slate-700 sm:col-span-2">Gerekli yetkinlik veya birim (isteğe bağlı)<input value={requiredSkillCode} onChange={(event) => setRequiredSkillCode(event.target.value)} maxLength={64} placeholder="Örn. Yoğun bakım veya ACLS" className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" /></label>
-          <button type="submit" disabled={saving || !configuredTypes.length} className="min-h-10 rounded-lg bg-teal-800 px-4 font-semibold text-white disabled:opacity-50 sm:col-span-2">İhtiyaç kuralı ekle</button>
+          <div className="flex flex-wrap gap-2 sm:col-span-2"><button type="submit" disabled={saving || !configuredTypes.length} className="min-h-10 rounded-lg bg-teal-800 px-4 font-semibold text-white disabled:opacity-50">{saving ? 'Kaydediliyor…' : editingRule ? 'İhtiyaç kuralını güncelle' : 'İhtiyaç kuralı ekle'}</button>{editingRule ? <button type="button" disabled={saving} onClick={resetRuleForm} className="min-h-10 rounded-lg border border-slate-300 px-4 font-medium text-slate-800">Düzenlemeyi iptal et</button> : null}</div>
         </form> : null}
       </section>
     </div>

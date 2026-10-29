@@ -32,9 +32,35 @@ export function workspaceApiPath(segments: string[], method: string): string | n
     && segments[2] === 'schedules' && segments[3] === 'fairness' && method === 'GET') {
     return `/workspaces/${segments[1]}/schedules/fairness`;
   }
+  if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'schedules' && method === 'POST') {
+    return `/workspaces/${segments[1]}/schedules`;
+  }
+  if (segments.length === 5 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'schedules' && WORKSPACE_ID.test(segments[3] ?? '') && segments[4] === 'generate' && method === 'POST') {
+    return `/workspaces/${segments[1]}/schedules/${segments[3]}/generate`;
+  }
+  if (segments.length === 7 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'schedules' && WORKSPACE_ID.test(segments[3] ?? '') && segments[4] === 'revisions'
+    && WORKSPACE_ID.test(segments[5] ?? '') && segments[6] === 'prepare-shifts' && method === 'POST') {
+    return `/workspaces/${segments[1]}/schedules/${segments[3]}/revisions/${segments[5]}/prepare-shifts`;
+  }
+  if (segments.length === 7 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'schedules' && WORKSPACE_ID.test(segments[3] ?? '') && segments[4] === 'revisions'
+    && WORKSPACE_ID.test(segments[5] ?? '') && segments[6] === 'transitions' && method === 'POST') {
+    return `/workspaces/${segments[1]}/schedules/${segments[3]}/revisions/${segments[5]}/transitions`;
+  }
+  if (segments.length === 4 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'generation-jobs' && WORKSPACE_ID.test(segments[3] ?? '') && method === 'GET') {
+    return `/workspaces/${segments[1]}/generation-jobs/${segments[3]}`;
+  }
   if (segments.length === 4 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
     && segments[2] === 'schedules' && segments[3] === 'calendar' && method === 'GET') {
     return `/workspaces/${segments[1]}/schedules/calendar`;
+  }
+  if (segments.length === 5 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'schedules' && segments[3] === 'calendar' && segments[4] === 'clear' && method === 'PATCH') {
+    return `/workspaces/${segments[1]}/schedules/calendar/clear`;
   }
   if (segments.length === 5 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
     && segments[2] === 'schedules' && WORKSPACE_ID.test(segments[3] ?? '') && segments[4] === 'revisions' && method === 'POST') {
@@ -69,6 +95,16 @@ export function workspaceApiPath(segments: string[], method: string): string | n
     && segments[2] === 'schedules' && WORKSPACE_ID.test(segments[3] ?? '') && segments[4] === 'revisions'
     && WORKSPACE_ID.test(segments[5] ?? '') && segments[6] === 'assignments' && method === 'PATCH') {
     return `/workspaces/${segments[1]}/schedules/${segments[3]}/revisions/${segments[5]}/assignments`;
+  }
+  if (segments.length === 8 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'schedules' && WORKSPACE_ID.test(segments[3] ?? '') && segments[4] === 'revisions'
+    && WORKSPACE_ID.test(segments[5] ?? '') && segments[6] === 'assignments' && segments[7] === 'clear' && method === 'PATCH') {
+    return `/workspaces/${segments[1]}/schedules/${segments[3]}/revisions/${segments[5]}/assignments/clear`;
+  }
+  if (segments.length === 8 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'schedules' && WORKSPACE_ID.test(segments[3] ?? '') && segments[4] === 'revisions'
+    && WORKSPACE_ID.test(segments[5] ?? '') && segments[6] === 'shifts' && segments[7] === 'clear' && method === 'PATCH') {
+    return `/workspaces/${segments[1]}/schedules/${segments[3]}/revisions/${segments[5]}/shifts/clear`;
   }
   if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
     && segments[2] === 'employees' && ['GET', 'POST'].includes(method)) {

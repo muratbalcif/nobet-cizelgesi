@@ -140,6 +140,24 @@ test('schedule editor proxy allows only assignment PATCH and revision fork POST 
   })), false);
 });
 
+test('schedule generation proxy allows only tenant-scoped create, prepare, generate, status and ready routes', () => {
+  const workspace = '9f3ea773-ade3-492a-9b1f-930c74683840';
+  const schedule = '43f6c639-3df6-477b-9f58-4e4fd61c53cf';
+  const revision = '53f6c639-3df6-477b-9f58-4e4fd61c53cf';
+  const job = '63f6c639-3df6-477b-9f58-4e4fd61c53cf';
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules'], 'POST'), `/workspaces/${workspace}/schedules`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'revisions', revision, 'prepare-shifts'], 'POST'),
+    `/workspaces/${workspace}/schedules/${schedule}/revisions/${revision}/prepare-shifts`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'generate'], 'POST'), `/workspaces/${workspace}/schedules/${schedule}/generate`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'generation-jobs', job], 'GET'), `/workspaces/${workspace}/generation-jobs/${job}`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'revisions', revision, 'transitions'], 'POST'),
+    `/workspaces/${workspace}/schedules/${schedule}/revisions/${revision}/transitions`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'generate'], 'GET'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'generation-jobs', job], 'POST'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'revisions', 'invalid', 'prepare-shifts'], 'POST'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'revisions', revision, 'transitions', 'extra'], 'POST'), null);
+});
+
 test('schedule PDF proxy allows only an explicit workspace, schedule and revision UUID GET route', () => {
   const workspace = '9f3ea773-ade3-492a-9b1f-930c74683840';
   const schedule = '43f6c639-3df6-477b-9f58-4e4fd61c53cf';

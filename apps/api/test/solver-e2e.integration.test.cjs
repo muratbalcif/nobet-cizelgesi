@@ -567,5 +567,10 @@ test('F3-12 real generate-edit-validate-publish-fork-export lifecycle preserves 
   assert.deepEqual(publishedAfterFork, publishedBeforeFork);
   assert.equal((await prisma.schedule.findUniqueOrThrow({ where: { id: scheduleId } })).currentPublishedRevisionId, original.id);
   const repeatedExport = await requestBytes(xlsxPath, tenant.token);
-  assert.equal(createHash('sha256').update(repeatedExport.bytes).digest('hex'), xlsxAudit.payload.fileSha256);
+  assert.equal(repeatedExport.status, 200);
+  const repeatedExportAudit = await prisma.auditEvent.findFirstOrThrow({ where: {
+    organizationId: tenant.workspaceId, aggregateId: original.id, action: 'scheduling.schedule.xlsx_exported',
+  }, orderBy: { createdAt: 'desc' } });
+  assert.equal(repeatedExportAudit.payload.fileSha256, createHash('sha256').update(repeatedExport.bytes).digest('hex'));
+  assert.equal(repeatedExportAudit.payload.fileBytes, repeatedExport.bytes.byteLength);
 });

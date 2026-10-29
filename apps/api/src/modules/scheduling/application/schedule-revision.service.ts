@@ -22,6 +22,11 @@ export class ScheduleRevisionService {
     return this.persistence.createSchedule(workspaceId, { ...input, name }, this.audit(actor, request));
   }
 
+  prepareDraftShifts(actor: ActorContext, workspaceId: string, scheduleId: string, revisionId: string, expectedVersion: number, request: RequestContext) {
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) throw new BadRequestException('SCHEDULE_REVISION_VERSION_INVALID');
+    return this.persistence.prepareDraftShifts(workspaceId, scheduleId, revisionId, expectedVersion, this.audit(actor, request));
+  }
+
   getSchedule(workspaceId: string, scheduleId: string) {
     return this.persistence.getSchedule(workspaceId, scheduleId);
   }
@@ -64,6 +69,23 @@ export class ScheduleRevisionService {
       throw error;
     }
     return this.persistence.changeAssignments(workspaceId, scheduleId, revisionId, command, this.audit(actor, request));
+  }
+
+  clearRevisionAssignments(actor: ActorContext, workspaceId: string, scheduleId: string, revisionId: string, expectedVersion: number, request: RequestContext) {
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) throw new BadRequestException('SCHEDULE_REVISION_VERSION_INVALID');
+    return this.persistence.clearRevisionAssignments(workspaceId, scheduleId, revisionId, expectedVersion, this.audit(actor, request));
+  }
+
+  clearRevisionShifts(actor: ActorContext, workspaceId: string, scheduleId: string, revisionId: string, expectedVersion: number, request: RequestContext) {
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) throw new BadRequestException('SCHEDULE_REVISION_VERSION_INVALID');
+    return this.persistence.clearRevisionShifts(workspaceId, scheduleId, revisionId, expectedVersion, this.audit(actor, request));
+  }
+
+  clearMonthShifts(actor: ActorContext, workspaceId: string, year: number, month: number, request: RequestContext) {
+    if (!Number.isSafeInteger(year) || year < 2000 || year > 2100 || !Number.isSafeInteger(month) || month < 1 || month > 12) {
+      throw new BadRequestException('SCHEDULE_CALENDAR_RANGE_INVALID');
+    }
+    return this.persistence.clearMonthShifts(workspaceId, year, month, this.audit(actor, request));
   }
 
   private validatePeriod(startDate: string, endDate: string): void {

@@ -14,7 +14,7 @@
 
 - Preserve ADR-003/004/005/006/008/009, DDD boundaries, tenant DB membership, idempotency, audit/outbox, and published revision immutability.
 - Use synthetic fixture data only. Never run migration/reset/integration cleanup against an existing user or production database.
-- No Prisma migration unless schema review proves one necessary; no migration is expected.
+- Only repair the discovered existing migration ordering defect; preserve all application rows and do not migrate a shared database.
 - Don't mark remote GitHub CI green without inspecting its run.
 
 ## Task 1: Real worker-backed lifecycle integration
@@ -23,13 +23,13 @@
 - Modify `apps/api/test/solver-e2e.integration.test.cjs`
 - No API production changes unless a failing test reveals a real defect.
 
-- [ ] Add a focused test using the existing Nest app/Redis worker helpers and synthetic fixtures.
-- [ ] Run that test before further changes; observe the real current API behavior and keep any failure evidence.
-- [ ] Drive `create schedule → add overnight need/shift → generate → poll actual Python worker → manual edit → validate/READY → publish`.
-- [ ] Race two manual edits with one expected version; require one 2xx and one 409. Require stale publish to return 409.
-- [ ] Fork the publication into a new draft and prove the old revision and assignments remain immutable.
-- [ ] Export the published revision through PDF/XLSX APIs; test 401/403/404, temporary UNVERIFIED notes, XLSX parser/sheets/assignment count, PDF signature/text, and audit digest.
-- [ ] Run the focused new test against isolated PostgreSQL + Redis + local Python, then correct product issues test-first if found.
+- [x] Add a focused test using the existing Nest app/Redis worker helpers and synthetic fixtures.
+- [x] Run that test before further changes; it first exposed the V2 projection and manual-publication defects.
+- [x] Drive `create schedule → add overnight need/shift → generate → poll actual Python worker → manual edit → validate/READY → publish`.
+- [x] Race two manual edits with one expected version; one succeeds and one returns 409. Stale publish returns 409.
+- [x] Fork the publication into a new draft and prove the old revision and assignments remain immutable.
+- [x] Export the published revision through PDF/XLSX APIs; verify 401/403/404, temporary UNVERIFIED notes, XLSX sheets/counts, extracted PDF text, and audit digests.
+- [x] Run the focused test against disposable PostgreSQL + Redis + Python; fix validated defects test-first.
 
 ## Task 2: Playwright stale edit rejection
 
@@ -37,9 +37,9 @@
 - Modify `apps/web/test/e2e/mock-api.ts`
 - Modify `apps/web/test/e2e/schedule-calendar.spec.ts`
 
-- [ ] Add a deterministic stale-version 409 mock case keyed by a synthetic workspace fixture.
-- [ ] Add a Playwright test that previews an edit, receives stale-version rejection, sees the proposal removed and the safe conflict message.
-- [ ] Run the targeted Playwright test and the full browser suite.
+- [x] Add a deterministic stale-version 409 mock case keyed by a synthetic workspace fixture.
+- [x] Add a Playwright test that previews an edit, receives stale-version rejection, sees the proposal removed and the safe conflict message.
+- [x] Run the targeted Playwright test and the full browser suite (33 passing).
 
 ## Task 3: Fresh database, migration, CI and delivery report
 
@@ -50,11 +50,11 @@
 
 - [ ] Provision an isolated, disposable PostgreSQL database and Redis service without touching existing local data.
 - [x] Run the first fresh migration; document the failure where the logical-shift index references `revisionId` before F2-04 adds it.
-- [ ] Move the index creation to an additive migration after F2-04 without dropping or rewriting data.
-- [ ] Rerun Prisma generate, migrate deploy/status and schema drift parity against the fresh database.
-- [ ] Run API/web build, typecheck, unit tests, all Playwright tests, all API integrations, and solver tests requested by Phase 3 acceptance.
-- [ ] Check the effective CI workflow contains the migration/drift, browser E2E and real API/solver tests; inspect available remote status if configured.
-- [ ] Record exact command outcomes, commit range, migrations, files, CI limits and any failing/skipped coverage. Keep unresolved items explicitly open.
+- [x] Move the index creation to an additive migration after F2-04 without dropping or rewriting data.
+- [x] Rerun Prisma generate, migrate deploy/status and schema drift parity against the fresh disposable database.
+- [x] Run API/web build, typecheck, unit tests, all Playwright tests (33), API integrations (42), and solver tests (41).
+- [x] Verify the workflow includes migration/drift, browser E2E, real API/solver tests, and PDF text extraction dependency; GitHub CLI has no authenticated session, so remote workflow status is unavailable.
+- [x] Record outcomes, migrations, commit, CI limits, and remaining checksum compatibility risk in `docs/delivery/F3-12-ACCEPTANCE.md`.
 
 ## Review Focus
 

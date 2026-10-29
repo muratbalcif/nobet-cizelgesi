@@ -24,6 +24,8 @@ export function ScheduleAssignmentEditor({
   const [shiftId, setShiftId] = useState(items.find((item) => item.revisionStatus === 'DRAFT' || item.revisionStatus === 'READY')?.shiftId ?? items[0]?.shiftId ?? '');
   const [employeeId, setEmployeeId] = useState('');
   const [preview, setPreview] = useState<Preview>();
+  const [clearAllPreview, setClearAllPreview] = useState(false);
+  const [clearShiftsPreview, setClearShiftsPreview] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -36,13 +38,24 @@ export function ScheduleAssignmentEditor({
     return [...byId.values()].filter(({ active }) => active);
   }, [items, personnel]);
   const selectedShift = items.find((item) => item.shiftId === shiftId) ?? items[0];
+  const selectedRevisionHasExternalWarning = selectedShift
+    ? items.some((item) => item.revisionId === selectedShift.revisionId && item.warningCodes.includes('UNVERIFIED_EXTERNAL'))
+    : false;
+  const selectedRevisionHasAssignments = selectedShift
+    ? items.some((item) => item.revisionId === selectedShift.revisionId && item.assignments.length > 0)
+    : false;
+  const selectedRevisionHasShifts = selectedShift
+    ? items.some((item) => item.revisionId === selectedShift.revisionId)
+    : false;
   const locked = !selectedShift || selectedShift.revisionStatus === 'PUBLISHED' || selectedShift.revisionStatus === 'ARCHIVED'
-    || selectedShift.revisionStatus === 'GENERATING' || selectedShift.warningCodes.includes('UNVERIFIED_EXTERNAL');
+    || selectedShift.revisionStatus === 'GENERATING' || selectedRevisionHasExternalWarning;
 
   useEffect(() => {
     if (items.some((item) => item.shiftId === shiftId)) return;
     setShiftId(items.find((item) => item.revisionStatus === 'DRAFT' || item.revisionStatus === 'READY')?.shiftId ?? items[0]?.shiftId ?? '');
     setPreview(undefined);
+    setClearAllPreview(false);
+    setClearShiftsPreview(false);
     onPreviewChange?.(null);
   }, [items, shiftId, onPreviewChange]);
 
@@ -61,7 +74,7 @@ export function ScheduleAssignmentEditor({
 
   function setProposed(command: AssignmentDropCommand, sourceShiftId: string | null, name: string, target: ScheduleCalendarItem) {
     const next = { ...command, sourceShiftId, employeeName: name, label: assignmentPreviewLabel(name, target, command) };
-    setPreview(next); setError(''); setMessage(''); onPreviewChange?.(target.shiftId, next.label);
+    setPreview(next); setClearAllPreview(false); setClearShiftsPreview(false); setError(''); setMessage(''); onPreviewChange?.(target.shiftId, next.label);
   }
 
   function proposeFromForm() {
@@ -112,6 +125,49 @@ export function ScheduleAssignmentEditor({
     } finally { setBusy(false); }
   }
 
+  async function confirmClearAll() {
+    if (!clearAllPreview || !selectedShift || busy) return;
+    if (locked) { setClearAllPreview(false); setError('Bu vardiya düzenlemeye kapalı.'); return; }
+    setBusy(true); setError(''); setMessage('');
+    try {
+      await webApi(`/workspaces/${workspaceId}/schedules/${selectedShift.scheduleId}/revisions/${selectedShift.revisionId}/assignments/clear`, {
+        method: 'PATCH', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ expectedVersion: selectedShift.revisionVersion }),
+      });
+      setClearAllPreview(false); setClearShiftsPreview(false); setMessage('Çizelgedeki tüm personel atamaları temizlendi.'); onChanged();
+    } catch (cause) {
+      setClearAllPreview(false);
+      setError(cause instanceof ApiProblemError && cause.status === 409
+        ? cause.code === 'SCHEDULE_REVISION_VERSION_CONFLICT' || cause.code === 'SCHEDULE_REVISION_IMMUTABLE'
+          ? 'Çizelge siz düzenlerken değişti. Güncel veriyi yükleyip yeniden deneyin.'
+          : 'Atamalar temizlenemedi; çizelge değişmedi.'
+        : 'Atamalar temizlenemedi; çizelge değişmedi. Güncel veriyi yükleyip yeniden deneyin.');
+    } finally { setBusy(false); }
+  }
+
+  async function confirmClearShifts() {
+    if (!clearShiftsPreview || !selectedShift || busy) return;
+    if (locked) { setClearShiftsPreview(false); setError('Bu çizelge revizyonu düzenlemeye kapalı.'); return; }
+    setBusy(true); setError(''); setMessage('');
+    try {
+      await webApi(`/workspaces/${workspaceId}/schedules/${selectedShift.scheduleId}/revisions/${selectedShift.revisionId}/shifts/clear`, {
+        method: 'PATCH', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ expectedVersion: selectedShift.revisionVersion }),
+      });
+      setClearShiftsPreview(false); setClearAllPreview(false); setPreview(undefined);
+      setMessage('Çizelgedeki vardiyalar ve bu vardiyalara bağlı atamalar temizlendi. Günlük ihtiyaç kuralları korundu.'); onChanged();
+    } catch (cause) {
+      setClearShiftsPreview(false);
+      setError(cause instanceof ApiProblemError
+        ? cause.code === 'SCHEDULE_REVISION_VERSION_CONFLICT' || cause.code === 'SCHEDULE_REVISION_IMMUTABLE'
+          ? 'Çizelge siz düzenlerken değişti veya yayımlanmış. Güncel veriyi yükleyip yeniden deneyin.'
+          : cause.code === 'SCHEDULE_SHIFTS_EMPTY'
+            ? 'Bu revizyonda temizlenecek vardiya kalmamış. Güncel veriyi yükleyin.'
+            : `Vardiyalar temizlenemedi (${cause.code}); işlem geri alındı.${cause.correlationId ? ` Destek kodu: ${cause.correlationId}` : ''}`
+        : 'Vardiyalar temizlenemedi; işlem geri alındı. Güncel veriyi yükleyip yeniden deneyin.');
+    } finally { setBusy(false); }
+  }
+
   async function forkPublished() {
     if (!selectedShift || selectedShift.revisionStatus !== 'PUBLISHED' || busy || selectedShift.warningCodes.includes('UNVERIFIED_EXTERNAL')) return;
     setBusy(true); setError(''); setMessage('');
@@ -133,10 +189,26 @@ export function ScheduleAssignmentEditor({
     {items.some((item) => item.warningCodes.includes('UNVERIFIED_EXTERNAL')) ? <p className="rounded-lg bg-amber-50 p-3 text-sm font-medium text-amber-950">Doğrulanmamış dış görevlendirme içeren revizyonda değişiklik kilitlidir.</p> : null}
     {isPublished ? <div className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700"><p>Yayımlanmış çizelge değiştirilemez; düzenleme yeni taslakta yapılır.</p><button type="button" disabled={busy || selectedShift?.warningCodes.includes('UNVERIFIED_EXTERNAL')} onClick={() => void forkPublished()} className="mt-3 min-h-10 rounded-lg bg-teal-800 px-4 font-semibold text-white disabled:opacity-50">{busy ? 'Taslak oluşturuluyor…' : 'Yeni taslak oluştur ve düzenle'}</button></div> : null}
     <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-      <label className="text-sm font-medium text-slate-700">Vardiya<select aria-label="Düzenlenecek vardiya" value={selectedShift?.shiftId ?? ''} onChange={(event) => { setShiftId(event.target.value); setPreview(undefined); onPreviewChange?.(null); }} className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3">{items.map((item) => <option key={item.shiftId} value={item.shiftId}>{item.localDate} · {item.shiftTypeName} · {item.assignments.length}/{item.requiredCount}</option>)}</select></label>
+      <label className="text-sm font-medium text-slate-700">Vardiya<select aria-label="Düzenlenecek vardiya" value={selectedShift?.shiftId ?? ''} onChange={(event) => { setShiftId(event.target.value); setPreview(undefined); setClearAllPreview(false); setClearShiftsPreview(false); onPreviewChange?.(null); }} className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3">{items.map((item) => <option key={item.shiftId} value={item.shiftId}>{item.localDate} · {item.shiftTypeName} · {item.assignments.length}/{item.requiredCount}</option>)}</select></label>
       <label className="text-sm font-medium text-slate-700">Personel<select aria-label="Taşınacak personel" value={employeeId} onChange={(event) => setEmployeeId(event.target.value)} className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3"><option value="">Personel seçin</option>{employees.map((person) => <option key={person.id} value={person.id}>{person.fullName}</option>)}</select></label>
       <button type="button" disabled={!employeeId || locked} onClick={proposeFromForm} className="min-h-11 rounded-lg border border-slate-400 px-4 font-semibold text-slate-800 disabled:cursor-not-allowed disabled:opacity-50">Önizlemeyi göster</button>
     </div>
+    {selectedShift?.assignments.length ? <fieldset className="rounded-lg border border-slate-200 p-3" disabled={busy || locked}>
+      <legend className="px-1 text-sm font-semibold text-slate-800">Bu vardiyadaki atamalar</legend>
+      <ul className="space-y-2">{selectedShift.assignments.map((assignment) => <li key={assignment.employeeId} className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm text-slate-700">{assignment.fullName}</span>
+        <button type="button" aria-label={`${assignment.fullName} atamasını temizle`} onClick={() => {
+          setEmployeeId(assignment.employeeId);
+          setProposed({ operation: 'REMOVE', shiftId: selectedShift.shiftId, employeeId: assignment.employeeId }, null, assignment.fullName, selectedShift);
+        }} className="min-h-9 rounded-lg border border-rose-300 px-3 text-sm font-semibold text-rose-800 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50">Atamayı temizle</button>
+      </li>)}</ul>
+    </fieldset> : null}
+    {selectedRevisionHasAssignments || selectedRevisionHasShifts ? <div className="flex flex-wrap gap-2">
+      {selectedRevisionHasAssignments ? <button type="button" disabled={busy || locked} onClick={() => { setPreview(undefined); setClearShiftsPreview(false); setClearAllPreview(true); setError(''); setMessage(''); onPreviewChange?.(null); }} className="min-h-10 rounded-lg border border-rose-300 px-4 text-sm font-semibold text-rose-800 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50">Atamaları temizle</button> : null}
+      {selectedRevisionHasShifts ? <button type="button" disabled={busy || locked} onClick={() => { setPreview(undefined); setClearAllPreview(false); setClearShiftsPreview(true); setError(''); setMessage(''); onPreviewChange?.(null); }} className="min-h-10 rounded-lg border border-rose-500 px-4 text-sm font-semibold text-rose-900 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50">Vardiyaları temizle</button> : null}
+    </div> : null}
+    {clearAllPreview && selectedShift ? <div className="rounded-xl border border-rose-300 bg-rose-50 p-3" aria-live="polite"><p className="font-semibold text-rose-950">Bu çizelge revizyonundaki tüm personel atamaları kaldırılacak.</p><p className="mt-1 text-sm text-rose-900">Vardiyalar ve günlük ihtiyaç kuralları kalır; yalnızca personel atamaları temizlenir. İşlem tek seferde kaydedilir.</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={busy || locked} onClick={() => void confirmClearAll()} className="min-h-10 rounded-lg bg-rose-800 px-4 font-semibold text-white disabled:opacity-50">{busy ? 'Temizleniyor…' : 'Atamaları temizle ve kaydet'}</button><button type="button" disabled={busy} onClick={() => setClearAllPreview(false)} className="min-h-10 rounded-lg border border-slate-400 px-4 font-semibold text-slate-800">Vazgeç</button></div></div> : null}
+    {clearShiftsPreview && selectedShift ? <div className="rounded-xl border border-rose-400 bg-rose-50 p-3" aria-live="polite"><p className="font-semibold text-rose-950">Bu revizyondaki tüm vardiyalar ve bağlı personel atamaları kaldırılacak.</p><p className="mt-1 text-sm text-rose-900">Günlük ihtiyaç kuralları ve eski revizyonlar korunur. Yayımlanmış çizelgeler temizlenemez.</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={busy || locked} onClick={() => void confirmClearShifts()} className="min-h-10 rounded-lg bg-rose-900 px-4 font-semibold text-white disabled:opacity-50">{busy ? 'Temizleniyor…' : 'Vardiyaları temizle ve kaydet'}</button><button type="button" disabled={busy} onClick={() => setClearShiftsPreview(false)} className="min-h-10 rounded-lg border border-slate-400 px-4 font-semibold text-slate-800">Vazgeç</button></div></div> : null}
     {preview ? <div className="rounded-xl border border-sky-300 bg-sky-50 p-3" aria-live="polite"><p className="font-semibold text-sky-950">Önizleme: {preview.label}</p><p className="mt-1 text-sm text-sky-900">Bu değişiklik henüz kaydedilmedi. Sunucu vardiya kurallarını ve güncel sürümü doğrulayacak.</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={() => void confirm()} className="min-h-10 rounded-lg bg-teal-800 px-4 font-semibold text-white disabled:opacity-50">{busy ? 'Doğrulanıyor…' : 'Değişikliği doğrula ve kaydet'}</button><button type="button" disabled={busy} onClick={() => { setPreview(undefined); onPreviewChange?.(null); }} className="min-h-10 rounded-lg border border-slate-400 px-4 font-semibold text-slate-800">Önizlemeyi geri al</button></div></div> : null}
     {error ? <div role="alert" className="rounded-lg bg-rose-50 p-3 text-sm font-medium text-rose-900">{error} <button type="button" onClick={onChanged} className="ml-1 underline">Güncel veriyi yükle</button></div> : null}
     {message ? <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm font-medium text-emerald-900">{message}</p> : null}

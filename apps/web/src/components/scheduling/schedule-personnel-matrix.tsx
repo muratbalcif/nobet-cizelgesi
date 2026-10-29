@@ -9,18 +9,19 @@ function dateHeading(date: string): string {
 }
 
 export function SchedulePersonnelMatrix({
-  dates, selectedDate, personnel, holidays, items, timezone, onDateChange, onDayMove,
+  dates, selectedDate, personnel, holidays, items, countItems, timezone, onDateChange, onDayMove,
 }: {
   dates: string[];
   selectedDate: string;
   personnel: ScheduleCalendarPersonnel[];
   holidays: ScheduleCalendarHoliday[];
   items: ScheduleCalendarItem[];
+  countItems: ScheduleCalendarItem[];
   timezone: string;
   onDateChange: (date: string) => void;
   onDayMove: (delta: number) => void;
 }) {
-  const rows = buildPersonnelMatrixRows(personnel, dates, items);
+  const rows = buildPersonnelMatrixRows(personnel, dates, items, countItems);
   return <>
     <div className="hidden max-w-full overflow-x-auto rounded-2xl border border-slate-200 bg-white md:block" role="region" aria-label="Personel matrisi yatay kaydırma" tabIndex={0}>
       <table className="min-w-max border-separate border-spacing-0 text-left" aria-label="Personel matrisi">
@@ -36,8 +37,8 @@ export function SchedulePersonnelMatrix({
             </th>;
           })}
         </tr></thead>
-        <tbody>{rows.map(({ personnel: person, shiftsByDate }) => <tr key={person.id}>
-          <th scope="row" className="sticky left-0 z-10 border-b border-r border-slate-200 bg-white p-3 text-sm font-semibold text-slate-900">{person.fullName}</th>
+        <tbody>{rows.map(({ personnel: person, dutyCount, shiftsByDate }) => <tr key={person.id}>
+          <th scope="row" className="sticky left-0 z-10 border-b border-r border-slate-200 bg-white p-3 text-sm text-slate-900"><span className="block font-semibold">{person.fullName}</span><span className="mt-1 block text-xs font-medium text-slate-700">Toplam: {dutyCount} nöbet</span></th>
           {dates.map((date) => <td key={date} className="max-w-48 border-b border-r border-slate-100 p-2 align-top">
             <div className="space-y-2">{(shiftsByDate[date] ?? []).map((item) => <article key={item.shiftId} aria-label={`${item.shiftTypeName}, ${item.scheduleName}`} className="rounded-lg border border-slate-300 bg-white p-2 text-xs text-slate-900 shadow-sm">
               <p className="font-semibold">{item.shiftTypeName}</p>
@@ -58,8 +59,8 @@ export function SchedulePersonnelMatrix({
         <button type="button" aria-label="Sonraki gün" onClick={() => onDayMove(1)} className="min-h-11 rounded-lg border border-slate-300 px-3 font-semibold text-slate-900">Sonraki gün</button>
       </div>
       <h3 className="text-lg font-semibold capitalize text-slate-950" aria-live="polite">{dateHeading(selectedDate)}</h3>
-      {rows.map(({ personnel: person, shiftsByDate }) => <article key={person.id} className="rounded-xl border border-slate-200 bg-white p-3">
-        <h3 className="font-semibold text-slate-950">{person.fullName}</h3>
+      {rows.map(({ personnel: person, dutyCount, shiftsByDate }) => <article key={person.id} className="rounded-xl border border-slate-200 bg-white p-3">
+        <h3 className="font-semibold text-slate-950">{person.fullName}</h3><p className="mt-1 text-sm font-medium text-teal-900">Bu ay toplam {dutyCount} nöbet</p>
         <div className="mt-2 space-y-2">{(shiftsByDate[selectedDate] ?? []).length ? shiftsByDate[selectedDate].map((item) => <div key={item.shiftId} className="rounded-lg bg-slate-50 p-2 text-sm text-slate-900">
           <p className="font-semibold">{item.shiftTypeName}</p><p className="text-slate-700">{formatTime(item.startsAt, timezone)}–{formatTime(item.endsAt, timezone)}</p>
           {shiftPeriodLabel(item.shiftPeriod) ? <p className="mt-1 font-semibold text-indigo-950">{shiftPeriodLabel(item.shiftPeriod)}</p> : null}

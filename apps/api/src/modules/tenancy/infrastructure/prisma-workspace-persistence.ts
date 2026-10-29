@@ -24,6 +24,10 @@ export class PrismaWorkspacePersistence implements WorkspacePersistence {
         data: { name, unitName, timezone },
         select: { id: true, name: true, unitName: true, timezone: true },
       });
+      const defaultDepartment = await tx.department.create({
+        data: { organizationId: workspace.id, name: workspace.unitName },
+        select: { id: true },
+      });
       await tx.workspaceMembership.create({
         data: { organizationId: workspace.id, userId, role: 'OWNER' },
       });
@@ -37,7 +41,7 @@ export class PrismaWorkspacePersistence implements WorkspacePersistence {
         aggregateId: workspace.id,
         correlationId: audit.correlationId,
         requestId: audit.requestId,
-        payload: { workspaceId: workspace.id },
+        payload: { workspaceId: workspace.id, defaultDepartmentId: defaultDepartment.id },
       });
       return workspace;
     });
@@ -116,7 +120,7 @@ export class PrismaWorkspacePersistence implements WorkspacePersistence {
       this.db.department.count({ where: { organizationId } }),
       this.db.employee.count({ where: { organizationId } }),
       this.db.shiftType.count({ where: { organizationId } }),
-      this.db.ruleConfiguration.count({ where: { organizationId } }),
+      this.db.ruleSetVersion.count({ where: { organizationId } }),
     ]);
 
     return {
