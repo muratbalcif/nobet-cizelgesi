@@ -26,7 +26,7 @@ export class PrismaSolverSnapshotStore implements SolverSnapshotStore {
       if (existing) {
         if (existing.scheduleId !== scheduleId || existing.revisionId !== revisionId) throw new ConflictException('GENERATION_IDEMPOTENCY_KEY_REUSED');
         const existingSnapshot = await tx.solverInputSnapshot.findFirst({ where: { jobId: existing.jobId, organizationId: tenantId }, select: { expiresAt: true } });
-        return { jobId: existing.jobId, snapshotHash: existing.snapshotHash, expiresAt: existingSnapshot?.expiresAt ?? expiresAt, status: existing.status };
+        return { jobId: existing.jobId, snapshotHash: existing.snapshotHash, expiresAt: existingSnapshot?.expiresAt ?? null, status: existing.status };
       }
       await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${tenantId}:${scheduleId}`}, 0)) IS NULL AS locked`);
       const schedule = await tx.schedule.findFirst({ where: { id: scheduleId, organizationId: tenantId }, select: { departmentId: true, startDate: true, endDate: true } });
