@@ -14,8 +14,10 @@ import { ScheduleCalendarController } from './presentation/schedule-calendar.con
 import { ScheduleCalendarService } from './application/schedule-calendar.service';
 import { SCHEDULE_CALENDAR_QUERY } from './application/schedule-calendar-query.port';
 import { PrismaScheduleCalendarQuery } from './infrastructure/prisma-schedule-calendar-query';
+import { WorkforceModule } from '../workforce/workforce.module';
 
 @Module({
+  imports: [WorkforceModule],
   controllers: [ScheduleCalendarController, ShiftTypesController, ShiftNeedsController, ShiftPlanController, WorkspaceHolidaysController, ScheduleRevisionsController],
   providers: [
     ShiftPlanService,

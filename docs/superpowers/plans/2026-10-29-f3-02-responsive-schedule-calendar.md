@@ -47,11 +47,11 @@
 - WorkforceModule exports only the directory port. The Prisma adapter selects only `id`, `fullName`, `active` and always filters by `organizationId` and `active: true`.
 - Scheduling's calendar service combines this directory with the Scheduling calendar query after its controller's existing centralized `schedule:read` guard; the Workforce CRUD permission remains unchanged.
 
-- [ ] **Step 1: Write failing integration coverage** proving a VIEWER can receive active roster entries through schedule calendar, inactive staff are excluded from the matrix directory, and a foreign workspace's person is absent.
-- [ ] **Step 2: Run `npm run build --workspace @nobet/api && node --test test/schedule-calendar.integration.test.cjs` from `apps/api`; confirm the response is missing the roster or access contract.**
-- [ ] **Step 3: Add and export the narrow Workforce calendar directory port/adapter; import WorkforceModule in SchedulingModule and compose the roster in ScheduleCalendarService.**
-- [ ] **Step 4: Rebuild API and run the focused integration test; verify Viewer schedule access, tenant isolation, and existing staff CRUD guard tests.**
-- [ ] **Step 5: Commit `feat(workforce): expose minimal roster to calendar projection`.**
+- [x] **Step 1: Write failing integration coverage** proving a VIEWER can receive active roster entries through schedule calendar, inactive staff are excluded from the matrix directory, and a foreign workspace's person is absent.
+- [x] **Step 2: Run `npm run build --workspace @nobet/api && node --test test/schedule-calendar.integration.test.cjs` from `apps/api`; confirm the response is missing the roster or access contract.**
+- [x] **Step 3: Add and export the narrow Workforce calendar directory port/adapter; import WorkforceModule in SchedulingModule and compose the roster in ScheduleCalendarService.**
+- [x] **Step 4: Rebuild API and run the focused integration test; verify Viewer schedule access, tenant isolation, and existing staff CRUD guard tests.**
+- [x] **Step 5: Commit `feat(workforce): expose minimal roster to calendar projection`.**
 
 ### Task 2: Workspace holiday data in the calendar projection
 

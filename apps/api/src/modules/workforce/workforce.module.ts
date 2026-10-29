@@ -5,6 +5,8 @@ import { PrismaWorkforcePersistence } from './infrastructure/prisma-workforce-pe
 import { WorkforceController } from './presentation/workforce.controller';
 import { EMPLOYEE_IMPORT_PARSER } from './application/employee-import-parser.port';
 import { EmployeeFileParserAdapter } from './infrastructure/employee-file-parser';
+import { WORKFORCE_CALENDAR_DIRECTORY } from './application/workforce-calendar-directory.port';
+import { PrismaWorkforceCalendarDirectory } from './infrastructure/prisma-workforce-calendar-directory';
 
 @Module({
   controllers: [WorkforceController],
@@ -12,6 +14,8 @@ import { EmployeeFileParserAdapter } from './infrastructure/employee-file-parser
     WorkforceService,
     { provide: WORKFORCE_PERSISTENCE, useClass: PrismaWorkforcePersistence },
     { provide: EMPLOYEE_IMPORT_PARSER, useClass: EmployeeFileParserAdapter },
+    { provide: WORKFORCE_CALENDAR_DIRECTORY, useClass: PrismaWorkforceCalendarDirectory },
   ],
+  exports: [WORKFORCE_CALENDAR_DIRECTORY],
 })
 export class WorkforceModule {}
