@@ -18,10 +18,10 @@ export class PrismaGenerationJobPersistence implements GenerationJobPersistence 
       where: { jobId, organizationId: tenantId, scheduleId, revisionId },
       select: { jobId: true, organizationId: true, scheduleId: true, revisionId: true, snapshotHash: true, status: true,
         progress: true, attempts: true, maxAttempts: true, timeoutSeconds: true, idempotencyKey: true, errorCode: true,
-        result: true, createdAt: true, startedAt: true, completedAt: true, cancelledAt: true },
+        correlationId: true, result: true, createdAt: true, startedAt: true, completedAt: true, cancelledAt: true },
     });
     if (!job) throw new NotFoundException('GENERATION_JOB_NOT_FOUND');
-    return { ...job, tenantId: job.organizationId };
+    return { ...job, correlationId: job.correlationId ?? `generation:${job.jobId}`, tenantId: job.organizationId };
   }
 
   async cancel(actor: ActorContext, tenantId: string, scheduleId: string, revisionId: string, jobId: string, request: RequestContext) {
@@ -62,8 +62,8 @@ export class PrismaGenerationJobPersistence implements GenerationJobPersistence 
       const deliveryId = `${jobId}-retry-${job.attempts}`;
       await this.auditOutbox.append(tx, { eventId: randomUUID(), actorId: actor.userId, organizationId: tenantId,
         action: 'schedule.generation.retried', eventType: 'generation.job.queued', aggregateType: 'GenerationJob', aggregateId: jobId,
-        correlationId: request.correlationId, requestId: request.requestId,
-        payload: { jobId, deliveryId, tenantId, scheduleId, revisionId, snapshotHash: job.snapshotHash } });
+        correlationId: job.correlationId ?? `generation:${jobId}`, requestId: request.requestId,
+        payload: { jobId, deliveryId, tenantId, scheduleId, revisionId, snapshotHash: job.snapshotHash, correlationId: job.correlationId ?? `generation:${jobId}` } });
     });
     return this.get(tenantId, scheduleId, revisionId, jobId);
   }

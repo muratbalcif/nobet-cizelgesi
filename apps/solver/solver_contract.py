@@ -16,11 +16,17 @@ with (CONTRACT_DIR / "solver-input-v2.schema.json").open(encoding="utf-8") as st
     INPUT_V2_SCHEMA = json.load(stream)
 with (CONTRACT_DIR / "solver-output-v2.schema.json").open(encoding="utf-8") as stream:
     OUTPUT_V2_SCHEMA = json.load(stream)
+with (CONTRACT_DIR / "solver-worker-request-v1.schema.json").open(encoding="utf-8") as stream:
+    WORKER_REQUEST_SCHEMA = json.load(stream)
+with (CONTRACT_DIR / "solver-worker-response-v1.schema.json").open(encoding="utf-8") as stream:
+    WORKER_RESPONSE_SCHEMA = json.load(stream)
 
 INPUT_VALIDATOR = Draft202012Validator(INPUT_SCHEMA, format_checker=FormatChecker())
 OUTPUT_VALIDATOR = Draft202012Validator(OUTPUT_SCHEMA, format_checker=FormatChecker())
 INPUT_V2_VALIDATOR = Draft202012Validator(INPUT_V2_SCHEMA, format_checker=FormatChecker())
 OUTPUT_V2_VALIDATOR = Draft202012Validator(OUTPUT_V2_SCHEMA, format_checker=FormatChecker())
+WORKER_REQUEST_VALIDATOR = Draft202012Validator(WORKER_REQUEST_SCHEMA, format_checker=FormatChecker())
+WORKER_RESPONSE_VALIDATOR = Draft202012Validator(WORKER_RESPONSE_SCHEMA, format_checker=FormatChecker())
 IDENTITY_FIELDS = ("jobId", "tenantId", "scheduleId", "revisionId", "snapshotHash", "rulesetVersionId")
 
 
@@ -91,6 +97,44 @@ def validate_output_v2(value: Any, expected_input: Any | None = None) -> dict:
             raise ValueError("SOLVER_OUTPUT_RULESET_VERSION_MISMATCH")
         if any(payload[field] != expected[field] for field in IDENTITY_FIELDS if field not in {"snapshotHash", "rulesetVersionId"}):
             raise ValueError("SOLVER_OUTPUT_IDENTITY_MISMATCH")
+    return payload
+
+
+def create_worker_request(correlation_id: str, snapshot: Any) -> dict:
+    request = {"protocolVersion": "1.0", "correlationId": correlation_id, "input": snapshot}
+    return validate_worker_request(request)
+
+
+def validate_worker_request(value: Any) -> dict:
+    payload = _require_object(value, "SOLVER_WORKER_REQUEST_INVALID")
+    if "protocolVersion" not in payload:
+        raise ValueError("SOLVER_WORKER_REQUEST_INVALID")
+    if payload.get("protocolVersion") != "1.0":
+        raise ValueError("UNSUPPORTED_SOLVER_WORKER_PROTOCOL")
+    if next(WORKER_REQUEST_VALIDATOR.iter_errors(payload), None) is not None:
+        raise ValueError("SOLVER_WORKER_REQUEST_INVALID")
+    validate_input_v2(payload["input"])
+    return payload
+
+
+def create_worker_response(correlation_id: str, output: Any) -> dict:
+    response = {"protocolVersion": "1.0", "correlationId": correlation_id, "output": output}
+    if next(WORKER_RESPONSE_VALIDATOR.iter_errors(response), None) is not None:
+        raise ValueError("SOLVER_WORKER_RESPONSE_INVALID")
+    return response
+
+
+def validate_worker_response(value: Any, expected_correlation_id: str, expected_input: Any) -> dict:
+    payload = _require_object(value, "SOLVER_WORKER_RESPONSE_INVALID")
+    if "protocolVersion" not in payload:
+        raise ValueError("SOLVER_WORKER_RESPONSE_INVALID")
+    if payload.get("protocolVersion") != "1.0":
+        raise ValueError("UNSUPPORTED_SOLVER_WORKER_PROTOCOL")
+    if next(WORKER_RESPONSE_VALIDATOR.iter_errors(payload), None) is not None:
+        raise ValueError("SOLVER_WORKER_RESPONSE_INVALID")
+    if payload["correlationId"] != expected_correlation_id:
+        raise ValueError("SOLVER_WORKER_CORRELATION_MISMATCH")
+    validate_output_v2(payload["output"], expected_input)
     return payload
 
 

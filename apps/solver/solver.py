@@ -11,7 +11,9 @@ import time
 from datetime import datetime, timezone, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from solver_contract import validate_input_v1, validate_input_v2, validate_output_v1, validate_output_v2
+from solver_contract import (validate_input_v1, validate_input_v2, validate_output_v1, validate_output_v2,
+                             validate_worker_request, create_worker_response)
+from solver_resource_limits import apply_resource_limits, parse_resource_limits
 
 VERSION = "ortools-cpsat-v1"
 STATUSES = {"OPTIMAL", "FEASIBLE", "INFEASIBLE", "UNKNOWN", "CANCELLED", "INVALID_INPUT", "ENGINE_ERROR"}
@@ -184,6 +186,8 @@ def solve(data: dict) -> dict:
 
         worker = cp_model.CpSolver()
         worker.parameters.max_time_in_seconds = float(limit)
+        _, memory_limit_mb = parse_resource_limits()
+        worker.parameters.max_memory_in_mb = memory_limit_mb
         worker.parameters.random_seed = seed
         worker.parameters.num_search_workers = 1
         status = worker.Solve(model)
@@ -224,12 +228,28 @@ def _add_rolling_work_limits(model: Any, employees: list, shifts: list, windows:
 
 def main() -> int:
     try:
+        apply_resource_limits()
         payload = json.load(sys.stdin)
+    except ValueError as exc:
+        sys.stdout.write(json.dumps({"protocolVersion": "1.0", "error": {"code": str(exc)}}) + "\n")
+        return 2
+    except (TypeError, json.JSONDecodeError):
+        sys.stdout.write(json.dumps({"protocolVersion": "1.0", "error": {"code": "SOLVER_INPUT_INVALID_JSON"}}) + "\n")
+        return 2
+    if isinstance(payload, dict) and "protocolVersion" in payload:
+        try:
+            request = validate_worker_request(payload)
+        except ValueError as exc:
+            sys.stdout.write(json.dumps({"protocolVersion": "1.0", "error": {"code": str(exc)}}) + "\n")
+            return 2
+        result = create_worker_response(request["correlationId"], solve(request["input"]))
+        status = result["output"]["status"]
+    else:
+        # Keep the direct V1/V2 protocol available to existing local callers.
         result = solve(payload)
-    except (ValueError, TypeError, json.JSONDecodeError):
-        result = response({}, "INVALID_INPUT", diagnostics=[{"code": "INVALID_JSON"}])
+        status = result["status"]
     sys.stdout.write(json.dumps(result, separators=(",", ":")) + "\n")
-    return 0 if result["status"] not in ("INVALID_INPUT", "ENGINE_ERROR") else 2
+    return 0 if status not in ("INVALID_INPUT", "ENGINE_ERROR") else 2
 
 
 if __name__ == "__main__":

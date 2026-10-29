@@ -142,13 +142,13 @@ export class PrismaSolverSnapshotStore implements SolverSnapshotStore {
       });
       await tx.generationJob.create({ data: {
         jobId: snapshot.jobId, organizationId: tenantId, scheduleId, revisionId, sourceRevisionVersion: expectedVersion,
-        createdBy: audit.actorId, snapshotHash: snapshot.snapshotHash, idempotencyKey, maxAttempts, timeoutSeconds,
+        createdBy: audit.actorId, correlationId: audit.correlationId, snapshotHash: snapshot.snapshotHash, idempotencyKey, maxAttempts, timeoutSeconds,
       } });
       await this.auditOutbox.append(tx, {
         eventId: audit.eventId, actorId: audit.actorId, organizationId: tenantId,
         action: 'schedule.solver.snapshot.created', eventType: 'generation.job.queued', aggregateType: 'ScheduleRevision', aggregateId: revisionId,
         correlationId: audit.correlationId, requestId: audit.requestId,
-        payload: { jobId: snapshot.jobId, deliveryId: snapshot.jobId, tenantId, scheduleId, revisionId, snapshotHash: snapshot.snapshotHash, rulesetVersionId: rulesetRow.id },
+        payload: { jobId: snapshot.jobId, deliveryId: snapshot.jobId, tenantId, scheduleId, revisionId, snapshotHash: snapshot.snapshotHash, rulesetVersionId: rulesetRow.id, correlationId: audit.correlationId },
       });
       return { jobId: snapshot.jobId, snapshotHash: snapshot.snapshotHash, expiresAt: snapshot.expiresAt, status: 'QUEUED' as const };
     }, { maxWait: 5_000, timeout: 20_000, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });

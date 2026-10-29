@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import type { ChildProcess } from 'node:child_process';
 import { Prisma, GenerationJob } from '@prisma/client';
 import { PrismaService } from '../../../shared/database/prisma.service';
 import { AUDIT_OUTBOX_WRITER, AuditOutboxWriter } from '../../audit/application/audit-outbox.port';
@@ -15,11 +16,14 @@ import { GenerationQueueMessage, GENERATION_QUEUE_NAME } from '../application/ge
 import { generationRetryDelayMs } from '../domain/generation-job';
 import { SolverSnapshotStore, SOLVER_SNAPSHOT_STORE } from '../application/solver-snapshot.port';
 import { redisConnection } from './bullmq-generation-queue';
+import { createSolverWorkerRequest, validateSolverWorkerResponse } from '../domain/solver-worker-contract';
+import { safeSolverStderrSummary, solverSubprocessEnvironment } from './solver-process-policy';
 
 @Injectable()
 export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(GenerationWorker.name);
   private worker?: Worker<GenerationQueueMessage>;
+  private readonly activeChildren = new Set<ChildProcess>();
 
   constructor(private readonly db: PrismaService,
     @Inject(SOLVER_SNAPSHOT_STORE) private readonly snapshots: SolverSnapshotStore,
@@ -35,7 +39,13 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
     this.worker.on('error', () => this.logger.error(JSON.stringify({ event: 'generation.worker.connection_failed', errorCode: 'REDIS_WORKER_ERROR' })));
   }
 
-  async onModuleDestroy(): Promise<void> { await this.worker?.close(); }
+  async onModuleDestroy(): Promise<void> {
+    for (const child of this.activeChildren) {
+      signalProcessTree(child, 'SIGTERM');
+      if (child.pid) setTimeout(() => { if (this.activeChildren.has(child)) signalProcessTree(child, 'SIGKILL'); }, 2_000).unref();
+    }
+    await this.worker?.close();
+  }
 
   private async process(queueJob: Job<GenerationQueueMessage>): Promise<void> {
     const message = queueJob.data;
@@ -58,11 +68,12 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
       const input = await this.snapshots.getForWorker(row.jobId, row.snapshotHash);
       const progressed = await this.db.generationJob.updateMany({ where: { jobId: row.jobId, status: 'RUNNING' }, data: { progress: 10 } });
       if (progressed.count !== 1) return;
-      const raw = await this.runSolver(input, row.timeoutSeconds, row.jobId);
+      const correlationId = row.correlationId ?? `generation:${row.jobId}`;
+      const raw = await this.runSolver(input, row.timeoutSeconds, row.jobId, correlationId);
       if (raw === null) return;
-      const result = validateSolverOutputV2(raw, input);
+      const result = validateSolverWorkerResponse(raw, correlationId, input);
       if (result.status === 'INVALID_INPUT') throw new Error('SOLVER_INVALID_INPUT');
-      if (result.status === 'ENGINE_ERROR') throw new Error('SOLVER_ENGINE_ERROR');
+      if (result.status === 'ENGINE_ERROR') throw new Error('ENGINE_ERROR');
       if (result.status === 'OPTIMAL' || result.status === 'FEASIBLE') await this.validateHardRules(result, input);
       await this.complete(row, result);
     } catch (error) {
@@ -82,7 +93,7 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
           data: { status: 'FAILED', errorCode: 'STALE_REVISION', completedAt: new Date() } });
         if (stale.count) await this.auditOutbox.append(tx, { eventId: randomUUID(), actorId: row.createdBy, organizationId: row.organizationId,
           action: 'schedule.generation.stale', eventType: 'generation.job.failed', aggregateType: 'GenerationJob', aggregateId: row.jobId,
-          correlationId: `generation:${row.jobId}`, requestId: row.jobId,
+          correlationId: row.correlationId ?? `generation:${row.jobId}`, requestId: row.jobId,
           payload: { jobId: row.jobId, scheduleId: row.scheduleId, revisionId: row.revisionId, snapshotHash: row.snapshotHash, errorCode: 'STALE_REVISION' } });
         return;
       }
@@ -97,7 +108,7 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
       }
       await this.auditOutbox.append(tx, { eventId: randomUUID(), actorId: row.createdBy, organizationId: row.organizationId,
         action: 'schedule.generation.completed', eventType: 'generation.job.completed', aggregateType: 'GenerationJob', aggregateId: row.jobId,
-        correlationId: `generation:${row.jobId}`, requestId: row.jobId,
+        correlationId: row.correlationId ?? `generation:${row.jobId}`, requestId: row.jobId,
         payload: { jobId: row.jobId, scheduleId: row.scheduleId, revisionId: row.revisionId, snapshotHash: row.snapshotHash, solverStatus: result.status } });
     });
   }
@@ -114,8 +125,8 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
         const deliveryId = `${row.jobId}-retry-${attempt}`;
         await this.auditOutbox.append(tx, { eventId: randomUUID(), actorId: row.createdBy, organizationId: row.organizationId,
           action: 'schedule.generation.retry_queued', eventType: 'generation.job.queued', aggregateType: 'GenerationJob', aggregateId: row.jobId,
-          correlationId: `generation:${row.jobId}`, requestId: row.jobId,
-          payload: { jobId: row.jobId, deliveryId, tenantId: row.organizationId, scheduleId: row.scheduleId, revisionId: row.revisionId, snapshotHash: row.snapshotHash },
+          correlationId: row.correlationId ?? `generation:${row.jobId}`, requestId: row.jobId,
+          payload: { jobId: row.jobId, deliveryId, tenantId: row.organizationId, scheduleId: row.scheduleId, revisionId: row.revisionId, snapshotHash: row.snapshotHash, correlationId: row.correlationId ?? `generation:${row.jobId}` },
           availableAt: new Date(Date.now() + generationRetryDelayMs(attempt)) });
       } else {
         const reopened = await tx.scheduleRevision.updateMany({
@@ -127,7 +138,7 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
         }
         await this.auditOutbox.append(tx, { eventId: randomUUID(), actorId: row.createdBy, organizationId: row.organizationId,
           action: 'schedule.generation.failed', eventType: 'generation.job.failed', aggregateType: 'GenerationJob', aggregateId: row.jobId,
-          correlationId: `generation:${row.jobId}`, requestId: row.jobId,
+          correlationId: row.correlationId ?? `generation:${row.jobId}`, requestId: row.jobId,
           payload: { jobId: row.jobId, scheduleId: row.scheduleId, revisionId: row.revisionId, snapshotHash: row.snapshotHash, errorCode: code } });
       }
       return retry;
@@ -150,7 +161,7 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
       }
       await this.auditOutbox.append(tx, { eventId: randomUUID(), actorId: row.createdBy, organizationId: row.organizationId,
         action: `schedule.generation.${stale ? 'stale' : 'attempts_exhausted'}`, eventType: 'generation.job.failed', aggregateType: 'GenerationJob', aggregateId: row.jobId,
-        correlationId: `generation:${row.jobId}`, requestId: row.jobId,
+        correlationId: row.correlationId ?? `generation:${row.jobId}`, requestId: row.jobId,
         payload: { jobId: row.jobId, scheduleId: row.scheduleId, revisionId: row.revisionId, snapshotHash: row.snapshotHash, errorCode: code } });
     });
   }
@@ -191,42 +202,75 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
       employeeIds: employees.map(({ id }) => id), shiftIds: shifts.map(({ id }) => id) }, ruleInput);
   }
 
-  private async runSolver(input: SolverInputV2, timeoutSeconds: number, jobId: string): Promise<unknown> {
+  private async runSolver(input: SolverInputV2, timeoutSeconds: number, jobId: string, correlationId: string): Promise<unknown> {
     const configured = process.env.SOLVER_PYTHON_BIN;
     const rootFromCwd = existsSync(resolve(process.cwd(), 'apps/solver/solver.py')) ? process.cwd() : resolve(process.cwd(), '../..');
     const localPython = resolve(rootFromCwd, 'apps/solver/.venv/bin/python');
     const binary = configured || (existsSync(localPython) ? localPython : 'python3');
     const configuredScript = process.env.SOLVER_SCRIPT_PATH ?? 'apps/solver/solver.py';
     const script = resolve(rootFromCwd, configuredScript);
+    const env = solverSubprocessEnvironment(timeoutSeconds);
+    const protocolRequest = createSolverWorkerRequest(correlationId, input);
     return new Promise((resolvePromise, reject) => {
-      const child = spawn(binary, [script], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      const child = spawn(binary, [script], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32', env });
+      this.activeChildren.add(child);
       const stdout: Buffer[] = [];
+      const stderr: Buffer[] = [];
       let outputBytes = 0;
       let stderrBytes = 0;
+      let capturedStderrBytes = 0;
       let cancelled = false;
       let timedOut = false;
-      const timeout = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, timeoutSeconds * 1000);
+      let settled = false;
+      let killTimer: NodeJS.Timeout | undefined;
+      const terminate = () => {
+        signalProcessTree(child, 'SIGTERM');
+        if (!killTimer) killTimer = setTimeout(() => signalProcessTree(child, 'SIGKILL'), 2_000);
+      };
+      const timeout = setTimeout(() => { timedOut = true; terminate(); }, timeoutSeconds * 1000);
       const cancelCheck = setInterval(() => {
         void this.db.generationJob.findFirst({ where: { jobId }, select: { status: true } }).then((current) => {
-          if (current?.status === 'CANCELLED') { cancelled = true; child.kill('SIGTERM'); }
+          if (current?.status === 'CANCELLED') { cancelled = true; terminate(); }
         }).catch(() => undefined);
       }, 1000);
-      child.stdout.on('data', (chunk: Buffer) => { outputBytes += chunk.length; if (outputBytes <= 8_000_000) stdout.push(chunk); else child.kill('SIGTERM'); });
-      child.stderr.on('data', (chunk: Buffer) => { stderrBytes = Math.min(16_000, stderrBytes + chunk.length); });
-      child.once('error', () => reject(new Error('SOLVER_PROCESS_START_FAILED')));
-      child.once('close', (code) => {
+      const cleanup = () => {
         clearTimeout(timeout); clearInterval(cancelCheck);
+        if (killTimer) clearTimeout(killTimer);
+        this.activeChildren.delete(child);
+      };
+      child.stdout.on('data', (chunk: Buffer) => { outputBytes += chunk.length; if (outputBytes <= 8_000_000) stdout.push(chunk); else terminate(); });
+      child.stderr.on('data', (chunk: Buffer) => {
+        stderrBytes += chunk.length;
+        if (capturedStderrBytes < 16_000) {
+          const captured = chunk.subarray(0, 16_000 - capturedStderrBytes);
+          stderr.push(captured);
+          capturedStderrBytes += captured.length;
+        }
+      });
+      child.once('error', () => { if (!settled) { settled = true; reject(new Error('SOLVER_PROCESS_START_FAILED')); } });
+      child.once('close', (code) => {
+        cleanup();
+        const stderrSummary = safeSolverStderrSummary(Buffer.concat(stderr));
+        if (stderrBytes > 0) this.logger.warn(JSON.stringify({ event: 'generation.worker.solver_stderr', jobId, correlationId,
+          stderrBytes, capturedBytes: stderrSummary.bytes, stderrSha256: stderrSummary.sha256, codes: stderrSummary.codes }));
+        if (settled) return;
+        settled = true;
         if (cancelled) return resolvePromise(null);
         if (timedOut) return reject(new Error('SOLVER_TIMEOUT'));
         if (outputBytes > 8_000_000) return reject(new Error('SOLVER_OUTPUT_TOO_LARGE'));
         let parsed: unknown;
         try { parsed = JSON.parse(Buffer.concat(stdout).toString('utf8')); }
         catch { return reject(new Error(code === 0 ? 'SOLVER_OUTPUT_INVALID_JSON' : stderrBytes ? 'SOLVER_PROCESS_FAILED' : 'SOLVER_PROCESS_EXITED')); }
-        const status = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>).status : undefined;
+        if (parsed && typeof parsed === 'object' && 'error' in parsed) {
+          const failure = (parsed as { error?: { code?: unknown } }).error;
+          if (failure && typeof failure.code === 'string' && /^[A-Z0-9_]{1,64}$/u.test(failure.code)) return reject(new Error(failure.code));
+        }
+        const output = parsed && typeof parsed === 'object' && 'output' in parsed ? (parsed as { output?: { status?: unknown } }).output : undefined;
+        const status = output?.status;
         if (code !== 0 && status !== 'INVALID_INPUT' && status !== 'ENGINE_ERROR') return reject(new Error(stderrBytes ? 'SOLVER_PROCESS_FAILED' : 'SOLVER_PROCESS_EXITED'));
         resolvePromise(parsed);
       });
-      child.stdin.end(JSON.stringify(input));
+      child.stdin.end(JSON.stringify(protocolRequest));
     }).then(async (result) => {
       const state = await this.db.generationJob.findFirst({ where: { jobId }, select: { status: true } });
       if (state?.status === 'CANCELLED') return null;
@@ -251,4 +295,12 @@ function boundedInteger(value: string, min: number, max: number): number {
   const parsed = Number(value);
   if (!/^\d+$/u.test(value) || !Number.isSafeInteger(parsed) || parsed < min || parsed > max) throw new Error('GENERATION_WORKER_CONFIG_INVALID');
   return parsed;
+}
+
+function signalProcessTree(child: ChildProcess, signal: NodeJS.Signals): void {
+  if (!child.pid) return;
+  if (process.platform !== 'win32') {
+    try { process.kill(-child.pid, signal); return; } catch { /* Fall back to the direct child if its process group already exited. */ }
+  }
+  try { child.kill(signal); } catch { /* Process may have exited between the status check and signal. */ }
 }

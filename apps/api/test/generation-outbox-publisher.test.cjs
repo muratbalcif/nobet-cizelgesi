@@ -13,7 +13,7 @@ test('generation outbox publisher queues only stable references, never snapshot 
   await publisher.publish(event('generation.job.queued', ref));
   await publisher.publish(event('generation.job.queued', ref));
   assert.equal(messages.length, 2);
-  assert.deepEqual(messages[0], ref);
+  assert.deepEqual(messages[0], { ...ref, correlationId: 'correlation-a' });
   assert.equal(Object.hasOwn(messages[0], 'employees'), false);
 });
 

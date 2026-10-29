@@ -12,12 +12,13 @@ export class GenerationOutboxPublisher implements OutboxPublisher {
     if (event.eventType !== 'generation.job.queued') return this.http.publish(event);
     const payload = event.payload;
     if (!isGenerationMessage(payload)) throw new Error('GENERATION_OUTBOX_PAYLOAD_INVALID');
-    await this.queue.enqueue(payload);
+    await this.queue.enqueue({ ...payload, correlationId: event.correlationId });
   }
 }
 
 function isGenerationMessage(value: Record<string, unknown>): value is Record<string, unknown> & GenerationQueueMessage {
   return typeof value.jobId === 'string' && typeof value.deliveryId === 'string' && typeof value.tenantId === 'string'
     && typeof value.revisionId === 'string' && typeof value.snapshotHash === 'string'
+    && (value.correlationId === undefined || typeof value.correlationId === 'string')
     && /^sha256:[a-f0-9]{64}$/u.test(value.snapshotHash);
 }

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nobet.local/contracts/solver-worker-request-v1.schema.json",
+  "title": "Nobet Python worker transport request V1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["protocolVersion", "correlationId", "input"],
+  "properties": {
+    "protocolVersion": { "const": "1.0" },
+    "correlationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "input": { "type": "object" }
+  }
+}

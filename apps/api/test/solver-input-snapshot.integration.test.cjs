@@ -2,6 +2,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { Test } = require('@nestjs/testing');
 const { randomUUID } = require('node:crypto');
+const { resolve } = require('node:path');
 const { PrismaClient } = require('@prisma/client');
 const { AppModule } = require('../dist/app.module');
 const { IDENTITY_EMAIL_SENDER } = require('../dist/modules/identity/application/identity-email-sender.port');
@@ -218,7 +219,8 @@ test('generation stores an encrypted tenant snapshot that stays immutable after 
   await app.get(OUTBOX_PUBLISHER).publish(queueEvent);
   const bullJob = await queue.getJob(created.json.jobId);
   assert.ok(bullJob);
-  assert.deepEqual(bullJob.data, queueEvent.payload);
+  const persistedCorrelationId = (await prisma.generationJob.findUniqueOrThrow({ where: { jobId: created.json.jobId } })).correlationId;
+  assert.deepEqual(bullJob.data, { ...queueEvent.payload, correlationId: persistedCorrelationId });
   assert.equal(JSON.stringify(bullJob.data).includes('Synthetic Person Do Not Persist'), false);
   const jobPath = `/workspaces/${workspace.id}/schedules/${scheduleId}/revisions/${revisionId}/generation-jobs/${created.json.jobId}`;
   const status = await request(jobPath, 'GET', token);
@@ -267,6 +269,7 @@ test('generation stores an encrypted tenant snapshot that stays immutable after 
   });
   assert.equal(workerSchedule.status, 201);
   const workerRevision = workerSchedule.json.revisions[0];
+  const workerCorrelationId = randomUUID();
   await prisma.scheduleRevision.update({ where: { id: workerRevision.id }, data: { rulesetVersionId: rulesetVersion.id } });
   const duplicateKeyAcrossRevision = await request(`/workspaces/${workspace.id}/schedules/${workerSchedule.json.id}/revisions/${workerRevision.id}/solver-snapshots`, 'POST', token, {
     expectedVersion: 1, idempotencyKey,
@@ -274,7 +277,7 @@ test('generation stores an encrypted tenant snapshot that stays immutable after 
   assert.equal(duplicateKeyAcrossRevision.status, 409);
   const workerCreated = await request(`/workspaces/${workspace.id}/schedules/${workerSchedule.json.id}/revisions/${workerRevision.id}/solver-snapshots`, 'POST', token, {
     expectedVersion: 1, idempotencyKey: randomUUID(),
-  });
+  }, { 'x-correlation-id': workerCorrelationId });
   assert.equal(workerCreated.status, 201, JSON.stringify(workerCreated.json));
   testQueueIds.add(workerCreated.json.jobId);
   const workerPayload = { jobId: workerCreated.json.jobId, deliveryId: workerCreated.json.jobId, tenantId: workspace.id,
@@ -295,9 +298,73 @@ test('generation stores an encrypted tenant snapshot that stays immutable after 
   }
   const completedWorkerJob = await request(workerStatusPath, 'GET', token);
   assert.equal(workerStatus, 'COMPLETED', JSON.stringify(completedWorkerJob.json));
+  assert.equal(completedWorkerJob.json.correlationId, workerCorrelationId);
+  assert.equal((await prisma.generationJob.findUniqueOrThrow({ where: { jobId: workerCreated.json.jobId } })).correlationId, workerCorrelationId);
   assert.ok(['OPTIMAL', 'FEASIBLE'].includes(completedWorkerJob.json.result.status));
   assert.equal(completedWorkerJob.json.progress, 100);
   assert.equal((await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: workerRevision.id } })).status, 'GENERATING', 'solver completion alone must not mark a revision ready');
+
+  const sleeperScript = resolve(__dirname, 'fixtures/solver-sleeper.py');
+  process.env.SOLVER_SCRIPT_PATH = sleeperScript;
+  process.env.GENERATION_JOB_MAX_ATTEMPTS = '1';
+  process.env.GENERATION_JOB_TIMEOUT_SECONDS = '1';
+  const timeoutSchedule = await request(`/workspaces/${workspace.id}/schedules`, 'POST', token, {
+    departmentId: department.id, name: 'Synthetic solver timeout', startDate: workerDates.start, endDate: workerDates.end,
+  });
+  assert.equal(timeoutSchedule.status, 201);
+  const timeoutRevision = timeoutSchedule.json.revisions[0];
+  await prisma.scheduleRevision.update({ where: { id: timeoutRevision.id }, data: { rulesetVersionId: rulesetVersion.id } });
+  const timeoutCreated = await request(`/workspaces/${workspace.id}/schedules/${timeoutSchedule.json.id}/revisions/${timeoutRevision.id}/solver-snapshots`, 'POST', token, {
+    expectedVersion: 1, idempotencyKey: randomUUID(),
+  });
+  assert.equal(timeoutCreated.status, 201, JSON.stringify(timeoutCreated.json));
+  testQueueIds.add(timeoutCreated.json.jobId);
+  const timeoutJobPath = `/workspaces/${workspace.id}/schedules/${timeoutSchedule.json.id}/revisions/${timeoutRevision.id}/generation-jobs/${timeoutCreated.json.jobId}`;
+  const timeoutRow = await prisma.generationJob.findUniqueOrThrow({ where: { jobId: timeoutCreated.json.jobId } });
+  await app.get(OUTBOX_PUBLISHER).publish({ ...queueEvent, eventId: randomUUID(), aggregateId: timeoutCreated.json.jobId,
+    payload: { jobId: timeoutCreated.json.jobId, deliveryId: timeoutCreated.json.jobId, tenantId: workspace.id,
+      scheduleId: timeoutSchedule.json.id, revisionId: timeoutRevision.id, snapshotHash: timeoutCreated.json.snapshotHash,
+      correlationId: timeoutRow.correlationId } });
+  let timeoutStatus = 'QUEUED';
+  for (let i = 0; i < 60 && !['FAILED', 'COMPLETED'].includes(timeoutStatus); i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    timeoutStatus = (await request(timeoutJobPath, 'GET', token)).json.status;
+  }
+  const timeoutJob = await request(timeoutJobPath, 'GET', token);
+  assert.equal(timeoutJob.json.status, 'FAILED', JSON.stringify(timeoutJob.json));
+  assert.equal(timeoutJob.json.errorCode, 'SOLVER_TIMEOUT');
+  assert.equal(generationWorker.activeChildren.size, 0, 'timeout must terminate the solver child process');
+
+  process.env.GENERATION_JOB_TIMEOUT_SECONDS = '30';
+  const cancelSchedule = await request(`/workspaces/${workspace.id}/schedules`, 'POST', token, {
+    departmentId: department.id, name: 'Synthetic solver cancellation', startDate: workerDates.start, endDate: workerDates.end,
+  });
+  assert.equal(cancelSchedule.status, 201);
+  const cancelRevision = cancelSchedule.json.revisions[0];
+  await prisma.scheduleRevision.update({ where: { id: cancelRevision.id }, data: { rulesetVersionId: rulesetVersion.id } });
+  const cancelCreated = await request(`/workspaces/${workspace.id}/schedules/${cancelSchedule.json.id}/revisions/${cancelRevision.id}/solver-snapshots`, 'POST', token, {
+    expectedVersion: 1, idempotencyKey: randomUUID(),
+  });
+  assert.equal(cancelCreated.status, 201);
+  testQueueIds.add(cancelCreated.json.jobId);
+  const cancelRow = await prisma.generationJob.findUniqueOrThrow({ where: { jobId: cancelCreated.json.jobId } });
+  await app.get(OUTBOX_PUBLISHER).publish({ ...queueEvent, eventId: randomUUID(), aggregateId: cancelCreated.json.jobId,
+    payload: { jobId: cancelCreated.json.jobId, deliveryId: cancelCreated.json.jobId, tenantId: workspace.id,
+      scheduleId: cancelSchedule.json.id, revisionId: cancelRevision.id, snapshotHash: cancelCreated.json.snapshotHash,
+      correlationId: cancelRow.correlationId } });
+  const cancelJobPath = `/workspaces/${workspace.id}/schedules/${cancelSchedule.json.id}/revisions/${cancelRevision.id}/generation-jobs/${cancelCreated.json.jobId}`;
+  let cancelStatus = 'QUEUED';
+  for (let i = 0; i < 50 && cancelStatus !== 'RUNNING'; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    cancelStatus = (await request(cancelJobPath, 'GET', token)).json.status;
+  }
+  assert.equal(cancelStatus, 'RUNNING');
+  assert.equal((await request(`${cancelJobPath}/cancel`, 'POST', token)).json.status, 'CANCELLED');
+  for (let i = 0; i < 40 && generationWorker.activeChildren.size > 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(generationWorker.activeChildren.size, 0, 'cancellation must terminate the solver child process');
+  process.env.SOLVER_SCRIPT_PATH = 'apps/solver/solver.py';
+  delete process.env.GENERATION_JOB_MAX_ATTEMPTS;
+  process.env.GENERATION_JOB_TIMEOUT_SECONDS = '300';
 
   const staleSchedule = await request(`/workspaces/${workspace.id}/schedules`, 'POST', token, {
     departmentId: department.id, name: 'Synthetic stale worker schedule', startDate: workerDates.start, endDate: workerDates.end,
@@ -335,8 +402,8 @@ test('generation stores an encrypted tenant snapshot that stays immutable after 
     /SOLVER_INPUT_SNAPSHOT_IMMUTABLE/u,
   );
   const snapshotStore = app.get('SOLVER_SNAPSHOT_STORE');
-  assert.equal(await snapshotStore.deleteExpired(new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)), 3);
-  assert.equal(await prisma.generationJob.count({ where: { organizationId: workspace.id } }), 3, 'job history must outlive encrypted snapshot retention');
+  assert.equal(await snapshotStore.deleteExpired(new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)), 5);
+  assert.equal(await prisma.generationJob.count({ where: { organizationId: workspace.id } }), 5, 'job history must outlive encrypted snapshot retention');
   const expiredRead = await request(`/internal/solver-snapshots/${created.json.jobId}/read`, 'POST', undefined, { snapshotHash: created.json.snapshotHash }, { Authorization: `Bearer ${workerToken}` });
   assert.equal(expiredRead.status, 404);
 });
