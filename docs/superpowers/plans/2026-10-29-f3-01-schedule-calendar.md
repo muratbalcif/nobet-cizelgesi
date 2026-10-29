@@ -117,4 +117,10 @@
 - [x] **Step 2: Run formatting, API/web typecheck, boundary check, API/web unit tests, focused E2E and API integration tests** against isolated dependencies and record outputs. (No repository formatter is configured.)
 - [x] **Step 3: Run repository build/check and complete web E2E suite; fix regressions and repeat.**
 - [x] **Step 4: Run `git diff --check`, verify no migration or unsafe assignment writes were introduced, and confirm branch/working tree.**
-- [ ] **Step 5: Commit verification/docs updates and report exact test results and any blocked checks.**
+- [x] **Step 5: Commit verification/docs updates and report exact test results and any blocked checks.**
+
+#### Review follow-up
+
+- [x] Fetch all API months intersecting a weekly view so adjacent-month days show their shifts.
+- [x] Add calendar grid row/column semantics and keyboard navigation; verify both with Playwright.
+- [x] Re-run `npm run check` under Node 22 after review fixes.

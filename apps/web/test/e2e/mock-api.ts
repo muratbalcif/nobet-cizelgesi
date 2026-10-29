@@ -301,6 +301,15 @@ const server = createServer(async (request, response) => {
     const calendarEmployees = employeesByWorkspace.get(workspace.id) ?? [];
     const calendarRows: MockCalendarItem[] = [
       {
+        localDate: '2026-10-31', shiftId: `shift-october-${workspace.id}`, scheduleId: `schedule-october-${workspace.id}`,
+        scheduleName: 'Ekim çizelgesi', departmentId: `department-${workspace.id}`, departmentName: workspace.unitName,
+        revisionId: `revision-october-${workspace.id}`, revisionNumber: 1, revisionStatus: 'PUBLISHED',
+        startsAt: '2026-10-31T05:00:00.000Z', endsAt: '2026-10-31T13:00:00.000Z', shiftTypeId: `day-${workspace.id}`,
+        shiftTypeName: 'Ekim gündüz vardiyası', shiftPeriod: 'DAY', requiredCount: 1,
+        assignments: [{ employeeId: calendarEmployees[0]?.id ?? 'employee-1', fullName: calendarEmployees[0]?.fullName ?? 'Test personel', profession: 'NURSE', source: 'MANUAL', departmentName: workspace.unitName, skills: ['ACLS'], verificationStatus: 'VERIFIED' }],
+        assignedCount: 1, openCount: 0, warningCodes: [],
+      },
+      {
         localDate: '2026-11-02', shiftId: `shift-day-${workspace.id}`, scheduleId: `schedule-day-${workspace.id}`,
         scheduleName: 'Kasım çizelgesi', departmentId: `department-${workspace.id}`, departmentName: workspace.unitName,
         revisionId: `revision-published-${workspace.id}`, revisionNumber: 1, revisionStatus: 'PUBLISHED',
@@ -321,7 +330,8 @@ const server = createServer(async (request, response) => {
         assignedCount: 1, openCount: 0, warningCodes: ['UNVERIFIED_EXTERNAL'],
       },
     ];
-    calendarsByWorkspace.set(workspace.id, workspace.unitName === 'Boş Birim' ? [] : calendarRows);
+    calendarsByWorkspace.set(workspace.id, workspace.unitName === 'Boş Birim' ? [] : calendarRows.filter((row) =>
+      row.localDate.startsWith('2026-11-') || (workspace.unitName === 'Acil Servis' && row.localDate.startsWith('2026-10-'))));
     response.writeHead(201).end(JSON.stringify(workspace));
     return;
   }
@@ -367,7 +377,10 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (workspace.unitName === 'Yavaş Birim') await new Promise((resolve) => setTimeout(resolve, 700));
-    const items = year === 2026 && month === 11 ? calendarsByWorkspace.get(workspace.id) ?? [] : [];
+    const items = (calendarsByWorkspace.get(workspace.id) ?? []).filter((item) => {
+      const [itemYear, itemMonth] = item.localDate.split('-').map(Number);
+      return itemYear === year && itemMonth === month;
+    });
     response.writeHead(200).end(JSON.stringify({ workspaceId: workspace.id, timezone: workspace.timezone, year, month, items }));
     return;
   }

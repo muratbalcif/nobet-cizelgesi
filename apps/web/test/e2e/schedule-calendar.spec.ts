@@ -18,7 +18,7 @@ test('calendar filters revisions, highlights capacity and external verification,
   await expect(page.getByRole('heading', { name: 'Nöbet çizelgesi', exact: true })).toBeVisible();
   await page.getByLabel('Ay', { exact: true }).selectOption('11');
   await expect(page.getByRole('heading', { name: 'Kasım 2026' })).toBeVisible();
-  await expect(page.getByTitle('Test Hemşire 01, Hemşire')).toBeVisible();
+  await expect(page.getByRole('gridcell', { name: 'Kasım Pazartesi, 1 vardiya' }).getByTitle('Test Hemşire 01, Hemşire')).toBeVisible();
   await expect(page.getByText('Açık kadro: 1')).toBeVisible();
   await expect(page.getByText('Taslak', { exact: true })).toBeVisible();
   await expect(page.getByText('UNVERIFIED_EXTERNAL', { exact: true })).toBeVisible();
@@ -27,10 +27,18 @@ test('calendar filters revisions, highlights capacity and external verification,
   await page.getByRole('button', { name: '2 Kasım Pazartesi seç' }).click();
   await page.getByRole('button', { name: 'Haftalık görünüm' }).click();
   await expect(page.getByRole('grid', { name: 'Haftalık nöbet görünümü' })).toBeVisible();
+  await expect(page.getByRole('grid').getByRole('row')).toHaveCount(2);
   await expect(page.getByRole('article').filter({ hasText: 'Gündüz vardiyası' })).toBeVisible();
-  await page.getByRole('button', { name: 'Sonraki hafta' }).click();
-  await expect(page.getByRole('article')).toHaveCount(0);
+  const selectedDay = page.getByRole('button', { name: '2 Kasım Pazartesi seç' });
+  await selectedDay.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('button', { name: '3 Kasım Salı seç' })).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(selectedDay).toBeFocused();
   await page.getByRole('button', { name: 'Önceki hafta' }).click();
+  await expect(page.getByRole('article').filter({ hasText: 'Ekim gündüz vardiyası' })).toBeVisible();
+  await page.getByRole('button', { name: 'Sonraki hafta' }).click();
+  await expect(page.getByRole('article')).toHaveCount(2);
   await expect(page.getByRole('article').filter({ hasText: 'Gündüz vardiyası' })).toBeVisible();
   await page.getByRole('button', { name: 'Aylık görünüm' }).click();
   await page.getByLabel('Personel filtresi').selectOption({ label: 'Test Hemşire 02' });
@@ -72,7 +80,7 @@ test('calendar tenant switch replaces rows and remains usable on a narrow screen
   await page.getByLabel('Çalışma alanı').selectOption(second.id);
   await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
   await page.getByLabel('Ay', { exact: true }).selectOption('11');
-  await expect(page.getByTitle('İkinci Birim Personel 01, Hemşire')).toBeVisible();
+  await expect(page.getByRole('gridcell', { name: 'Kasım Pazartesi, 1 vardiya' }).getByTitle('İkinci Birim Personel 01, Hemşire')).toBeVisible();
   await expect(page.getByTitle('Test Hemşire 01, Hemşire')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });

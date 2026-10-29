@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { webApi } from '@/client/api';
 import { ApiProblemError } from '@/shared/api/api-error';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -56,18 +56,35 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
   const [error, setError] = useState<ApiProblemError>();
   const [attempt, setAttempt] = useState(0);
 
+  const monthDates = useMemo(() => calendarMonthDates(year, month, timezone), [year, month, timezone]);
+  const dates = useMemo(() => view === 'month' ? monthDates : calendarWeekDates(activeDate), [view, monthDates, activeDate]);
+  const dateButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError(undefined);
-    void webApi<ScheduleCalendarResponse>(`/workspaces/${workspaceId}/schedules/calendar?year=${year}&month=${month}`, { signal: controller.signal })
-      .then((result) => { if (!controller.signal.aborted) setData(result); })
+    const requestDates = view === 'week' ? dates : [`${year}-${String(month).padStart(2, '0')}-01`];
+    const requestedMonths = [...new Map(requestDates.map((date) => {
+      const dateYear = Number(date.slice(0, 4));
+      const dateMonth = Number(date.slice(5, 7));
+      return [`${dateYear}-${dateMonth}`, { year: dateYear, month: dateMonth }];
+    })).values()];
+    void Promise.all(requestedMonths.map(({ year: requestedYear, month: requestedMonth }) =>
+      webApi<ScheduleCalendarResponse>(`/workspaces/${workspaceId}/schedules/calendar?year=${requestedYear}&month=${requestedMonth}`, { signal: controller.signal })))
+      .then((results) => {
+        if (!controller.signal.aborted) {
+          const primary = results.find((result) => result.year === year && result.month === month) ?? results[0];
+          const uniqueItems = new Map(results.flatMap((result) => result.items).map((item) => [item.shiftId, item]));
+          setData({ ...primary, items: [...uniqueItems.values()].sort((left, right) => left.localDate.localeCompare(right.localDate) || left.startsAt.localeCompare(right.startsAt)) });
+        }
+      })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted) setError(cause instanceof ApiProblemError ? cause : new ApiProblemError(502, 'API_UNAVAILABLE'));
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [workspaceId, year, month, attempt]);
+  }, [workspaceId, year, month, view, activeDate, dates, attempt]);
 
   const moveMonth = useCallback((delta: number) => {
     const next = new Date(Date.UTC(year, month - 1 + delta, 1));
@@ -85,8 +102,13 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
     setMonth(current.getUTCMonth() + 1);
   }, [activeDate]);
 
-  const monthDates = useMemo(() => calendarMonthDates(year, month, timezone), [year, month, timezone]);
-  const dates = view === 'month' ? monthDates : calendarWeekDates(activeDate);
+  const changeActiveDate = useCallback((date: string, focus = false) => {
+    const parsed = new Date(`${date}T00:00:00.000Z`);
+    setActiveDate(date);
+    setYear(parsed.getUTCFullYear());
+    setMonth(parsed.getUTCMonth() + 1);
+    if (focus) requestAnimationFrame(() => dateButtonRefs.current.get(date)?.focus());
+  }, []);
   const items = data?.items ?? [];
   const filtered = useMemo(() => filterCalendarItems(items, employeeId || null, shiftTypeId || null), [items, employeeId, shiftTypeId]);
   const byDate = useMemo(() => groupCalendarItemsByLocalDate(filtered), [filtered]);
@@ -127,18 +149,33 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
     <div className="flex flex-wrap items-end justify-between gap-2"><h2 className="text-xl font-semibold capitalize text-slate-950" aria-live="polite">{view === 'month' ? monthLabel : `${localDateLabel(dates[0] ?? activeDate)} – ${localDateLabel(dates.at(-1) ?? activeDate)}`}</h2><p className="text-sm text-slate-500">{filtered.length} vardiya · {loading ? 'Güncelleniyor…' : 'Güncel görünüm'}</p></div>
     {items.length === 0 && !loading ? <EmptyState title="Bu ay için nöbet kaydı yok" description="Seçilen dönem için bir çizelge revizyonunda vardiya bulunmuyor." /> : null}
 
-    {items.length > 0 ? <section role="grid" aria-label={view === 'month' ? 'Aylık nöbet görünümü' : 'Haftalık nöbet görünümü'} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-      <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50">{weekdays.map((day) => <div key={day} className="px-0.5 py-2 text-center text-[10px] font-semibold text-slate-600 sm:px-3 sm:py-3 sm:text-xs">{day}</div>)}</div>
-      <div className="grid grid-cols-7">{dates.map((date) => {
+    {items.length > 0 ? <section role="grid" aria-rowcount={Math.ceil(dates.length / 7) + 1} aria-colcount={7} aria-label={view === 'month' ? 'Aylık nöbet görünümü' : 'Haftalık nöbet görünümü'} onKeyDown={(event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLButtonElement) || !target.dataset.calendarDate) return;
+      const date = target.dataset.calendarDate;
+      let offset: number | null = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' ? -7 : event.key === 'ArrowDown' ? 7 : null;
+      if (event.key === 'Home' || event.key === 'End') {
+        const current = new Date(`${date}T00:00:00.000Z`);
+        const mondayOffset = (current.getUTCDay() + 6) % 7;
+        offset = event.key === 'Home' ? -mondayOffset : 6 - mondayOffset;
+      }
+      if (offset === null) return;
+      event.preventDefault();
+      const next = new Date(`${date}T00:00:00.000Z`);
+      next.setUTCDate(next.getUTCDate() + offset);
+      changeActiveDate(next.toISOString().slice(0, 10), true);
+    }} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+      <div role="row" aria-rowindex={1} className="grid grid-cols-7 border-b border-slate-200 bg-slate-50">{weekdays.map((day, index) => <div role="columnheader" aria-colindex={index + 1} key={day} className="px-0.5 py-2 text-center text-[10px] font-semibold text-slate-600 sm:px-3 sm:py-3 sm:text-xs">{day}</div>)}</div>
+      {Array.from({ length: Math.ceil(dates.length / 7) }, (_, rowIndex) => <div role="row" aria-rowindex={rowIndex + 2} key={`week-${rowIndex}`} className="grid grid-cols-7">{dates.slice(rowIndex * 7, rowIndex * 7 + 7).map((date, colIndex) => {
         const dateItems = byDate.get(date) ?? [];
         const inMonth = date.startsWith(`${year}-${String(month).padStart(2, '0')}-`);
-        return <div role="gridcell" key={date} aria-label={`${localDateLabel(date)}${dateItems.length ? `, ${dateItems.length} vardiya` : ', vardiya yok'}`} className={`min-h-28 min-w-0 border-b border-r border-slate-100 p-1 sm:min-h-40 sm:p-2 ${view === 'month' && !inMonth ? 'bg-slate-50 text-slate-400' : 'bg-white'}`}>
-          <button type="button" onClick={() => setActiveDate(date)} aria-label={`${localDateLabel(date)} seç`} className={`grid size-7 place-items-center rounded-full text-xs font-semibold sm:size-8 sm:text-sm ${activeDate === date ? 'bg-teal-800 text-white' : 'text-slate-900 hover:bg-slate-100'}`}>{Number(date.slice(-2))}</button>
+        return <div role="gridcell" aria-colindex={colIndex + 1} key={date} aria-label={`${localDateLabel(date)}${dateItems.length ? `, ${dateItems.length} vardiya` : ', vardiya yok'}`} className={`min-h-28 min-w-0 border-b border-r border-slate-100 p-1 sm:min-h-40 sm:p-2 ${view === 'month' && !inMonth ? 'bg-slate-50 text-slate-400' : 'bg-white'}`}>
+          <button ref={(element) => { if (element) dateButtonRefs.current.set(date, element); else dateButtonRefs.current.delete(date); }} type="button" data-calendar-date={date} tabIndex={activeDate === date ? 0 : -1} onClick={() => changeActiveDate(date)} aria-label={`${localDateLabel(date)} seç`} className={`grid size-7 place-items-center rounded-full text-xs font-semibold sm:size-8 sm:text-sm ${activeDate === date ? 'bg-teal-800 text-white' : 'text-slate-900 hover:bg-slate-100'}`}>{Number(date.slice(-2))}</button>
           <ul className="mt-1 space-y-1">{dateItems.map((item) => <li key={item.shiftId}>
             <CalendarShiftCard item={item} timezone={data?.timezone ?? timezone} />
           </li>)}</ul>
         </div>;
-      })}</div>
+      })}</div>)}
     </section> : null}
   </section>;
 }
