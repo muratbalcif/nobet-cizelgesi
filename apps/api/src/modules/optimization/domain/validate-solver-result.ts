@@ -1,6 +1,7 @@
 /** Pure contract boundary validation. A separate scheduling hard-rule validator is
  * still required before READY or PUBLISHED. Never use this alone as publish authority.
  */
+import { evaluateSchedulingRules, RuleEngineInput } from './evaluate-scheduling-rules';
 export type SolverStatus = 'OPTIMAL' | 'FEASIBLE' | 'INFEASIBLE' | 'UNKNOWN' | 'CANCELLED' | 'INVALID_INPUT' | 'ENGINE_ERROR';
 
 export interface SolverResultContext {
@@ -36,4 +37,34 @@ export function validateSolverResultV1(data: unknown, expected: SolverResultCont
     throw new Error('NON_FEASIBLE_OUTPUT_HAS_ASSIGNMENTS');
   }
   return result as Record<string, unknown> & { status: SolverStatus };
+}
+
+/** Validates solver identity/shape and then applies workspace-snapshot hard rules.
+ * The caller must construct ruleInput from the same tenant-scoped snapshot bound to
+ * expected.snapshotHash; this pure boundary does not load tenant data or publish work.
+ */
+export function validateSolverResultAgainstRules(
+  data: unknown,
+  expected: SolverResultContext,
+  ruleInput: Omit<RuleEngineInput, 'assignments'>,
+) {
+  const result = validateSolverResultV1(data, expected);
+  if (!sameIdentifiers(ruleInput.employees.map(({ id }) => id), expected.employeeIds)
+    || !sameIdentifiers(ruleInput.shifts.map(({ id }) => id), expected.shiftIds)) {
+    throw new Error('SOLVER_RULE_INPUT_SCOPE_MISMATCH');
+  }
+  const evaluation = evaluateSchedulingRules({
+    ...ruleInput,
+    assignments: result.assignments as Array<{ employeeId: string; shiftId: string }>,
+  });
+  if (evaluation.hardViolations.length) {
+    throw Object.assign(new Error('SOLVER_HARD_RULE_VIOLATION'), { violations: evaluation.hardViolations });
+  }
+  return Object.freeze({ result, evaluation });
+}
+
+function sameIdentifiers(left: readonly string[], right: readonly string[]): boolean {
+  const a = new Set(left);
+  const b = new Set(right);
+  return a.size === left.length && b.size === right.length && a.size === b.size && [...a].every((item) => b.has(item));
 }

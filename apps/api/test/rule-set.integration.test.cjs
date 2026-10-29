@@ -67,7 +67,7 @@ const rule = {
   minimumRestMinutes: 660,
   maximumWorkMinutesPerRolling7Days: 2880,
   maximumConsecutiveShiftDays: 6,
-  fairnessWeights: { weekend: 60, night: 40 },
+  fairnessWeights: { weekend: 60, night: 40, holiday: 20, preference: 10 },
   requiredQualifications: [{ profession: 'NURSE', skillCode: 'ICU' }],
 };
 
@@ -130,9 +130,9 @@ test('workspace policy reads are tenant scoped and each save appends an immutabl
   assert.equal((await request(`${routeA}/versions`, 'POST', ownerAToken, { ...rule, organizationId: workspaceB })).status, 400);
 
   const first = await request(`${routeA}/versions`, 'POST', ownerAToken, rule);
-  assert.equal(first.status, 201);
+  assert.equal(first.status, 201, JSON.stringify(first.json));
   assert.equal(first.json.version, 1);
-  assert.equal(first.json.schemaVersion, 1);
+  assert.equal(first.json.schemaVersion, 2);
   assert.match(first.json.checksum, /^[a-f0-9]{64}$/);
   assert.equal(first.json.snapshot.requiredQualifications[0].skillCode, 'ICU');
 

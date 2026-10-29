@@ -11,8 +11,37 @@ export interface SchedulingRulesV1 {
     readonly weekendWeight: number;
     readonly holidayWeight: number;
     readonly historyWeight: number;
+    readonly preferenceWeight: number;
   };
 }
+
+export const HARD_RULE_CODES = [
+  'MINIMUM_REST', 'NO_OVERLAPPING_SHIFTS', 'STAFF_QUALIFICATION', 'APPROVED_LEAVE',
+  'UNAVAILABLE_PERIOD', 'MINIMUM_COVERAGE', 'MAX_WEEKLY_MINUTES', 'MAX_CONSECUTIVE_DAYS',
+] as const;
+
+export const SOFT_OBJECTIVE_CODES = [
+  'NIGHT_BALANCE', 'WEEKEND_BALANCE', 'HOLIDAY_BALANCE', 'STAFF_PREFERENCE',
+] as const;
+
+export type HardRuleCode = typeof HARD_RULE_CODES[number];
+export type SoftObjectiveCode = typeof SOFT_OBJECTIVE_CODES[number];
+export type RuleCode = HardRuleCode | SoftObjectiveCode;
+
+export const RULE_CATALOG: Readonly<Record<RuleCode, { readonly kind: 'HARD' | 'SOFT'; readonly parameter?: string }>> = Object.freeze({
+  MINIMUM_REST: { kind: 'HARD', parameter: 'minimumRestMinutes' },
+  NO_OVERLAPPING_SHIFTS: { kind: 'HARD' },
+  STAFF_QUALIFICATION: { kind: 'HARD' },
+  APPROVED_LEAVE: { kind: 'HARD' },
+  UNAVAILABLE_PERIOD: { kind: 'HARD' },
+  MINIMUM_COVERAGE: { kind: 'HARD' },
+  MAX_WEEKLY_MINUTES: { kind: 'HARD', parameter: 'maximumWorkMinutesPerRolling7Days' },
+  MAX_CONSECUTIVE_DAYS: { kind: 'HARD', parameter: 'maximumConsecutiveDays' },
+  NIGHT_BALANCE: { kind: 'SOFT', parameter: 'nightWeight' },
+  WEEKEND_BALANCE: { kind: 'SOFT', parameter: 'weekendWeight' },
+  HOLIDAY_BALANCE: { kind: 'SOFT', parameter: 'holidayWeight' },
+  STAFF_PREFERENCE: { kind: 'SOFT', parameter: 'preferenceWeight' },
+});
 
 export const RULE_KEYS = [
   'MINIMUM_REST', 'MAX_WEEKLY_MINUTES', 'MAX_CONSECUTIVE_DAYS',
@@ -40,15 +69,15 @@ export function validateRulesV1(data: unknown): SchedulingRulesV1 {
   if (typeof obj.allowUnverifiedExternalStaff !== 'boolean') throw new Error('INVALID_EXTERNAL_POLICY');
   if (!obj.fairness || typeof obj.fairness !== 'object' || Array.isArray(obj.fairness)) throw new Error('INVALID_FAIRNESS');
   const fairness = obj.fairness as Record<string, unknown>;
-  const keys = ['totalShiftWeight', 'nightWeight', 'weekendWeight', 'holidayWeight', 'historyWeight'];
+  const keys = ['totalShiftWeight', 'nightWeight', 'weekendWeight', 'holidayWeight', 'historyWeight', 'preferenceWeight'];
   if (Object.keys(fairness).some((key) => !keys.includes(key)) ||
-      keys.some((key) => !safeInt(fairness[key], 0, 1000))) throw new Error('INVALID_FAIRNESS');
+      keys.some((key) => key === 'preferenceWeight' && fairness[key] === undefined ? false : !safeInt(fairness[key], 0, 1000))) throw new Error('INVALID_FAIRNESS');
   return Object.freeze({
     schemaVersion: 1 as const,
     minimumRestMinutes: obj.minimumRestMinutes as number,
     maximumMinutesPerWeek: obj.maximumMinutesPerWeek as number | null,
     maximumConsecutiveDays: obj.maximumConsecutiveDays as number | null,
     allowUnverifiedExternalStaff: obj.allowUnverifiedExternalStaff as boolean,
-    fairness: Object.freeze({ ...fairness } as unknown as SchedulingRulesV1['fairness']),
+    fairness: Object.freeze({ ...fairness, preferenceWeight: fairness.preferenceWeight ?? 0 } as unknown as SchedulingRulesV1['fairness']),
   });
 }

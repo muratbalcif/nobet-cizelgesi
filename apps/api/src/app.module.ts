@@ -26,6 +26,7 @@ import { WorkforceModule } from './modules/workforce/workforce.module';
 import { AvailabilityModule } from './modules/availability/availability.module';
 import { SchedulingModule } from './modules/scheduling/scheduling.module';
 import { TemporaryStaffingModule } from './modules/temporary-staffing/temporary-staffing.module';
+import { PoliciesModule } from './modules/policies/policies.module';
 
 @Controller('health')
 @Public()
@@ -37,7 +38,7 @@ class HealthController {
 }
 
 @Module({
-  imports: [DatabaseModule, AuditOutboxModule, WorkforceModule, AvailabilityModule, SchedulingModule, TemporaryStaffingModule],
+  imports: [DatabaseModule, AuditOutboxModule, WorkforceModule, AvailabilityModule, SchedulingModule, TemporaryStaffingModule, PoliciesModule],
   controllers: [HealthController, IdentityController, WorkspacesController],
   providers: [
     IdentityService,
