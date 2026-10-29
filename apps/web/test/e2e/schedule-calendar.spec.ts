@@ -18,7 +18,7 @@ test('calendar filters revisions, highlights capacity and external verification,
   await expect(page.getByRole('heading', { name: 'Nöbet çizelgesi', exact: true })).toBeVisible();
   await page.getByLabel('Ay', { exact: true }).selectOption('11');
   await expect(page.getByRole('heading', { name: 'Kasım 2026' })).toBeVisible();
-  await expect(page.getByRole('gridcell', { name: 'Kasım Pazartesi, 1 vardiya' }).getByTitle('Test Hemşire 01, Hemşire')).toBeVisible();
+  await expect(page.getByRole('gridcell', { name: /2 Kasım Pazartesi.*1 vardiya/u }).getByTitle('Test Hemşire 01, Hemşire')).toBeVisible();
   await expect(page.getByText('Açık kadro: 1')).toBeVisible();
   await expect(page.getByText('Taslak', { exact: true })).toBeVisible();
   await expect(page.getByText('UNVERIFIED_EXTERNAL', { exact: true })).toBeVisible();
@@ -80,7 +80,53 @@ test('calendar tenant switch replaces rows and remains usable on a narrow screen
   await page.getByLabel('Çalışma alanı').selectOption(second.id);
   await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
   await page.getByLabel('Ay', { exact: true }).selectOption('11');
-  await expect(page.getByRole('gridcell', { name: 'Kasım Pazartesi, 1 vardiya' }).getByTitle('İkinci Birim Personel 01, Hemşire')).toBeVisible();
-  await expect(page.getByTitle('Test Hemşire 01, Hemşire')).toHaveCount(0);
+  await page.getByLabel('Görüntülenecek gün').fill('2026-11-02');
+  await expect(page.getByRole('region', { name: 'Günlük nöbet listesi' }).getByText('İkinci Birim Personel 01', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Günlük nöbet listesi' }).getByText('Test Hemşire 01', { exact: true })).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+test('desktop personnel matrix shows weekends, configured holidays, night shifts and explicit external warnings', async ({ page }) => {
+  await loginAndCreateWorkspace(page, 'calendar-matrix@example.test', 'Acil Servis');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  await page.getByRole('button', { name: 'Personel matrisi' }).click();
+
+  const matrix = page.getByRole('table', { name: 'Personel matrisi' });
+  await expect(matrix).toBeVisible();
+  await expect(matrix.getByRole('rowheader', { name: 'Test Hemşire 01' })).toBeVisible();
+  await expect(matrix.getByRole('columnheader', { name: /2 Kasım Pazartesi/u })).toBeVisible();
+  await expect(matrix.getByText('Hafta sonu', { exact: true }).first()).toBeVisible();
+  await expect(matrix.getByText('Tatil: Acil Servis Kurum Tatili', { exact: true })).toBeVisible();
+  await expect(matrix.getByText('Gece vardiyası', { exact: true }).first()).toBeVisible();
+  await expect(matrix.getByText('Doğrulanmamış dış görevlendirme', { exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440);
+});
+
+test('mobile calendar presents one day at a time with readable cards and personnel rows', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await loginAndCreateWorkspace(page, 'calendar-mobile@example.test', 'Acil Servis');
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await page.getByLabel('Görüntülenecek gün').fill('2026-11-02');
+  await expect(page.getByRole('region', { name: 'Günlük nöbet listesi' })).toBeVisible();
+  await expect(page.getByRole('article').filter({ hasText: 'Gündüz vardiyası' })).toBeVisible();
+  await page.getByRole('button', { name: 'Sonraki gün' }).click();
+  await expect(page.getByRole('article').filter({ hasText: 'Gece vardiyası' })).toBeVisible();
+  await page.getByRole('button', { name: 'Personel matrisi' }).click();
+  await expect(page.getByRole('region', { name: 'Günlük personel listesi' })).toBeVisible();
+  const dailyPersonnel = page.getByRole('region', { name: 'Günlük personel listesi' });
+  await expect(dailyPersonnel.getByRole('heading', { name: 'Test Hemşire 01' })).toBeVisible();
+  await expect(dailyPersonnel.getByText('Atama yok', { exact: true }).first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+test('tablet matrix keeps horizontal scrolling inside its own region', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await loginAndCreateWorkspace(page, 'calendar-tablet@example.test', 'Acil Servis');
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  await page.getByRole('button', { name: 'Personel matrisi' }).click();
+  await expect(page.getByRole('table', { name: 'Personel matrisi' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(768);
 });

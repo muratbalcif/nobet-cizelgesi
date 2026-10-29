@@ -295,7 +295,9 @@ const server = createServer(async (request, response) => {
     availabilityByWorkspace.set(workspace.id, []);
     shiftTypesByWorkspace.set(workspace.id, []);
     shiftRulesByWorkspace.set(workspace.id, []);
-    holidaysByWorkspace.set(workspace.id, []);
+    holidaysByWorkspace.set(workspace.id, workspace.unitName === 'Acil Servis' ? [{
+      id: `holiday-${workspace.id}`, date: '2026-11-02', name: 'Acil Servis Kurum Tatili', active: true,
+    }] : []);
     temporaryPeopleByWorkspace.set(workspace.id, []);
     ruleVersionsByWorkspace.set(workspace.id, []);
     const calendarEmployees = employeesByWorkspace.get(workspace.id) ?? [];
@@ -381,7 +383,14 @@ const server = createServer(async (request, response) => {
       const [itemYear, itemMonth] = item.localDate.split('-').map(Number);
       return itemYear === year && itemMonth === month;
     });
-    response.writeHead(200).end(JSON.stringify({ workspaceId: workspace.id, timezone: workspace.timezone, year, month, items }));
+    const monthKey = `${year}-${String(month).padStart(2, '0')}`;
+    const personnel = (employeesByWorkspace.get(workspace.id) ?? [])
+      .filter((employee) => employee.active)
+      .map(({ id, fullName, active }) => ({ id, fullName, active }));
+    const holidays = (holidaysByWorkspace.get(workspace.id) ?? [])
+      .filter((holiday) => holiday.active && holiday.date.startsWith(`${monthKey}-`))
+      .map(({ date, name }) => ({ date, name }));
+    response.writeHead(200).end(JSON.stringify({ workspaceId: workspace.id, timezone: workspace.timezone, year, month, personnel, holidays, items }));
     return;
   }
   const leaveMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/leave-requests(?:\/([^/]+)(?:\/(decision))?)?$/);

@@ -90,12 +90,12 @@
 - Desktop matrix is a semantic table with employee row headers and date column headers; its own bounded `overflow-x-auto` container cannot widen the page.
 - Mobile view uses selected local date with previous/next-day and date picker controls; cards expose shift period, times, revision, open count and explicit external warning.
 
-- [ ] **Step 1: Write failing helper tests** for weekend/holiday label composition, correct local-date grouping, night designation and unverified warning preservation.
-- [ ] **Step 2: Run `npm run test:unit --workspace @nobet/web` and confirm the missing helper module or expected labels fail.**
-- [ ] **Step 3: Implement shared presentation helpers and types; keep weekend, configured-holiday, night and unverified labels textual with contrast-safe palette classes.**
-- [ ] **Step 4: Build separate responsive month/week, desktop matrix, and mobile daily-card presentations around the existing calendar state and data fetch.**
-- [ ] **Step 5: Run web typecheck, unit tests, and Next production build; verify the matrix's semantic headers and the mobile list's labelled controls.**
-- [ ] **Step 6: Commit `feat(web): add responsive roster matrix and daily calendar`.**
+- [x] **Step 1: Write failing helper tests** for weekend/holiday label composition, correct local-date grouping, night designation and unverified warning preservation.
+- [x] **Step 2: Run `npm run test:unit --workspace @nobet/web` and confirm the missing helper module or expected labels fail.**
+- [x] **Step 3: Implement shared presentation helpers and types; keep weekend, configured-holiday, night and unverified labels textual with contrast-safe palette classes.**
+- [x] **Step 4: Build separate responsive month/week, desktop matrix, and mobile daily-card presentations around the existing calendar state and data fetch.**
+- [x] **Step 5: Run web typecheck, unit tests, and Next production build; verify the matrix's semantic headers and the mobile list's labelled controls.**
+- [x] **Step 6: Commit `feat(web): add responsive roster matrix and daily calendar`.**
 
 ### Task 4: Responsive, accessibility and security E2E verification
 
@@ -109,9 +109,9 @@
 - E2E mock calendar supplies workspace-local synthetic employees, configured holidays, weekend/night shifts, and an explicit `UNVERIFIED_EXTERNAL` shift warning. It must return rows only for the requested workspace and month.
 - Desktop, tablet and 360px mobile assertions target visible behavior and accessible labels rather than styling internals.
 
-- [ ] **Step 1: Write Playwright assertions** for desktop month grid/matrix, tablet internal scroll behavior, mobile daily list and day navigation, weekend/holiday/night/external labels, keyboard focus, tenant switching, and no document-level horizontal overflow.
-- [ ] **Step 2: Run the focused Playwright file and confirm failures on missing matrix/mobile states.**
-- [ ] **Step 3: Extend deterministic E2E fixtures and adjust responsive behavior only as required by the tests.**
-- [ ] **Step 4: Run full Node 22 root `npm run check`; run API integration suite on the disposable loopback DB/Redis setup if available.**
-- [ ] **Step 5: Update delivery report with exact verification results and remaining limits; run `git diff --check` and confirm no Prisma migration or write behavior was introduced.**
+- [x] **Step 1: Write Playwright assertions** for desktop month grid/matrix, tablet internal scroll behavior, mobile daily list and day navigation, weekend/holiday/night/external labels, keyboard focus, tenant switching, and no document-level horizontal overflow.
+- [ ] **Step 2: Run the focused Playwright file and confirm failures on missing matrix/mobile states.** (The matrix/mobile behavior was implemented before the focused E2E pass; only locator assertions needed adjustment.)
+- [x] **Step 3: Extend deterministic E2E fixtures and adjust responsive behavior only as required by the tests.**
+- [x] **Step 4: Run full Node 22 root `npm run check`; run API integration suite on the disposable loopback DB/Redis setup if available.**
+- [x] **Step 5: Update delivery report with exact verification results and remaining limits; run `git diff --check` and confirm no Prisma migration or write behavior was introduced.**
 - [ ] **Step 6: Commit verification/docs and report commit(s), tests, files, and limitations.**
