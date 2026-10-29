@@ -42,6 +42,10 @@ export interface SchedulePdfRenderer {
   render(snapshot: ScheduleExportSnapshot, options: ScheduleExportOptions): Promise<Buffer>;
 }
 
+export interface ScheduleXlsxRenderer {
+  render(snapshot: ScheduleExportSnapshot): Promise<Buffer>;
+}
+
 export interface ScheduleExportAudit {
   record(input: {
     readonly actorId: string;
@@ -49,8 +53,9 @@ export interface ScheduleExportAudit {
     readonly scheduleId: string;
     readonly revisionId: string;
     readonly revisionVersion: number;
-    readonly paper: ScheduleExportPaper;
-    readonly layout: ScheduleExportLayout;
+    readonly format: 'pdf' | 'xlsx';
+    readonly paper?: ScheduleExportPaper;
+    readonly layout?: ScheduleExportLayout;
     readonly correlationId: string;
     readonly requestId: string;
   }): Promise<void>;
@@ -58,4 +63,5 @@ export interface ScheduleExportAudit {
 
 export const SCHEDULE_EXPORT_SNAPSHOT_QUERY = 'SCHEDULE_EXPORT_SNAPSHOT_QUERY';
 export const SCHEDULE_PDF_RENDERER = 'SCHEDULE_PDF_RENDERER';
+export const SCHEDULE_XLSX_RENDERER = 'SCHEDULE_XLSX_RENDERER';
 export const SCHEDULE_EXPORT_AUDIT = 'SCHEDULE_EXPORT_AUDIT';

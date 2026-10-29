@@ -69,6 +69,33 @@ paths:
         '401': { description: Authentication required }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { description: Schedule or revision not found in workspace }
+  /workspaces/{workspaceId}/schedules/{scheduleId}/revisions/{revisionId}/xlsx:
+    get:
+      operationId: exportScheduleRevisionXlsx
+      summary: Download an Excel workbook for one explicit immutable schedule revision
+      description: Requires schedule:export from the active database membership. The workbook contains monthly schedule, per-person totals, shift details and separate temporary staffing notes. It never resolves the latest revision implicitly. Unverified temporary staffing is not represented as an assignment, and the workbook is not official hospital administrative approval.
+      tags: [Scheduling]
+      parameters:
+        - $ref: '#/components/parameters/workspaceId'
+        - in: path
+          name: scheduleId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: revisionId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Revision-pinned XLSX workbook
+          headers:
+            Content-Disposition: { schema: { type: string } }
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        '401': { description: Authentication required }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Schedule or revision not found in workspace }
   /workspaces/{workspaceId}/schedules:
     post:
       operationId: createSchedule

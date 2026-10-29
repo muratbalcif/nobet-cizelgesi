@@ -1,0 +1,36 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { ActorContext } from '../../tenancy/application/actor-context';
+import { RequestContext } from '../../../shared/http/request-context';
+import {
+  ScheduleExportAudit,
+  ScheduleExportSnapshotQuery,
+  ScheduleXlsxRenderer,
+  SCHEDULE_EXPORT_AUDIT,
+  SCHEDULE_EXPORT_SNAPSHOT_QUERY,
+  SCHEDULE_XLSX_RENDERER,
+} from './schedule-export.port';
+
+@Injectable()
+export class ScheduleXlsxExportService {
+  constructor(
+    @Inject(SCHEDULE_EXPORT_SNAPSHOT_QUERY) private readonly snapshotQuery: ScheduleExportSnapshotQuery,
+    @Inject(SCHEDULE_XLSX_RENDERER) private readonly renderer: ScheduleXlsxRenderer,
+    @Inject(SCHEDULE_EXPORT_AUDIT) private readonly audit: ScheduleExportAudit,
+  ) {}
+
+  async export(actor: ActorContext, workspaceId: string, scheduleId: string, revisionId: string, request: RequestContext): Promise<{ buffer: Buffer; filename: string }> {
+    const snapshot = await this.snapshotQuery.load(workspaceId, scheduleId, revisionId);
+    const buffer = await this.renderer.render(snapshot);
+    await this.audit.record({
+      actorId: actor.userId,
+      workspaceId,
+      scheduleId,
+      revisionId,
+      revisionVersion: snapshot.revisionVersion,
+      format: 'xlsx',
+      correlationId: request.correlationId,
+      requestId: request.requestId,
+    });
+    return { buffer, filename: `nobet-cizelgesi-r${snapshot.revision.revisionNumber}.xlsx` };
+  }
+}

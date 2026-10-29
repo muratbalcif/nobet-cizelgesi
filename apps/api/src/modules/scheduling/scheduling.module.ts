@@ -16,10 +16,12 @@ import { SCHEDULE_CALENDAR_QUERY } from './application/schedule-calendar-query.p
 import { PrismaScheduleCalendarQuery } from './infrastructure/prisma-schedule-calendar-query';
 import { WorkforceModule } from '../workforce/workforce.module';
 import { ScheduleExportService } from './application/schedule-export.service';
-import { SCHEDULE_EXPORT_AUDIT, SCHEDULE_EXPORT_SNAPSHOT_QUERY, SCHEDULE_PDF_RENDERER } from './application/schedule-export.port';
+import { ScheduleXlsxExportService } from './application/schedule-xlsx-export.service';
+import { SCHEDULE_EXPORT_AUDIT, SCHEDULE_EXPORT_SNAPSHOT_QUERY, SCHEDULE_PDF_RENDERER, SCHEDULE_XLSX_RENDERER } from './application/schedule-export.port';
 import { PrismaScheduleExportAudit, PrismaScheduleExportSnapshotQuery } from './infrastructure/prisma-schedule-export';
 import { SchedulePdfRendererAdapter } from './infrastructure/schedule-pdf-renderer';
 import { ScheduleExportController } from './presentation/schedule-export.controller';
+import { renderScheduleXlsx } from './infrastructure/schedule-xlsx-renderer';
 
 @Module({
   imports: [WorkforceModule],
@@ -29,11 +31,13 @@ import { ScheduleExportController } from './presentation/schedule-export.control
     ScheduleRevisionService,
     ScheduleCalendarService,
     ScheduleExportService,
+    ScheduleXlsxExportService,
     { provide: SHIFT_PLAN_PERSISTENCE, useClass: PrismaShiftPlanPersistence },
     { provide: SCHEDULE_REVISION_PERSISTENCE, useClass: PrismaScheduleRevisionPersistence },
     { provide: SCHEDULE_CALENDAR_QUERY, useClass: PrismaScheduleCalendarQuery },
     { provide: SCHEDULE_EXPORT_SNAPSHOT_QUERY, useClass: PrismaScheduleExportSnapshotQuery },
     { provide: SCHEDULE_PDF_RENDERER, useClass: SchedulePdfRendererAdapter },
+    { provide: SCHEDULE_XLSX_RENDERER, useValue: { render: renderScheduleXlsx } },
     { provide: SCHEDULE_EXPORT_AUDIT, useClass: PrismaScheduleExportAudit },
   ],
 })

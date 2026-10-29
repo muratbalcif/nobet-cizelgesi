@@ -3,16 +3,21 @@ import { ActorContext } from '../../tenancy/application/actor-context';
 import { CurrentActor, WorkspacePermission } from '../../tenancy/presentation/access.decorators';
 import { RequestContext } from '../../../shared/http/request-context';
 import { ScheduleExportService } from '../application/schedule-export.service';
+import { ScheduleXlsxExportService } from '../application/schedule-xlsx-export.service';
 import { ScheduleExportQueryDto } from './schedule-export.dto';
 
 interface PdfResponse {
   setHeader(name: string, value: string): void;
   send(body: Buffer): void;
 }
+interface XlsxResponse {
+  setHeader(name: string, value: string): void;
+  send(body: Buffer): void;
+}
 
 @Controller('workspaces/:workspaceId/schedules/:scheduleId/revisions/:revisionId')
 export class ScheduleExportController {
-  constructor(private readonly exports: ScheduleExportService) {}
+  constructor(private readonly exports: ScheduleExportService, private readonly xlsxExports: ScheduleXlsxExportService) {}
 
   @Get('pdf')
   @WorkspacePermission('schedule:export')
@@ -27,6 +32,24 @@ export class ScheduleExportController {
   ): Promise<void> {
     const result = await this.exports.export(actor, workspaceId, scheduleId, revisionId, query, request);
     response.setHeader('Content-Type', 'application/pdf');
+    response.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+    response.setHeader('Cache-Control', 'private, no-store');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.send(result.buffer);
+  }
+
+  @Get('xlsx')
+  @WorkspacePermission('schedule:export')
+  async exportXlsx(
+    @CurrentActor() actor: ActorContext,
+    @Param('workspaceId') workspaceId: string,
+    @Param('scheduleId', ParseUUIDPipe) scheduleId: string,
+    @Param('revisionId', ParseUUIDPipe) revisionId: string,
+    @Req() request: RequestContext,
+    @Res() response: XlsxResponse,
+  ): Promise<void> {
+    const result = await this.xlsxExports.export(actor, workspaceId, scheduleId, revisionId, request);
+    response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     response.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
     response.setHeader('Cache-Control', 'private, no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');

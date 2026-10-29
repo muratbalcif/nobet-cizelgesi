@@ -7,6 +7,7 @@ const { AppModule } = require('../dist/app.module');
 const { IDENTITY_EMAIL_SENDER } = require('../dist/modules/identity/application/identity-email-sender.port');
 const { configureApi } = require('../dist/shared/http/configure-api');
 const { hashRateLimitSubject } = require('../dist/modules/identity/domain/auth-rate-limit');
+const ExcelJS = require('exceljs');
 
 const prisma = new PrismaClient();
 const messages = [];
@@ -22,7 +23,8 @@ async function request(path, method = 'GET', token, body) {
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(8000),
   });
-  return { response, body: response.headers.get('content-type')?.includes('application/pdf') ? Buffer.from(await response.arrayBuffer()) : await response.json() };
+  const contentType = response.headers.get('content-type') ?? '';
+  return { response, body: contentType.includes('application/pdf') || contentType.includes('spreadsheetml.sheet') ? Buffer.from(await response.arrayBuffer()) : await response.json() };
 }
 
 async function verifiedLogin(prefix) {
@@ -79,6 +81,13 @@ test('schedule PDF export enforces workspace permission, stays pinned to revisio
   assert.equal(created.response.status, 201);
   const scheduleId = created.body.id;
   const revisionId = created.body.revisions[0].id;
+  const ownerActor = await prisma.user.findUniqueOrThrow({ where: { email: owner.email }, select: { id: true } });
+  const cancelledPerson = await prisma.externalPerson.create({ data: { organizationId: workspaceId, displayName: 'Synthetic cancelled cover' } });
+  await prisma.temporaryStaffingRequest.create({ data: {
+    organizationId: workspaceId, externalPersonId: cancelledPerson.id, sourceUnitLabel: 'Synthetic source unit',
+    startsAt: new Date('2026-11-02T08:00:00Z'), endsAt: new Date('2026-11-02T16:00:00Z'),
+    reason: 'EMERGENCY_COVER', requestedBy: ownerActor.id, status: 'CANCELLED',
+  } });
   await prisma.scheduleRevision.update({ where: { id: revisionId }, data: { status: 'PUBLISHED', publishedAt: new Date('2026-10-29T10:00:00Z') } });
   const beforeRevision = await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: revisionId }, select: { status: true, version: true, publishedAt: true } });
   await prisma.scheduleRevision.create({ data: {
@@ -104,14 +113,36 @@ test('schedule PDF export enforces workspace permission, stays pinned to revisio
   assert.equal(outbox.payload.revisionVersion, String(beforeRevision.version));
   assert.equal(JSON.stringify(event.payload).includes('person'), false);
 
+  const xlsxPath = `/workspaces/${workspaceId}/schedules/${scheduleId}/revisions/${revisionId}/xlsx`;
+  const workbookResponse = await request(xlsxPath, 'GET', owner.token);
+  assert.equal(workbookResponse.response.status, 200);
+  assert.match(workbookResponse.response.headers.get('content-type'), /spreadsheetml\.sheet/u);
+  assert.match(workbookResponse.response.headers.get('content-disposition'), /nobet-cizelgesi-r1\.xlsx/u);
+  assert.equal(workbookResponse.body.subarray(0, 2).toString(), 'PK');
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(workbookResponse.body);
+  assert.deepEqual(workbook.worksheets.map(({ name }) => name), ['Aylık Çizelge', 'Kişi Toplamları', 'Vardiya Detayları', 'Geçici Personel Notları']);
+  assert.match(String(workbook.getWorksheet('Aylık Çizelge').getCell('A2').value), /Revizyon 1/u);
+  assert.equal(workbook.getWorksheet('Geçici Personel Notları').getCell('A7').value, 'Kayıt yok');
+  const xlsxAudit = await prisma.auditEvent.findFirstOrThrow({ where: { organizationId: workspaceId, action: 'scheduling.schedule.xlsx_exported', aggregateId: revisionId } });
+  const xlsxOutbox = await prisma.outboxEvent.findFirstOrThrow({ where: { organizationId: workspaceId, eventType: 'scheduling.schedule.xlsx_exported', aggregateId: revisionId } });
+  assert.equal(xlsxAudit.payload.format, 'xlsx');
+  assert.equal(JSON.stringify(xlsxAudit.payload).includes('person'), false);
+  assert.equal(xlsxOutbox.payload.revisionVersion, String(beforeRevision.version));
+  assert.deepEqual(await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: revisionId }, select: { status: true, version: true, publishedAt: true } }), beforeRevision);
+
   const viewer = await verifiedLogin('schedule-pdf-viewer');
   const viewerUser = await prisma.user.findUniqueOrThrow({ where: { email: viewer.email }, select: { id: true } });
   await prisma.workspaceMembership.create({ data: { userId: viewerUser.id, organizationId: workspaceId, role: 'VIEWER' } });
   assert.equal((await request(path, 'GET', viewer.token)).response.status, 403);
+  assert.equal((await request(xlsxPath, 'GET', viewer.token)).response.status, 403);
+  assert.equal((await request(xlsxPath)).response.status, 401);
 
   const foreignOwner = await verifiedLogin('schedule-pdf-foreign');
   const foreignWorkspace = await request('/workspaces', 'POST', foreignOwner.token, { hospitalName: `Foreign ${randomUUID()}`, unitName: 'Foreign Unit' });
   assert.equal(foreignWorkspace.response.status, 201);
   const crossTenant = await request(`/workspaces/${foreignWorkspace.body.id}/schedules/${scheduleId}/revisions/${revisionId}/pdf`, 'GET', foreignOwner.token);
   assert.equal(crossTenant.response.status, 404);
+  const foreignXlsx = await request(`/workspaces/${foreignWorkspace.body.id}/schedules/${scheduleId}/revisions/${revisionId}/xlsx`, 'GET', foreignOwner.token);
+  assert.equal(foreignXlsx.response.status, 404);
 });

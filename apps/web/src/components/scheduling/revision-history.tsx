@@ -31,14 +31,14 @@ type RevisionComparison = {
 };
 
 export function ScheduleRevisionHistory({
-  workspaceId, role, schedules, unverifiedExternalScheduleIds, onExportRevision, exportingRevisionId, onChanged,
+  workspaceId, role, schedules, unverifiedExternalScheduleIds, onExportRevision, exportingRevisionKey, onChanged,
 }: {
   workspaceId: string;
   role: Role;
   schedules: ScheduleCalendarSchedule[];
   unverifiedExternalScheduleIds: string[];
-  onExportRevision(revisionId: string, scheduleId: string): void;
-  exportingRevisionId: string;
+  onExportRevision(format: 'pdf' | 'xlsx', revisionId: string, scheduleId: string): void;
+  exportingRevisionKey: string;
   onChanged(): void;
 }) {
   const [scheduleId, setScheduleId] = useState(schedules[0]?.scheduleId ?? '');
@@ -127,7 +127,10 @@ export function ScheduleRevisionHistory({
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-slate-950">Revizyon {revision.revisionNumber}</h3><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-800">{revisionStatusLabel(revision.status)}</span></div>
         <p className="mt-1 text-sm text-slate-700">{revision.startDate.slice(0, 10)} – {revision.endDate.slice(0, 10)} · sürüm {revision.version}</p>
         <p className="mt-1 text-sm text-slate-700">{revisionChangeSummary(revision.changeSummary)}</p>
-        {canExport(role) ? <button type="button" disabled={Boolean(exportingRevisionId)} onClick={() => onExportRevision(revision.id, revision.scheduleId)} className="mt-2 min-h-10 rounded-lg border border-teal-800 px-3 text-sm font-semibold text-teal-900 disabled:cursor-wait disabled:opacity-60">{exportingRevisionId === revision.id ? 'PDF hazırlanıyor…' : `Revizyon ${revision.revisionNumber} PDF indir`}</button> : null}
+        {canExport(role) ? <div className="mt-2 flex flex-wrap gap-2">
+          <button type="button" disabled={Boolean(exportingRevisionKey)} onClick={() => onExportRevision('pdf', revision.id, revision.scheduleId)} className="min-h-10 rounded-lg border border-teal-800 px-3 text-sm font-semibold text-teal-900 disabled:cursor-wait disabled:opacity-60">{exportingRevisionKey === `pdf:${revision.id}` ? 'PDF hazırlanıyor…' : `Revizyon ${revision.revisionNumber} PDF indir`}</button>
+          <button type="button" disabled={Boolean(exportingRevisionKey)} onClick={() => onExportRevision('xlsx', revision.id, revision.scheduleId)} className="min-h-10 rounded-lg border border-teal-800 px-3 text-sm font-semibold text-teal-900 disabled:cursor-wait disabled:opacity-60">{exportingRevisionKey === `xlsx:${revision.id}` ? 'Excel hazırlanıyor…' : `Revizyon ${revision.revisionNumber} Excel indir`}</button>
+        </div> : null}
         <dl className="mt-2 grid gap-1 text-xs text-slate-600 sm:grid-cols-2">
           <div><dt className="inline font-semibold">Oluşturma: </dt><dd className="inline">{formatDate(revision.createdAt)} · kullanıcı {shortId(revision.createdBy)}</dd></div>
           <div><dt className="inline font-semibold">Son güncelleme: </dt><dd className="inline">{formatDate(revision.updatedAt)} · kullanıcı {shortId(revision.updatedBy)}</dd></div>

@@ -112,6 +112,31 @@ test('revision history can export an older published snapshot while a newer draf
   await expect(await downloadPromise.then((download) => download.suggestedFilename())).toMatch(/nobet-cizelgesi-r1-a4-detail\.pdf/u);
 });
 
+test('calendar downloads an XLSX workbook for the selected explicit revision', async ({ page }) => {
+  await loginAndCreateWorkspace(page, 'calendar-xlsx@example.test', 'Excel Acil Birimi');
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  await page.getByLabel('Dışa aktarma revizyonu').selectOption({ index: 0 });
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Excel indir', exact: true }).click();
+  const download = await downloadPromise;
+  await expect(download.suggestedFilename()).toBe('nobet-cizelgesi-r2.xlsx');
+  const stream = await download.createReadStream();
+  const firstChunk = await stream?.[Symbol.asyncIterator]().next();
+  expect([...firstChunk.value.subarray(0, 2)]).toEqual([0x50, 0x4b]);
+});
+
+test('revision history can export an older published XLSX after a newer draft exists', async ({ page }) => {
+  await loginAndCreateWorkspace(page, 'calendar-xlsx-history@example.test', 'Excel Geçmiş Birimi');
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  const history = page.getByRole('region', { name: 'Revizyon geçmişi' });
+  await expect(history.getByRole('heading', { name: 'Revizyon 1' })).toBeVisible();
+  const downloadPromise = page.waitForEvent('download');
+  await history.getByRole('button', { name: 'Revizyon 1 Excel indir' }).click();
+  await expect(await downloadPromise.then((download) => download.suggestedFilename())).toBe('nobet-cizelgesi-r1.xlsx');
+});
+
 test('calendar tenant switch replaces rows and remains usable on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await loginAndCreateWorkspace(page, 'calendar-tenant@example.test', 'İlk Birim');
@@ -123,7 +148,7 @@ test('calendar tenant switch replaces rows and remains usable on a narrow screen
   await page.getByLabel('Çalışma alanı').selectOption(second.id);
   await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
   await page.getByLabel('Ay', { exact: true }).selectOption('11');
-  await expect(page.getByRole('region', { name: 'PDF dışa aktarma' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'PDF ve Excel dışa aktarma' })).toHaveCount(0);
   await page.getByLabel('Görüntülenecek gün').fill('2026-11-02');
   await expect(page.getByRole('region', { name: 'Günlük nöbet listesi' }).getByText('İkinci Birim Personel 01', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Günlük nöbet listesi' }).getByText('Test Hemşire 01', { exact: true })).toHaveCount(0);
@@ -276,4 +301,5 @@ test('touch selection and keyboard activation can propose and confirm without dr
   await expect(history.getByRole('button', { name: 'Revizyonları karşılaştır' })).toBeVisible();
   await expect(history.getByRole('button', { name: 'Son yayından yeni taslak oluştur' })).toHaveCount(0);
   await expect(history.getByRole('button', { name: /PDF indir/u })).toHaveCount(0);
+  await expect(history.getByRole('button', { name: /Excel indir/u })).toHaveCount(0);
 });

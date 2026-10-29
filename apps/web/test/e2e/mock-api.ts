@@ -510,15 +510,23 @@ const server = createServer(async (request, response) => {
   }
   const calendarMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/schedules\/calendar$/);
   const schedulePdfMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/schedules\/([^/]+)\/revisions\/([^/]+)\/pdf$/);
-  if (schedulePdfMatch && request.method === 'GET') {
+  const scheduleXlsxMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/schedules\/([^/]+)\/revisions\/([^/]+)\/xlsx$/);
+  if ((schedulePdfMatch || scheduleXlsxMatch) && request.method === 'GET') {
     const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
     const session = sessionsByAccess.get(token);
     if (!session || session.accessExpiresAt.getTime() <= Date.now()) { response.writeHead(401).end(JSON.stringify({ status: 401, code: 'AUTH_REQUIRED' })); return; }
-    const workspace = (workspaces.get(token) ?? []).find((item) => item.id === schedulePdfMatch[1]);
+    const match = schedulePdfMatch ?? scheduleXlsxMatch!;
+    const workspace = (workspaces.get(token) ?? []).find((item) => item.id === match[1]);
     if (!workspace) { response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' })); return; }
     if (workspace.role === 'VIEWER') { response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_PERMISSION_DENIED' })); return; }
-    const revision = (calendarsByWorkspace.get(workspace.id) ?? []).find((item) => item.scheduleId === schedulePdfMatch[2] && item.revisionId === schedulePdfMatch[3]);
+    const revision = (calendarsByWorkspace.get(workspace.id) ?? []).find((item) => item.scheduleId === match[2] && item.revisionId === match[3]);
     if (!revision) { response.writeHead(404).end(JSON.stringify({ status: 404, code: 'SCHEDULE_REVISION_NOT_FOUND' })); return; }
+    if (scheduleXlsxMatch) {
+      const name = `nobet-cizelgesi-r${revision.revisionNumber}.xlsx`;
+      response.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': `attachment; filename="${name}"` })
+        .end(Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00]));
+      return;
+    }
     const name = `nobet-cizelgesi-r${revision.revisionNumber}-${url.searchParams.get('paper')?.toLowerCase() ?? 'a4'}-${url.searchParams.get('layout') ?? 'detail'}.pdf`;
     response.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${name}"` })
       .end(Buffer.from(`%PDF-1.7\n% synthetic export for ${revision.revisionId}\n`));

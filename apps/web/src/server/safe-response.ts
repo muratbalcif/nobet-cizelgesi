@@ -38,7 +38,8 @@ export async function safeUpstreamResponse(upstream: Response): Promise<NextResp
   const correlationId = upstream.headers.get('x-correlation-id');
   if (correlationId) headers.set('x-correlation-id', correlationId);
   const disposition = upstream.headers.get('content-disposition');
-  if (disposition && /^attachment; filename="nobet-cizelgesi-r\d+-a[34]-(?:detail|matrix)\.pdf"$/u.test(disposition)) {
+  if (disposition && (/^attachment; filename="nobet-cizelgesi-r\d+-a[34]-(?:detail|matrix)\.pdf"$/u.test(disposition)
+    || /^attachment; filename="nobet-cizelgesi-r\d+\.xlsx"$/u.test(disposition))) {
     headers.set('content-disposition', disposition);
   }
   const body = await upstream.arrayBuffer();

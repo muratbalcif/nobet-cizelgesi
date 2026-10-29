@@ -31,6 +31,7 @@ export class ScheduleExportService {
       scheduleId,
       revisionId,
       revisionVersion: snapshot.revisionVersion,
+      format: 'pdf',
       paper: options.paper,
       layout: options.layout,
       correlationId: request.correlationId,

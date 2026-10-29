@@ -94,12 +94,13 @@ export class PrismaScheduleExportAudit implements ScheduleExportAudit {
 
   async record(input: Parameters<ScheduleExportAudit['record']>[0]): Promise<void> {
     const eventId = randomUUID();
+    const eventType = `scheduling.schedule.${input.format}_exported`;
     await this.db.$transaction(async (tx) => this.auditOutbox.append(tx, {
       eventId, actorId: input.actorId, organizationId: input.workspaceId,
-      action: 'scheduling.schedule.pdf_exported', eventType: 'scheduling.schedule.pdf_exported',
+      action: eventType, eventType,
       aggregateType: 'ScheduleRevision', aggregateId: input.revisionId,
       correlationId: input.correlationId, requestId: input.requestId,
-      payload: { revisionVersion: String(input.revisionVersion), paper: input.paper, layout: input.layout },
+      payload: { format: input.format, revisionVersion: String(input.revisionVersion), ...(input.paper ? { paper: input.paper } : {}), ...(input.layout ? { layout: input.layout } : {}) },
     }));
   }
 }

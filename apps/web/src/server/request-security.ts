@@ -47,8 +47,8 @@ export function workspaceApiPath(segments: string[], method: string): string | n
   }
   if (segments.length === 7 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
     && segments[2] === 'schedules' && WORKSPACE_ID.test(segments[3] ?? '') && segments[4] === 'revisions'
-    && WORKSPACE_ID.test(segments[5] ?? '') && segments[6] === 'pdf' && method === 'GET') {
-    return `/workspaces/${segments[1]}/schedules/${segments[3]}/revisions/${segments[5]}/pdf`;
+    && WORKSPACE_ID.test(segments[5] ?? '') && ['pdf', 'xlsx'].includes(segments[6] ?? '') && method === 'GET') {
+    return `/workspaces/${segments[1]}/schedules/${segments[3]}/revisions/${segments[5]}/${segments[6]}`;
   }
   if (segments.length === 7 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
     && segments[2] === 'schedules' && WORKSPACE_ID.test(segments[3] ?? '') && segments[4] === 'revisions'
