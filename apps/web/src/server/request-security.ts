@@ -28,6 +28,10 @@ export function workspaceApiPath(segments: string[], method: string): string | n
     && segments[2] === 'dashboard' && method === 'GET') {
     return `/workspaces/${segments[1]}/dashboard`;
   }
+  if (segments.length === 4 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'schedules' && segments[3] === 'calendar' && method === 'GET') {
+    return `/workspaces/${segments[1]}/schedules/calendar`;
+  }
   if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
     && segments[2] === 'employees' && ['GET', 'POST'].includes(method)) {
     return `/workspaces/${segments[1]}/employees`;
