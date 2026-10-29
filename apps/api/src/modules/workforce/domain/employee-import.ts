@@ -89,7 +89,11 @@ export function validateEmployeeImportRows(
   const names = nonblank.map((row) => normalizedName(mappedCell(row, mapping, 'fullName')));
   const duplicateNamesInFile = duplicateSet(names);
   const existingNames = new Set(workspaceEmployees.map(({ fullName }) => normalizedName(fullName)));
-  const departmentByName = new Map(departments.map((department) => [normalizedName(department.name), department.id]));
+  const departmentIdsByName = new Map<string, string[]>();
+  for (const department of departments) {
+    const key = normalizedName(department.name);
+    departmentIdsByName.set(key, [...(departmentIdsByName.get(key) ?? []), department.id]);
+  }
 
   return nonblank.map((row) => {
     const errors = new Set<string>();
@@ -99,11 +103,7 @@ export function validateEmployeeImportRows(
     if (duplicateNamesInFile.has(normalized)) duplicateCodes.push('DUPLICATE_IN_FILE');
     if (existingNames.has(normalized)) duplicateCodes.push('DUPLICATE_IN_WORKSPACE');
 
-    for (const field of ['fullName', 'profession', 'skills', 'fte', 'department'] as const) {
-      const index = mapping[field];
-      if (index === undefined || !row.formulaColumns?.includes(index)) continue;
-      errors.add('FORMULA_CELL_NOT_ALLOWED');
-    }
+    if (row.formulaColumns?.length) errors.add('FORMULA_CELL_NOT_ALLOWED');
 
     const values = ['fullName', 'profession', 'skills', 'fte', 'department'] as const;
     for (const field of values) {
@@ -126,8 +126,10 @@ export function validateEmployeeImportRows(
     try { fte = mapping.fte === undefined ? 1 : parseFte(mappedCell(row, mapping, 'fte')); } catch { errors.add('FTE_INVALID'); }
 
     const departmentValue = mappedCell(row, mapping, 'department').trim();
-    const departmentId = departmentValue ? departmentByName.get(normalizedName(departmentValue)) : undefined;
-    if (departmentValue && !departmentId) errors.add('DEPARTMENT_NOT_FOUND');
+    const departmentMatches = departmentValue ? departmentIdsByName.get(normalizedName(departmentValue)) ?? [] : [];
+    const departmentId = departmentMatches.length === 1 ? departmentMatches[0] : undefined;
+    if (departmentValue && departmentMatches.length === 0) errors.add('DEPARTMENT_NOT_FOUND');
+    if (departmentMatches.length > 1) errors.add('DEPARTMENT_AMBIGUOUS');
 
     if (duplicateCodes.length) return { sourceRow: row.sourceRow, status: 'DUPLICATE', errorCodes: duplicateCodes.sort() };
     if (errors.size) return { sourceRow: row.sourceRow, status: 'INVALID', errorCodes: [...errors].sort() };

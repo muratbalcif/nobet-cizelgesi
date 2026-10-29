@@ -1,9 +1,10 @@
 import ExcelJS from 'exceljs';
-import { parse as parseCsv } from 'csv-parse/sync';
+import { parse as createCsvParser } from 'csv-parse';
 import * as yauzl from 'yauzl';
 import { EmployeeImportFileError, ParsedEmployeeFile } from '../domain/employee-import';
 import { EmployeeImportFile, EmployeeImportParser } from '../application/employee-import-parser.port';
 import { Injectable } from '@nestjs/common';
+import { Readable } from 'node:stream';
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_DATA_ROWS = 5_000;
@@ -53,6 +54,40 @@ function normalizeRows(headers: string[], records: string[][]): ParsedEmployeeFi
     rows: records.map((cells, index) => ({ sourceRow: index + 2, cells })),
     formulaCells: [],
   };
+}
+
+async function parseCsvBounded(buffer: Buffer): Promise<ParsedEmployeeFile> {
+  const source = Readable.from((async function* () {
+    const chunkSize = 16 * 1024;
+    for (let offset = 0; offset < buffer.length; offset += chunkSize) yield buffer.subarray(offset, offset + chunkSize);
+  })());
+  const parser = source.pipe(createCsvParser({
+    bom: true,
+    skip_empty_lines: true,
+    relax_column_count: true,
+    max_record_size: MAX_CSV_RECORD_BYTES,
+    skip_records_with_empty_values: false,
+  }));
+  let headers: string[] | undefined;
+  const rows: string[][] = [];
+  try {
+    for await (const record of parser) {
+      const cells = record as string[];
+      if (headers === undefined) {
+        headers = cells;
+        continue;
+      }
+      if (rows.length >= MAX_DATA_ROWS) throw new EmployeeFileError('ROW_LIMIT_EXCEEDED');
+      rows.push(cells);
+    }
+  } catch (error) {
+    source.destroy();
+    parser.destroy();
+    if (error instanceof EmployeeFileError) throw error;
+    throw new EmployeeFileError('CSV_INVALID');
+  }
+  if (!headers) throw new EmployeeFileError('HEADERS_INVALID');
+  return normalizeRows(headers, rows);
 }
 
 function decodeUtf8(buffer: Buffer): string {
@@ -156,21 +191,8 @@ export async function parseEmployeeFile(file: { name: string; mimeType?: string;
   if (!file?.buffer?.length || file.buffer.length > MAX_FILE_BYTES) throw new EmployeeFileError(file?.buffer?.length ? 'FILE_TOO_LARGE' : 'FILE_EMPTY');
   const extension = file.name.toLowerCase().split('.').pop();
   if (extension === 'csv') {
-    const text = decodeUtf8(file.buffer);
-    let records: string[][];
-    try {
-      records = parseCsv(text, {
-        bom: true,
-        skip_empty_lines: true,
-        relax_column_count: true,
-        max_record_size: MAX_CSV_RECORD_BYTES,
-        skip_records_with_empty_values: false,
-      }) as string[][];
-    } catch {
-      throw new EmployeeFileError('CSV_INVALID');
-    }
-    if (!records.length) throw new EmployeeFileError('HEADERS_INVALID');
-    return normalizeRows(records[0], records.slice(1));
+    decodeUtf8(file.buffer);
+    return parseCsvBounded(file.buffer);
   }
   if (extension !== 'xlsx' || file.buffer[0] !== 0x50 || file.buffer[1] !== 0x4b) throw new EmployeeFileError('FILE_FORMAT_INVALID');
   return parseXlsx(file.buffer);

@@ -49,3 +49,19 @@ test('blank rows are ignored and source row numbers stay intact', () => {
   ], mapping, [], departments);
   assert.deepEqual(result.map(({ sourceRow }) => sourceRow), [7]);
 });
+
+test('a formula in an unmapped XLSX column still invalidates the source row', () => {
+  const result = validateEmployeeImportRows([
+    { sourceRow: 2, cells: ['Safe Name', 'NURSE', ''], formulaColumns: [2] },
+  ], { fullName: 0, profession: 1 }, [], []);
+  assert.equal(result[0].status, 'INVALID');
+  assert.deepEqual(result[0].errorCodes, ['FORMULA_CELL_NOT_ALLOWED']);
+});
+
+test('ambiguous department names after normalization are reported instead of resolving arbitrarily', () => {
+  const result = validateEmployeeImportRows([
+    { sourceRow: 2, cells: ['Safe Name', 'NURSE', '', '1', 'ICU'] },
+  ], mapping, [], [{ id: 'dept-a', name: 'ICU' }, { id: 'dept-b', name: 'ıcu' }]);
+  assert.equal(result[0].status, 'INVALID');
+  assert.deepEqual(result[0].errorCodes, ['DEPARTMENT_AMBIGUOUS']);
+});

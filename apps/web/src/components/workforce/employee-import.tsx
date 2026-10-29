@@ -13,6 +13,7 @@ interface PreviewRow {
 interface ImportPreview {
   headers: string[];
   sampleRows: Array<{ sourceRow: number; cells: string[] }>;
+  formulaCells?: string[];
   summary: { ready: number; invalid: number; duplicate: number };
   rows: PreviewRow[];
 }
@@ -61,6 +62,7 @@ export function EmployeeImport({ workspaceId, onImported, onCancel }: { workspac
   function selectFile(event: ChangeEvent<HTMLInputElement>) {
     const selected = event.target.files?.[0];
     setFile(selected);
+    setMapping({});
     setPreview(undefined);
     setMappingDirty(false);
     setResult(undefined);
@@ -102,7 +104,7 @@ export function EmployeeImport({ workspaceId, onImported, onCancel }: { workspac
   }
 
   async function importFile() {
-    if (!file || !canPreviewImport(mapping) || !idempotencyKey) return;
+    if (!file || !canPreviewImport(mapping) || mappingDirty || !idempotencyKey) return;
     setBusy(true);
     setError(undefined);
     try {
@@ -135,8 +137,9 @@ export function EmployeeImport({ workspaceId, onImported, onCancel }: { workspac
             <select aria-label={`${label} sütunu`} value={mapping[key] === undefined ? '' : String(mapping[key])} onChange={(event) => updateMapping(key, event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3"><option value="">Eşlenmedi</option>{preview.headers.map((header, index) => <option key={`${index}-${header}`} value={index}>{header || `Sütun ${index + 1}`}</option>)}</select>
           </label>)}
         </div><button type="button" disabled={busy || !canPreviewImport(mapping)} onClick={() => void previewFile(mapping)} className="mt-4 min-h-10 rounded-lg border border-teal-800 px-4 font-semibold text-teal-900 disabled:opacity-50">Eşlemeyi önizle</button><p className="mt-3 text-sm text-slate-600">{preview.summary.ready} aktarılabilir · {preview.summary.invalid} hatalı · {preview.summary.duplicate} mükerrer</p></section>
+        {preview.formulaCells?.length ? <p role="alert" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Formül içeren hücreler içe aktarılmayacak: {preview.formulaCells.join(', ')}</p> : null}
         <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50"><tr><th className="px-3 py-2">Kaynak satırı</th><th className="px-3 py-2">Satır içeriği</th><th className="px-3 py-2">Durum</th><th className="px-3 py-2">Hata kodları</th></tr></thead><tbody>{rowList?.map((row) => <tr key={row.sourceRow} className="border-t border-slate-100"><td className="px-3 py-2">{row.sourceRow}</td><td className="max-w-sm truncate px-3 py-2">{preview.sampleRows.find((sample) => sample.sourceRow === row.sourceRow)?.cells.join(' · ') ?? '—'}</td><td className="px-3 py-2">{row.status === 'READY' ? 'Aktarılabilir' : row.status === 'INVALID' ? 'Hatalı' : row.status === 'DUPLICATE' ? 'Mükerrer' : 'Aktarıldı'}</td><td className="px-3 py-2">{row.errorCodes.length ? row.errorCodes.join(', ') : '—'}</td></tr>)}</tbody></table></div>
-      <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end"><button type="button" onClick={onCancel} className="min-h-11 rounded-xl border border-slate-300 px-4 font-semibold text-slate-700">Kapat</button><button type="button" disabled={busy || mappingDirty || !canPreviewImport(mapping) || !preview.summary.ready} onClick={() => void importFile()} className="min-h-11 rounded-xl bg-teal-800 px-5 font-semibold text-white disabled:opacity-50">{busy ? 'Aktarılıyor…' : 'Geçerli personeli aktar'}</button>{result ? <button type="button" disabled={busy || mappingDirty} onClick={() => void importFile()} className="min-h-11 rounded-xl border border-teal-800 px-4 font-semibold text-teal-900">Aynı aktarımı tekrar gönder</button> : null}</div>
+      <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end"><button type="button" onClick={onCancel} className="min-h-11 rounded-xl border border-slate-300 px-4 font-semibold text-slate-700">Kapat</button><button type="button" disabled={busy || Boolean(result) || mappingDirty || !canPreviewImport(mapping) || !preview.summary.ready} onClick={() => void importFile()} className="min-h-11 rounded-xl bg-teal-800 px-5 font-semibold text-white disabled:opacity-50">{busy ? 'Aktarılıyor…' : 'Geçerli personeli aktar'}</button>{result ? <button type="button" disabled={busy || mappingDirty} onClick={() => void importFile()} className="min-h-11 rounded-xl border border-teal-800 px-4 font-semibold text-teal-900">Aynı aktarımı tekrar gönder</button> : null}</div>
       </> : null}
       {result ? <div role="status" className="mt-4 rounded-xl bg-emerald-50 p-4 text-sm text-emerald-950">{result.replayed ? 'Bu aktarım daha önce işlendi.' : `${result.summary.imported} personel aktarıldı.`} {result.summary.invalid} hatalı, {result.summary.duplicate} mükerrer satır atlandı.</div> : null}
       {error ? <p role="alert" className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-900">{error}</p> : null}

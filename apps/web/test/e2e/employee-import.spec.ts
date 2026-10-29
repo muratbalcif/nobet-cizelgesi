@@ -27,6 +27,7 @@ test('owner previews CSV, maps columns, imports valid rows, and safely replays t
 
   await page.getByRole('button', { name: 'Geçerli personeli aktar' }).click();
   await expect(page.getByText('1 personel aktarıldı')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Geçerli personeli aktar' })).toBeDisabled();
   await expect(page.getByText('Aktarım Başarılı', { exact: true })).toBeVisible();
   await expect(page.getByRole('cell', { name: /Hatalı Satır/u })).toBeVisible();
 

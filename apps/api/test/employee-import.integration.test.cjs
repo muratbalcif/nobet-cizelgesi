@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { Test } = require('@nestjs/testing');
 const { randomUUID } = require('node:crypto');
 const { PrismaClient } = require('@prisma/client');
+const ExcelJS = require('exceljs');
 const { AppModule } = require('../dist/app.module');
 const { IDENTITY_EMAIL_SENDER } = require('../dist/modules/identity/application/identity-email-sender.port');
 const { AUDIT_OUTBOX_WRITER } = require('../dist/modules/audit/application/audit-outbox.port');
@@ -39,6 +40,19 @@ function form(csv) {
   const fieldCount = csv.split(/\r?\n/u, 1)[0].split(',').length;
   const fields = ['fullName', 'profession', 'skills', 'fte', 'department'];
   body.append('mapping', JSON.stringify(Object.fromEntries(fields.slice(0, fieldCount).map((field, index) => [field, index]))));
+  return body;
+}
+
+async function xlsxForm() {
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('Staff');
+  sheet.addRow(['Name', 'Profession', 'Skills', 'FTE', 'Department', 'Notes']);
+  sheet.addRow(['Valid XLSX Person', 'NURSE', 'ACLS', 1, '', 'ready']);
+  sheet.addRow(['Formula XLSX Person', 'NURSE', '', 1, '', { formula: '1+1', result: 'do not import' }]);
+  const file = Buffer.from(await workbook.xlsx.writeBuffer());
+  const body = new FormData();
+  body.append('file', new Blob([file], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'staff.xlsx');
+  body.append('mapping', JSON.stringify({ fullName: 0, profession: 1, skills: 2, fte: 3, department: 4 }));
   return body;
 }
 
@@ -197,6 +211,24 @@ test('imports valid rows, reports row errors, and replays a batch idempotently',
   assert.equal(await prisma.employee.count({ where: { organizationId: secondWorkspace } }), 1);
 });
 
+test('XLSX multipart import accepts safe rows and rejects formula cells in unmapped columns', async () => {
+  const suffix = randomUUID();
+  const token = await createVerifiedUser(`import-xlsx-${suffix}@example.test`);
+  const workspaceId = await createWorkspace(token);
+  const body = await xlsxForm();
+  const preview = await request(`/workspaces/${workspaceId}/employees/imports/preview`, token, body);
+  assert.equal(preview.status, 201, JSON.stringify(preview.json));
+  assert.deepEqual(preview.json.formulaCells, ['F3']);
+  assert.deepEqual(preview.json.rows.map(({ sourceRow, status, errorCodes }) => [sourceRow, status, errorCodes]), [
+    [2, 'READY', []],
+    [3, 'INVALID', ['FORMULA_CELL_NOT_ALLOWED']],
+  ]);
+  const imported = await request(`/workspaces/${workspaceId}/employees/imports`, token, await xlsxForm(), randomUUID());
+  assert.equal(imported.status, 201, JSON.stringify(imported.json));
+  assert.deepEqual(imported.json.summary, { total: 2, imported: 1, invalid: 1, duplicate: 0 });
+  assert.equal(await prisma.employee.count({ where: { organizationId: workspaceId } }), 1);
+});
+
 test('transaction failure in audit rolls back every imported employee and receipt', async () => {
   const suffix = randomUUID();
   const token = await createVerifiedUser(`import-rollback-${suffix}@example.test`);
@@ -232,4 +264,43 @@ test('parallel requests with the same idempotency key create only one batch', as
   assert.deepEqual(leftResult, rightResult);
   assert.equal(await prisma.employee.count({ where: { organizationId: workspaceId } }), 1);
   assert.equal(await prisma.employeeImportReceipt.count({ where: { organizationId: workspaceId } }), 1);
+});
+
+test('parallel distinct idempotency keys cannot import the same workspace name twice', async () => {
+  const suffix = randomUUID();
+  const token = await createVerifiedUser(`import-parallel-name-${suffix}@example.test`);
+  const workspaceId = await createWorkspace(token);
+  const path = `/workspaces/${workspaceId}/employees/imports`;
+  const csv = 'Name,Profession\nSame Person,NURSE\n';
+  const [left, right] = await Promise.all([
+    request(path, token, form(csv), randomUUID()),
+    request(path, token, form(csv), randomUUID()),
+  ]);
+  assert.equal(left.status, 201);
+  assert.equal(right.status, 201);
+  assert.equal(left.json.summary.imported + right.json.summary.imported, 1);
+  assert.equal(left.json.summary.duplicate + right.json.summary.duplicate, 1);
+  assert.equal(await prisma.employee.count({ where: { organizationId: workspaceId } }), 1);
+  assert.equal(await prisma.employeeImportReceipt.count({ where: { organizationId: workspaceId } }), 2);
+  assert.equal(await prisma.auditEvent.count({ where: { organizationId: workspaceId, action: 'workforce.employee.imported' } }), 1);
+  assert.equal(await prisma.outboxEvent.count({ where: { organizationId: workspaceId, eventType: 'workforce.employee.imported' } }), 1);
+});
+
+test('department names with normalization collisions are reported as row errors', async () => {
+  const suffix = randomUUID();
+  const token = await createVerifiedUser(`import-department-collision-${suffix}@example.test`);
+  const workspaceId = await createWorkspace(token);
+  await prisma.department.createMany({ data: [
+    { organizationId: workspaceId, name: 'ICU' },
+    { organizationId: workspaceId, name: 'ıcu' },
+  ] });
+  const response = await request(
+    `/workspaces/${workspaceId}/employees/imports`,
+    token,
+    form('Name,Profession,Skills,FTE,Department\nAmbiguous Person,NURSE,,1,ICU\n'),
+    randomUUID(),
+  );
+  assert.equal(response.status, 201);
+  assert.deepEqual(response.json.rows, [{ sourceRow: 2, status: 'INVALID', errorCodes: ['DEPARTMENT_AMBIGUOUS'] }]);
+  assert.equal(await prisma.employee.count({ where: { organizationId: workspaceId } }), 0);
 });

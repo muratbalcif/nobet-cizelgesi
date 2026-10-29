@@ -124,3 +124,42 @@ test('multipart upload body and boundary survive access-token refresh retry unch
     else process.env.API_INTERNAL_BASE_URL = previousBase;
   }
 });
+
+test('multipart requests above the API upload cap are rejected before upstream or refresh fetches', async () => {
+  const previousFetch = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = async (input) => {
+    calls.push(String(input));
+    return Response.json({ status: 401, code: 'SESSION_INVALID' }, { status: 401 });
+  };
+  try {
+    const request = new Request('http://localhost:3001/api/backend/workspaces/9f3ea773-ade3-492a-9b1f-930c74683840/employees/imports/preview', {
+      method: 'POST',
+      headers: { 'content-type': 'multipart/form-data; boundary=small', 'content-length': String(5 * 1024 * 1024 + 16 * 1024 + 1) },
+      body: 'oversized',
+    });
+    const result = await fetchWithSessionRefresh(request, '/workspaces/9f3ea773-ade3-492a-9b1f-930c74683840/employees/imports/preview', {
+      accessToken: 'a'.repeat(64), refreshToken: 'r'.repeat(64),
+    });
+    assert.equal(result.response.status, 413);
+    assert.deepEqual(calls, []);
+
+    const chunks = [new Uint8Array(5 * 1024 * 1024), new Uint8Array(16 * 1024 + 1)];
+    const streamRequest = new Request('http://localhost:3001/api/backend/workspaces/9f3ea773-ade3-492a-9b1f-930c74683840/employees/imports/preview', {
+      method: 'POST',
+      headers: { 'content-type': 'multipart/form-data; boundary=streamed' },
+      body: new ReadableStream<Uint8Array>({
+        start(controller) { for (const chunk of chunks) controller.enqueue(chunk); controller.close(); },
+      }),
+      duplex: 'half',
+    } as RequestInit);
+    assert.equal(streamRequest.headers.get('content-length'), null);
+    const streamed = await fetchWithSessionRefresh(streamRequest, '/workspaces/9f3ea773-ade3-492a-9b1f-930c74683840/employees/imports/preview', {
+      accessToken: 'a'.repeat(64), refreshToken: 'r'.repeat(64),
+    });
+    assert.equal(streamed.response.status, 413);
+    assert.deepEqual(calls, []);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});

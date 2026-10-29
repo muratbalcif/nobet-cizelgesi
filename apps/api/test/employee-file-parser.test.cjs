@@ -31,6 +31,18 @@ test('rejects empty/duplicate headers, malformed CSV and over-limit data rows', 
   await assert.rejects(parseEmployeeFile({ name: 'people.csv', buffer: Buffer.from(tooManyRows) }), /ROW_LIMIT_EXCEEDED/);
 });
 
+test('enforces CSV row limit before parsing malformed tail records', async () => {
+  const overLimitThenMalformed = [
+    'Name,Profession',
+    ...Array.from({ length: 5001 }, (_, index) => `Name ${index},NURSE`),
+    '"malformed tail,NURSE',
+  ].join('\n');
+  await assert.rejects(
+    parseEmployeeFile({ name: 'people.csv', buffer: Buffer.from(overLimitThenMalformed) }),
+    /ROW_LIMIT_EXCEEDED/,
+  );
+});
+
 test('rejects macro-enabled XLSX and reports formula coordinates without returning formula results', async () => {
   await assert.rejects(parseEmployeeFile({ name: 'staff.xlsm', buffer: Buffer.from('PK\x03\x04') }), /FILE_FORMAT_INVALID/);
   const buffer = await makeWorkbook((sheet) => {

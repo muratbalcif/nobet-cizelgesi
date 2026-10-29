@@ -44,11 +44,11 @@
 - Produces: `validateEmployeeImportRows(rows, mapping, workspaceEmployees, departments)` returns deterministic per-source-row `READY | INVALID | DUPLICATE` status and error codes without mutating persistence.
 - Uses design limits: 5 MiB, 5,000 data rows, single worksheet; ZIP entries <=100, uncompressed total <=25 MiB, per-entry expansion <=100:1.
 
-- [ ] **Step 1: Write failing parser/domain tests** for UTF-8 BOM and quoted CSV, valid XLSX, invalid extension/signature, malformed archive, empty/duplicate headers, multi-sheet XLSX, row/byte limits, ZIP limits, formula cells, strict FTE/profession/skills, exact department-name mapping and all duplicate-name rows.
-- [ ] **Step 2: Run tests to verify they fail** with missing parser/domain exports.
-- [ ] **Step 3: Add `csv-parse`, `exceljs`, `yauzl` and implement bounded parser + pure validator.** Use `csv-parse` sync API only after byte/row limits; inspect XLSX ZIP central-directory metadata before ExcelJS loads it; preserve worksheet row numbers and formula metadata. Parse skills as comma/semicolon-separated existing normalized codes. Root-level npm override pins ExcelJS's vulnerable transitive `uuid` to fixed CJS-compatible 11.1.1.
-- [ ] **Step 4: Run parser/domain tests to verify they pass.**
-- [ ] **Step 5: Commit** `feat(workforce): parse and validate personnel import files`.
+- [x] **Step 1: Write failing parser/domain tests** for UTF-8 BOM and quoted CSV, valid XLSX, invalid extension/signature, malformed archive, empty/duplicate headers, multi-sheet XLSX, row/byte limits, ZIP limits, formula cells, strict FTE/profession/skills, exact department-name mapping and all duplicate-name rows.
+- [x] **Step 2: Run tests to verify they fail** with missing parser/domain exports.
+- [x] **Step 3: Add `csv-parse`, `exceljs`, `yauzl` and implement bounded parser + pure validator.** Use `csv-parse` sync API only after byte/row limits; inspect XLSX ZIP central-directory metadata before ExcelJS loads it; preserve worksheet row numbers and formula metadata. Parse skills as comma/semicolon-separated existing normalized codes. Root-level npm override pins ExcelJS's vulnerable transitive `uuid` to fixed CJS-compatible 11.1.1.
+- [x] **Step 4: Run parser/domain tests to verify they pass.**
+- [x] **Step 5: Commit** `feat(workforce): parse and validate personnel import files`.
 
 ### Task 2: Idempotency model and additive migration
 
@@ -61,11 +61,11 @@
 - Receipt key: `(organizationId, idempotencyKey)` unique; fields include `contentHash`, `createdBy`, safe JSON result, `createdAt`.
 - Result JSON contains only source row numbers, status/error codes, employee IDs, and totals; no raw employee field values.
 
-- [ ] **Step 1: Write migration/schema assertions** requiring a new receipt table, tenant composite uniqueness, and no destructive statements.
-- [ ] **Step 2: Run schema checks** and verify the new model is missing.
-- [ ] **Step 3: Add `EmployeeImportReceipt` and additive PostgreSQL migration** with org-scoped FK, unique key and result JSON; do not update/delete existing data.
-- [ ] **Step 4: Run `npm exec --workspace @nobet/api -- prisma validate`, `npm exec --workspace @nobet/api -- prisma migrate deploy`, `npm exec --workspace @nobet/api -- prisma migrate status`, and the CI parity check `npm exec --workspace @nobet/api -- prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code`**; verify status is current and diff exits 0.
-- [ ] **Step 5: Commit** `feat(workforce): persist employee import idempotency receipts`.
+- [x] **Step 1: Write migration/schema assertions** requiring a new receipt table, tenant composite uniqueness, and no destructive statements.
+- [x] **Step 2: Run schema checks** and verify the new model is missing.
+- [x] **Step 3: Add `EmployeeImportReceipt` and additive PostgreSQL migration** with org-scoped FK, unique key and result JSON; do not update/delete existing data.
+- [x] **Step 4: Run Prisma validate, migrate deploy/status and the CI parity schema diff**; verify status is current and diff exits 0.
+- [x] **Step 5: Commit** `feat(workforce): persist employee import idempotency receipts`.
 
 ### Task 3: API import use case and guarded multipart endpoints
 
@@ -82,12 +82,12 @@
 - `POST /workspaces/:workspaceId/employees/imports` multipart file + mapping + `Idempotency-Key` UUID; imports ready rows, records receipt.
 - Both endpoints inherit controller `@WorkspacePermission('staff:manage')` and actor from AccessGuard.
 
-- [ ] **Step 1: Write failing Nest/PostgreSQL integration tests** for preview no-write, CSV/XLSX partial success, duplicate skip, department isolation, OWNER/SCHEDULER success, VIEWER/no token/foreign workspace rejection, formula and file limit errors, audit/outbox transaction rollback, retry idempotency, key/body mismatch `409`, concurrent same-key requests, and cleanup only own fixture rows.
-- [ ] **Step 2: Run the new integration tests** and observe expected missing-route/model failures.
-- [ ] **Step 3: Implement `WorkforceService.previewImport/importEmployees`** using existing normalization, tenant-scoped department lookup, source hash, stable idempotency receipt and one Prisma transaction for valid Employees, EmployeeSkills, audit/outbox and receipt. Handle unique receipt race by reading and returning matching receipt; reject hash mismatch.
-- [ ] **Step 4: Add guarded multipart routes with strict mapping DTO, UUID key, Busboy in-memory stream parsing, 5 MiB file size and bounded field/file counts.** Do not use Nest's vulnerable Multer interceptor; return safe error codes and never log content.
-- [ ] **Step 5: Run import and existing workforce integration tests to verify isolation, rollback, retry and existing CRUD.**
-- [ ] **Step 6: Commit** `feat(api): import personnel in tenant-scoped idempotent batches`.
+- [x] **Step 1: Write failing Nest/PostgreSQL integration tests** for preview no-write, CSV/XLSX partial success, duplicate skip, department isolation, OWNER/SCHEDULER success, VIEWER/no token/foreign workspace rejection, formula and file limit errors, audit/outbox transaction rollback, retry idempotency, key/body mismatch `409`, concurrent same-key requests, and cleanup only own fixture rows.
+- [x] **Step 2: Run the new integration tests** and observe expected missing-route/model failures.
+- [x] **Step 3: Implement `WorkforceService.previewImport/importEmployees`** using existing normalization, tenant-scoped department lookup, source hash, stable idempotency receipt and one Prisma transaction for valid Employees, EmployeeSkills, audit/outbox and receipt. Handle unique receipt race by reading and returning matching receipt; reject hash mismatch.
+- [x] **Step 4: Add guarded multipart routes with strict mapping DTO, UUID key, Busboy in-memory stream parsing, 5 MiB file size and bounded field/file counts.** Do not use Nest's vulnerable Multer interceptor; return safe error codes and never log content.
+- [x] **Step 5: Run import and existing workforce integration tests to verify isolation, rollback, retry and existing CRUD.**
+- [x] **Step 6: Commit** `feat(api): import personnel in tenant-scoped idempotent batches`.
 
 ### Task 4: Secure Next.js proxy and personnel import UI
 
@@ -108,21 +108,21 @@
 - Multipart requests forward the original FormData bytes and matching content-type boundary; proxy does not JSON/text-convert or set content-type manually.
 - UI displays headers/sample rows, editable field selectors, import summary and source row status/error codes in Turkish.
 
-- [ ] **Step 1: Write failing Playwright E2E** selecting a CSV, mapping required columns, importing a valid row alongside an invalid row, verifying the row-level result, and retrying the same idempotency key without a second employee.
-- [ ] **Step 2: Run the E2E** and verify it fails because the import UI/route is absent.
-- [ ] **Step 3: Write failing proxy tests** for upload allowlist, cross-origin mutation denial, multipart boundary/body preservation and session refresh retry with identical file body.
-- [ ] **Step 4: Run proxy tests** and verify existing proxy incorrectly treats FormData as text / rejects routes.
-- [ ] **Step 5: Implement allowlisted routes and binary-safe body forwarding** while retaining `filteredApiHeaders` safety and refresh cookie behavior.
-- [ ] **Step 6: Write failing UI tests** for preview, mapping, disable-confirm until required fields mapped, progress/errors and line-by-line partial result.
-- [ ] **Step 7: Implement responsive import dialog/panel** integrated with existing personel list and existing webApi session handling.
-- [ ] **Step 8: Run web unit tests and typecheck.**
-- [ ] **Step 9: Commit** `feat(web): preview and import workforce spreadsheets`.
+- [x] **Step 1: Write failing Playwright E2E** selecting a CSV, mapping required columns, importing a valid row alongside an invalid row, verifying the row-level result, and retrying the same idempotency key without a second employee.
+- [x] **Step 2: Run the E2E** and verify it fails because the import UI/route is absent.
+- [x] **Step 3: Write failing proxy tests** for upload allowlist, cross-origin mutation denial, multipart boundary/body preservation and session refresh retry with identical file body.
+- [x] **Step 4: Run proxy tests** and verify existing proxy incorrectly treats FormData as text / rejects routes.
+- [x] **Step 5: Implement allowlisted routes and binary-safe body forwarding** while retaining `filteredApiHeaders` safety and refresh cookie behavior.
+- [x] **Step 6: Write failing UI tests** for preview, mapping, disable-confirm until required fields mapped, progress/errors and line-by-line partial result.
+- [x] **Step 7: Implement responsive import dialog/panel** integrated with existing personel list and existing webApi session handling.
+- [x] **Step 8: Run web unit tests and typecheck.**
+- [x] **Step 9: Commit** `feat(web): preview and import workforce spreadsheets`.
 
 ### Task 5: End-to-end verification and migration safety
 
-- [ ] **Step 1: Complete only test support needed to exercise the real UI/API workflow.**
-- [ ] **Step 2: Run targeted unit/integration/E2E suites, `npm run check`, build, Prisma validate/migration status/drift checks; record exact pass/fail counts and any unavailable DB/browser prerequisite.**
-- [ ] **Step 3: Commit** `test(workforce): verify safe personnel file imports`.
+- [x] **Step 1: Complete only test support needed to exercise the real UI/API workflow.**
+- [x] **Step 2: Run targeted unit/integration/E2E suites, `npm run check`, build, Prisma validate/migration status/drift checks; record exact pass/fail counts and any unavailable DB/browser prerequisite.**
+- [x] **Step 3: Commit** `fix(workforce): close import boundary edge cases`; verification and review decisions are recorded in `.superpowers/sdd/2026-10-29-f1-06-staff-import/progress.md`.
 
 ---
 

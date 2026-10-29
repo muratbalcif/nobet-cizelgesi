@@ -143,6 +143,8 @@ export class PrismaWorkforcePersistence implements WorkforcePersistence {
   ): Promise<EmployeeImportResult> {
     try {
       return await this.db.$transaction(async (tx) => {
+        // Serialize imports per workspace so distinct keys cannot pass the duplicate-name snapshot concurrently.
+        await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}, 0)) IS NULL AS locked`);
         const existing = await tx.employeeImportReceipt.findUnique({
           where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } },
           select: { contentHash: true, result: true },

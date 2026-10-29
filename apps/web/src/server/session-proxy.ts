@@ -4,6 +4,34 @@ import { filteredApiHeaders } from './request-security';
 import { safeProblemResponse } from './safe-response';
 import { parseSessionTokenPair, type SessionTokenPair } from './session-cookies';
 
+const MAX_MULTIPART_BODY_BYTES = 5 * 1024 * 1024 + 16 * 1024;
+
+async function readMultipartBody(request: Request): Promise<ArrayBuffer | undefined> {
+  const declaredLength = Number(request.headers.get('content-length'));
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_MULTIPART_BODY_BYTES) return undefined;
+  if (!request.body) return new ArrayBuffer(0);
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_MULTIPART_BODY_BYTES) {
+      await reader.cancel();
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result.buffer;
+}
+
 export interface SessionCredentials {
   accessToken?: string;
   refreshToken?: string;
@@ -22,7 +50,14 @@ export async function fetchWithSessionRefresh(
 ): Promise<SessionProxyResult> {
   const method = request.method.toUpperCase();
   const headers = filteredApiHeaders(request.headers);
-  const body = ['GET', 'HEAD'].includes(method) ? undefined : await request.arrayBuffer();
+  let body: ArrayBuffer | undefined;
+  if (!['GET', 'HEAD'].includes(method)) {
+    const isMultipart = request.headers.get('content-type')?.toLowerCase().startsWith('multipart/form-data') ?? false;
+    if (isMultipart) {
+      body = await readMultipartBody(request);
+      if (!body) return { response: safeProblemResponse(new ApiProblemError(413, 'FILE_TOO_LARGE')), clearSession: false };
+    } else body = await request.arrayBuffer();
+  }
   const init: RequestInit = { method, headers, ...(body ? { body } : {}) };
 
   let upstream: Response;
