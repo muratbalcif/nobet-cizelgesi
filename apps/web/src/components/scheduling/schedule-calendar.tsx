@@ -9,6 +9,7 @@ import { LoadingState } from '@/components/ui/loading-state';
 import {
   calendarMonthDates,
   calendarWeekDates,
+  normalizeCalendarResponse,
   filterCalendarItems,
   groupCalendarItemsByLocalDate,
   revisionStatusLabel,
@@ -91,9 +92,10 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
       webApi<ScheduleCalendarResponse>(`/workspaces/${workspaceId}/schedules/calendar?year=${requestedYear}&month=${requestedMonth}`, { signal: controller.signal })))
       .then((results) => {
         if (!controller.signal.aborted) {
-          const primary = results.find((result) => result.year === year && result.month === month) ?? results[0];
-          const uniqueItems = new Map(results.flatMap((result) => result.items).map((item) => [item.shiftId, item]));
-          const uniqueSchedules = new Map(results.flatMap((result) => result.schedules).map((schedule) => [schedule.scheduleId, schedule]));
+          const normalized = results.map(normalizeCalendarResponse);
+          const primary = normalized.find((result) => result.year === year && result.month === month) ?? normalized[0];
+          const uniqueItems = new Map(normalized.flatMap((result) => result.items).map((item) => [item.shiftId, item]));
+          const uniqueSchedules = new Map(normalized.flatMap((result) => result.schedules).map((schedule) => [schedule.scheduleId, schedule]));
           setData({ ...primary, schedules: [...uniqueSchedules.values()], items: [...uniqueItems.values()].sort((left, right) => left.localDate.localeCompare(right.localDate) || left.startsAt.localeCompare(right.startsAt)) });
         }
       })
