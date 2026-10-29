@@ -93,7 +93,7 @@ export function revisionStatusLabel(status: CalendarRevisionStatus): string {
 }
 
 export function verificationStatusLabel(status: CalendarVerificationStatus): string {
-  return status === 'UNVERIFIED_EXTERNAL' ? 'UNVERIFIED_EXTERNAL' : 'Doğrulandı';
+  return status === 'UNVERIFIED_EXTERNAL' ? 'Doğrulanmamış dış görevlendirme' : 'Doğrulandı';
 }
 
 function validateMonth(year: number, month: number): void {

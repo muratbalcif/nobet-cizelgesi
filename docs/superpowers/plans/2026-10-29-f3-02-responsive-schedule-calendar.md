@@ -110,7 +110,7 @@
 - Desktop, tablet and 360px mobile assertions target visible behavior and accessible labels rather than styling internals.
 
 - [x] **Step 1: Write Playwright assertions** for desktop month grid/matrix, tablet internal scroll behavior, mobile daily list and day navigation, weekend/holiday/night/external labels, keyboard focus, tenant switching, and no document-level horizontal overflow.
-- [ ] **Step 2: Run the focused Playwright file and confirm failures on missing matrix/mobile states.** (The matrix/mobile behavior was implemented before the focused E2E pass; only locator assertions needed adjustment.)
+- [x] **Step 2: Run the focused Playwright file and confirm failures on missing matrix/mobile states.** Review-driven regression fixtures exposed the missing generic night-period label and mobile matrix selected-day control before the fixes.
 - [x] **Step 3: Extend deterministic E2E fixtures and adjust responsive behavior only as required by the tests.**
 - [x] **Step 4: Run full Node 22 root `npm run check`; run API integration suite on the disposable loopback DB/Redis setup if available.**
 - [x] **Step 5: Update delivery report with exact verification results and remaining limits; run `git diff --check` and confirm no Prisma migration or write behavior was introduced.**

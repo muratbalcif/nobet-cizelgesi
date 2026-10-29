@@ -26,14 +26,14 @@ The local checks do not prove remote GitHub CI or branch-protection status.
 
 Status: implemented and locally verified on `feat/healthcare-mvp-foundation` (2026-10-29). No Prisma schema or migration change was needed.
 
-- At `md` and wider, the existing month/week calendar remains available and the new personnel matrix displays one row per active workspace employee and one column per actual day of the selected month. Its table has semantic row/column headers, a keyboard-focusable bounded horizontal-scroll region, and does not widen the page at tablet width.
-- Below `md`, month/week views present one selected day at a time with a labelled date picker and previous/next-day buttons. Matrix mode becomes a daily personnel list, including an explicit “Atama yok” for staff without a shift that day.
+- At `md` and wider, the existing month/week calendar remains available and the new personnel matrix displays one row per active workspace employee and one column per actual day of the selected month. Its table has semantic row/column headers, a keyboard-focusable bounded horizontal-scroll region, and does not widen the page at tablet width. Month/week cards identify day/night period in text even if the shift name is generic.
+- Below `md`, month/week views present one selected day at a time with a labelled date picker and previous/next-day buttons. Matrix mode becomes a daily personnel list with its own selected-date picker and previous/next-day controls, including an explicit “Atama yok” for staff without a shift on the selected day.
 - Weekend, workspace-configured holiday, night shift and unverified-external markers use visible text and contrast-safe colors. Holiday labels are from active holidays configured for the workspace; this UI does not claim a national holiday catalogue. Tooltip titles supplement readable text.
 - Personnel are taken only from the calendar response's active, minimal workspace roster. Temporary staffing remains marked only when the schedule API explicitly includes `UNVERIFIED_EXTERNAL`; the UI does not infer a person-to-request link or expose a source unit's records. The calendar is read-only and published revisions remain unchanged.
 
 Verification on Node.js 22:
 
-- `npm run check`: passed; architecture boundary scan (119 TypeScript files), API and web typecheck/build, API unit tests (129/129), web unit tests (59/59), and Playwright E2E (22/22).
+- `npm run check`: passed after final review fixes; architecture boundary scan (119 TypeScript files), API and web typecheck/build, API unit tests (129/129), web unit tests (59/59), and Playwright E2E (22/22).
 - Focused responsive Playwright cases: 4/4 passed (desktop matrix/markers, 360px mobile daily and personnel list, tablet internal scrolling, tenant switching without page overflow).
 - PostgreSQL calendar integration: 1/1 passed on disposable `f302_calendar_test_20261029` using port `55434`; verifies workspace scoping, latest revision projection and solver verification behavior. Existing `nobet` data was not used or removed.
 - `git diff --check` passed. No migration was generated. GitHub Actions and remote branch protection were not run or verified.

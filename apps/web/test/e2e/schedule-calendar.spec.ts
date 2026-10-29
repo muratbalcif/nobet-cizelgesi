@@ -21,7 +21,7 @@ test('calendar filters revisions, highlights capacity and external verification,
   await expect(page.getByRole('gridcell', { name: /2 Kasım Pazartesi.*1 vardiya/u }).getByTitle('Test Hemşire 01, Hemşire')).toBeVisible();
   await expect(page.getByText('Açık kadro: 1')).toBeVisible();
   await expect(page.getByText('Taslak', { exact: true })).toBeVisible();
-  await expect(page.getByText('UNVERIFIED_EXTERNAL', { exact: true })).toBeVisible();
+  await expect(page.getByText('Doğrulanmamış dış görevlendirme', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('Europe/Istanbul')).toBeVisible();
 
   await page.getByRole('button', { name: '2 Kasım Pazartesi seç' }).click();
@@ -44,7 +44,8 @@ test('calendar filters revisions, highlights capacity and external verification,
   await page.getByLabel('Personel filtresi').selectOption({ label: 'Test Hemşire 02' });
   await expect(page.getByRole('article').filter({ hasText: 'Test Hemşire 02' })).toBeVisible();
   await expect(page.getByRole('article').filter({ hasText: 'Test Hemşire 01' })).toHaveCount(0);
-  await page.getByLabel('Vardiya filtresi').selectOption({ label: 'Gece vardiyası' });
+  await page.getByLabel('Vardiya filtresi').selectOption({ label: 'Nöbet' });
+  await expect(page.getByRole('article').filter({ hasText: 'Nöbet' })).toBeVisible();
   await expect(page.getByRole('article').filter({ hasText: 'Gece vardiyası' })).toBeVisible();
   await expect(page.getByRole('article').filter({ hasText: 'Gündüz vardiyası' })).toHaveCount(0);
 });
@@ -116,8 +117,9 @@ test('mobile calendar presents one day at a time with readable cards and personn
   await page.getByRole('button', { name: 'Personel matrisi' }).click();
   await expect(page.getByRole('region', { name: 'Günlük personel listesi' })).toBeVisible();
   const dailyPersonnel = page.getByRole('region', { name: 'Günlük personel listesi' });
+  await expect(page.getByLabel('Matriste görüntülenecek gün')).toHaveValue('2026-11-03');
   await expect(dailyPersonnel.getByRole('heading', { name: 'Test Hemşire 01' })).toBeVisible();
-  await expect(dailyPersonnel.getByText('Atama yok', { exact: true }).first()).toBeVisible();
+  await expect(dailyPersonnel.getByRole('heading', { name: 'Test Hemşire 02' }).locator('..').getByText('Nöbet', { exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
 

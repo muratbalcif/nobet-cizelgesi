@@ -325,7 +325,7 @@ const server = createServer(async (request, response) => {
         scheduleName: 'Kasım çizelgesi', departmentId: `department-${workspace.id}`, departmentName: workspace.unitName,
         revisionId: `revision-draft-${workspace.id}`, revisionNumber: 2, revisionStatus: 'DRAFT',
         startsAt: '2026-11-03T17:00:00.000Z', endsAt: '2026-11-04T05:00:00.000Z', shiftTypeId: `night-${workspace.id}`,
-        shiftTypeName: 'Gece vardiyası', shiftPeriod: 'NIGHT', requiredCount: 1,
+        shiftTypeName: 'Nöbet', shiftPeriod: 'NIGHT', requiredCount: 1,
         assignments: [
           { employeeId: calendarEmployees[1]?.id ?? 'employee-2', fullName: calendarEmployees[1]?.fullName ?? 'Sentetik personel', profession: 'NURSE', source: 'GENERATED', departmentName: workspace.unitName, skills: ['ACLS'], verificationStatus: 'VERIFIED' },
         ],

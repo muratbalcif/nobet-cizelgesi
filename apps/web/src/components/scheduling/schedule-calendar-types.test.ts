@@ -40,5 +40,5 @@ test('employee and shift filters compose and empty days remain available to the 
 test('revision and external verification states have clear Turkish labels', () => {
   assert.equal(revisionStatusLabel('PUBLISHED'), 'Yayımlandı');
   assert.equal(revisionStatusLabel('GENERATING'), 'Oluşturuluyor');
-  assert.equal(verificationStatusLabel('UNVERIFIED_EXTERNAL'), 'UNVERIFIED_EXTERNAL');
+  assert.equal(verificationStatusLabel('UNVERIFIED_EXTERNAL'), 'Doğrulanmamış dış görevlendirme');
 });

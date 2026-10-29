@@ -162,7 +162,7 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
     <div className="flex flex-wrap items-end justify-between gap-2"><h2 className="text-xl font-semibold capitalize text-slate-950" aria-live="polite">{view === 'week' ? `${localDateLabel(dates[0] ?? activeDate)} – ${localDateLabel(dates.at(-1) ?? activeDate)}` : monthLabel}</h2><p className="text-sm text-slate-600">{filtered.length} vardiya · {loading ? 'Güncelleniyor…' : 'Güncel görünüm'}</p></div>
     {items.length === 0 && !loading ? <EmptyState title="Bu ay için nöbet kaydı yok" description="Seçilen dönem için bir çizelge revizyonunda vardiya bulunmuyor." /> : null}
 
-    {view === 'matrix' && data ? <SchedulePersonnelMatrix dates={matrixDates} personnel={data.personnel ?? []} holidays={data.holidays ?? []} items={filtered} timezone={data.timezone ?? timezone} /> : null}
+    {view === 'matrix' && data ? <SchedulePersonnelMatrix dates={matrixDates} selectedDate={activeDate} personnel={data.personnel ?? []} holidays={data.holidays ?? []} items={filtered} timezone={data.timezone ?? timezone} onDateChange={(value) => changeActiveDate(value)} onDayMove={moveDay} /> : null}
 
     {view !== 'matrix' && items.length > 0 ? <section role="grid" aria-rowcount={Math.ceil(dates.length / 7) + 1} aria-colcount={7} aria-label={view === 'month' ? 'Aylık nöbet görünümü' : 'Haftalık nöbet görünümü'} onKeyDown={(event) => {
       const target = event.target;
@@ -203,9 +203,10 @@ function CalendarShiftCard({ item, timezone }: { item: ScheduleCalendarItem; tim
     <p className="truncate font-semibold text-slate-950" title={item.shiftTypeName}>{item.shiftTypeName}</p>
     <p className="mt-0.5 truncate text-slate-600">{localTime(item.startsAt, timezone)}–{localTime(item.endsAt, timezone)}</p>
     <span className={`mt-1 inline-block max-w-full truncate rounded-full px-1.5 py-0.5 font-semibold ${item.revisionStatus === 'PUBLISHED' ? 'bg-emerald-50 text-emerald-800' : item.revisionStatus === 'DRAFT' ? 'bg-amber-50 text-amber-900' : 'bg-sky-50 text-sky-900'}`}>{revisionStatusLabel(item.revisionStatus)}</span>
+    {item.shiftPeriod ? <p className={`mt-1 rounded px-1 py-0.5 font-semibold ${item.shiftPeriod === 'NIGHT' ? 'bg-indigo-100 text-indigo-950' : 'bg-slate-100 text-slate-800'}`}>{item.shiftPeriod === 'NIGHT' ? 'Gece vardiyası' : 'Gündüz vardiyası'}</p> : null}
     {item.assignments.map((assignment) => <p key={assignment.employeeId} className="mt-1 truncate text-slate-700" title={`${assignment.fullName}, ${professionLabel(assignment.profession)}`}>{assignment.fullName}</p>)}
     {item.openCount > 0 ? <p className="mt-1 rounded bg-rose-50 px-1 py-1 font-semibold text-rose-800">Açık kadro: {item.openCount}</p> : null}
-    {item.warningCodes.includes('UNVERIFIED_EXTERNAL') ? <p className="mt-1 break-words rounded bg-amber-50 px-1 py-1 font-semibold text-amber-900">{verificationStatusLabel('UNVERIFIED_EXTERNAL')}</p> : null}
+    {item.warningCodes.includes('UNVERIFIED_EXTERNAL') ? <p title="UNVERIFIED_EXTERNAL: Kaynak birimden doğrulama yapılmadı." className="mt-1 break-words rounded bg-amber-50 px-1 py-1 font-semibold text-amber-900">{verificationStatusLabel('UNVERIFIED_EXTERNAL')}</p> : null}
   </article>;
 }
 

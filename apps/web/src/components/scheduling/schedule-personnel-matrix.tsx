@@ -9,13 +9,16 @@ function dateHeading(date: string): string {
 }
 
 export function SchedulePersonnelMatrix({
-  dates, personnel, holidays, items, timezone,
+  dates, selectedDate, personnel, holidays, items, timezone, onDateChange, onDayMove,
 }: {
   dates: string[];
+  selectedDate: string;
   personnel: ScheduleCalendarPersonnel[];
   holidays: ScheduleCalendarHoliday[];
   items: ScheduleCalendarItem[];
   timezone: string;
+  onDateChange: (date: string) => void;
+  onDayMove: (delta: number) => void;
 }) {
   const rows = buildPersonnelMatrixRows(personnel, dates, items);
   return <>
@@ -49,9 +52,15 @@ export function SchedulePersonnelMatrix({
       </table>
     </div>
     <div className="space-y-3 md:hidden" role="region" aria-label="Günlük personel listesi">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3">
+        <button type="button" aria-label="Önceki gün" onClick={() => onDayMove(-1)} className="min-h-11 rounded-lg border border-slate-300 px-3 font-semibold text-slate-900">Önceki gün</button>
+        <label className="text-sm font-medium text-slate-800">Görüntülenecek gün<input type="date" aria-label="Matriste görüntülenecek gün" value={selectedDate} onChange={(event) => { if (event.target.value) onDateChange(event.target.value); }} className="mt-1 block min-h-11 max-w-full rounded-lg border border-slate-300 bg-white px-2 text-slate-900" /></label>
+        <button type="button" aria-label="Sonraki gün" onClick={() => onDayMove(1)} className="min-h-11 rounded-lg border border-slate-300 px-3 font-semibold text-slate-900">Sonraki gün</button>
+      </div>
+      <h3 className="text-lg font-semibold capitalize text-slate-950" aria-live="polite">{dateHeading(selectedDate)}</h3>
       {rows.map(({ personnel: person, shiftsByDate }) => <article key={person.id} className="rounded-xl border border-slate-200 bg-white p-3">
         <h3 className="font-semibold text-slate-950">{person.fullName}</h3>
-        <div className="mt-2 space-y-2">{(shiftsByDate[dates[0] ?? ''] ?? []).length ? shiftsByDate[dates[0] ?? ''].map((item) => <div key={item.shiftId} className="rounded-lg bg-slate-50 p-2 text-sm text-slate-900">
+        <div className="mt-2 space-y-2">{(shiftsByDate[selectedDate] ?? []).length ? shiftsByDate[selectedDate].map((item) => <div key={item.shiftId} className="rounded-lg bg-slate-50 p-2 text-sm text-slate-900">
           <p className="font-semibold">{item.shiftTypeName}</p><p className="text-slate-700">{formatTime(item.startsAt, timezone)}–{formatTime(item.endsAt, timezone)}</p>
           {shiftPeriodLabel(item.shiftPeriod) ? <p className="mt-1 font-semibold text-indigo-950">{shiftPeriodLabel(item.shiftPeriod)}</p> : null}
           {item.warningCodes.map((code) => { const label = unverifiedWarningLabel(code); return label ? <p key={code} className="mt-1 font-semibold text-amber-950">{label}</p> : null; })}
