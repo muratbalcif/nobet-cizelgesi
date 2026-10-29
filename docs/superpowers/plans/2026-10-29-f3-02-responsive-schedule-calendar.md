@@ -67,11 +67,11 @@
 - Calendar month query reads only active WorkspaceHoliday records whose local calendar date falls in the requested month; dates are serialized as `YYYY-MM-DD` without timezone shifting.
 - Assignment-level temporary status is only represented by existing explicit `UNVERIFIED_EXTERNAL` warning codes; no synthetic assignment link is added.
 
-- [ ] **Step 1: Add integration assertions** for configured holiday date/name, inactive holiday exclusion, exact month range, roster identity, and unchanged published revision/assignment counts.
-- [ ] **Step 2: Run the focused API integration test and confirm the new response assertions fail.**
-- [ ] **Step 3: Add the workspace-scoped holiday read to the calendar query and document the expanded response in OpenAPI.**
-- [ ] **Step 4: Run API typecheck/build, calendar domain and integration tests; inspect query scopes for `organizationId`.**
-- [ ] **Step 5: Commit `feat(scheduling): include roster holidays in calendar projection`.**
+- [x] **Step 1: Add integration assertions** for configured holiday date/name, inactive holiday exclusion, exact month range, roster identity, and unchanged published revision/assignment counts.
+- [x] **Step 2: Run the focused API integration test and confirm the new response assertions fail.**
+- [x] **Step 3: Add the workspace-scoped holiday read to the calendar query and document the expanded response in OpenAPI.**
+- [x] **Step 4: Run API typecheck/build, calendar domain and integration tests; inspect query scopes for `organizationId`.**
+- [x] **Step 5: Commit `feat(scheduling): include roster holidays in calendar projection`.**
 
 ### Task 3: Responsive desktop calendar and personnel matrix
 

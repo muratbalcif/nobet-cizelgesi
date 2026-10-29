@@ -12,43 +12,52 @@ export class PrismaScheduleCalendarQuery implements ScheduleCalendarQuery {
   async readMonth(organizationId: string, year: number, month: number) {
     const workspace = await this.db.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { timezone: true } });
     const { from, until } = monthSearchWindow(year, month);
-    const schedules = await this.db.schedule.findMany({
-      where: { organizationId, revisions: { some: { startDate: { lt: until }, endDate: { gte: from } } } },
-      select: {
-        id: true,
-        name: true,
-        departmentId: true,
-        department: { select: { name: true } },
-        revisions: {
-          where: { organizationId },
-          orderBy: { revisionNumber: 'desc' },
-          take: 1,
-          select: {
-            id: true,
-            revisionNumber: true,
-            status: true,
-            version: true,
-            startDate: true,
-            endDate: true,
-            rulesetVersionId: true,
-            shifts: {
-              where: { startsAt: { gte: from, lt: until } },
-              orderBy: { startsAt: 'asc' },
-              select: {
-                id: true,
-                startsAt: true,
-                endsAt: true,
-                requiredCount: true,
-                shiftType: { select: { id: true, name: true, period: true } },
-                assignments: { select: { employeeId: true, source: true, employee: { select: { fullName: true, profession: true, department: { select: { name: true } }, skills: { select: { code: true } } } } } },
+    const monthStart = new Date(Date.UTC(year, month - 1, 1));
+    const monthEnd = new Date(Date.UTC(year, month, 1));
+    const [schedules, holidayRows] = await Promise.all([
+      this.db.schedule.findMany({
+        where: { organizationId, revisions: { some: { startDate: { lt: until }, endDate: { gte: from } } } },
+        select: {
+          id: true,
+          name: true,
+          departmentId: true,
+          department: { select: { name: true } },
+          revisions: {
+            where: { organizationId },
+            orderBy: { revisionNumber: 'desc' },
+            take: 1,
+            select: {
+              id: true,
+              revisionNumber: true,
+              status: true,
+              version: true,
+              startDate: true,
+              endDate: true,
+              rulesetVersionId: true,
+              shifts: {
+                where: { startsAt: { gte: from, lt: until } },
+                orderBy: { startsAt: 'asc' },
+                select: {
+                  id: true,
+                  startsAt: true,
+                  endsAt: true,
+                  requiredCount: true,
+                  shiftType: { select: { id: true, name: true, period: true } },
+                  assignments: { select: { employeeId: true, source: true, employee: { select: { fullName: true, profession: true, department: { select: { name: true } }, skills: { select: { code: true } } } } } },
+                },
               },
+              generationJobs: { orderBy: { createdAt: 'desc' }, take: 1, select: { jobId: true, organizationId: true, scheduleId: true, revisionId: true, snapshotHash: true, status: true, sourceRevisionVersion: true, result: true } },
             },
-            generationJobs: { orderBy: { createdAt: 'desc' }, take: 1, select: { jobId: true, organizationId: true, scheduleId: true, revisionId: true, snapshotHash: true, status: true, sourceRevisionVersion: true, result: true } },
           },
         },
-      },
-      orderBy: [{ department: { name: 'asc' } }, { name: 'asc' }],
-    });
+        orderBy: [{ department: { name: 'asc' } }, { name: 'asc' }],
+      }),
+      this.db.workspaceHoliday.findMany({
+        where: { organizationId, active: true, date: { gte: monthStart, lt: monthEnd } },
+        select: { date: true, name: true },
+        orderBy: { date: 'asc' },
+      }),
+    ]);
 
     const items: Record<string, unknown>[] = [];
     for (const schedule of schedules) {
@@ -120,7 +129,14 @@ export class PrismaScheduleCalendarQuery implements ScheduleCalendarQuery {
         });
       }
     }
-    return { workspaceId: organizationId, timezone: workspace.timezone, year, month, items };
+    return {
+      workspaceId: organizationId,
+      timezone: workspace.timezone,
+      year,
+      month,
+      items,
+      holidays: holidayRows.map(({ date, name }) => ({ date: date.toISOString().slice(0, 10), name })),
+    };
   }
 }
 

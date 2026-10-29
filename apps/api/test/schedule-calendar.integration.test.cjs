@@ -98,6 +98,9 @@ test('calendar returns newest revision and only a verified matching solver resul
   assert.equal(outsiderWorkspace.status, 201);
   const workspaceId = ownerWorkspace.json.id;
   const outsiderWorkspaceId = outsiderWorkspace.json.id;
+  await prisma.workspaceHoliday.create({ data: { organizationId: workspaceId, date: new Date('2026-11-01T00:00:00.000Z'), name: 'Workspace holiday' } });
+  await prisma.workspaceHoliday.create({ data: { organizationId: workspaceId, date: new Date('2026-11-02T00:00:00.000Z'), name: 'Inactive holiday', active: false } });
+  await prisma.workspaceHoliday.create({ data: { organizationId: outsiderWorkspaceId, date: new Date('2026-11-01T00:00:00.000Z'), name: 'Foreign holiday' } });
   const department = await prisma.department.create({ data: { organizationId: workspaceId, name: `Calendar ${randomUUID()}` } });
   const created = await request(`/workspaces/${workspaceId}/schedules`, 'POST', owner.token, {
     departmentId: department.id, name: 'November coverage', startDate: '2026-11-01', endDate: '2026-11-30',
@@ -145,6 +148,7 @@ test('calendar returns newest revision and only a verified matching solver resul
   assert.equal(calendar.json.items[0].openCount, 1);
   assert.deepEqual(calendar.json.items[0].assignments.map(({ fullName }) => fullName), ['Synthetic Calendar Nurse']);
   assert.deepEqual(calendar.json.personnel, [{ id: employee.id, fullName: 'Synthetic Calendar Nurse', active: true }]);
+  assert.deepEqual(calendar.json.holidays, [{ date: '2026-11-01', name: 'Workspace holiday' }]);
   assert.equal(calendar.json.items[0].assignments[0].source, 'GENERATED');
   assert.deepEqual(calendar.json.items[0].warningCodes, ['UNVERIFIED_EXTERNAL']);
   await prisma.generationJob.update({ where: { jobId }, data: { result: { ...solverResult, tenantId: outsiderWorkspace.json.id } } });
