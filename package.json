@@ -29,5 +29,8 @@
     "test:web:unit": "npm run test:unit --workspace @nobet/web",
     "test:web:e2e": "npm run test:e2e --workspace @nobet/web",
     "smoke:web:api": "npm run smoke:api --workspace @nobet/web"
+  },
+  "overrides": {
+    "uuid": "11.1.1"
   }
 }
