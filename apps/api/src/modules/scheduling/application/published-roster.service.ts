@@ -1,6 +1,6 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../shared/database/prisma.service';
-import { requireCurrentPublishedExport } from '../domain/published-export-policy';
+import { requireCurrentPublishedExport } from './published-export-policy';
 import { ScheduleExportSnapshotQuery, SCHEDULE_EXPORT_SNAPSHOT_QUERY } from './schedule-export.port';
 
 @Injectable()

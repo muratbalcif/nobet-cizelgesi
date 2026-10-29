@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { exportDigest } from '../domain/published-export-policy';
+import { exportDigest } from './published-export-policy';
 import { PublishedRosterService } from './published-roster.service';
 import { ActorContext } from '../../tenancy/application/actor-context';
 import { RequestContext } from '../../../shared/http/request-context';

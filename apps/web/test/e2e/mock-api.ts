@@ -333,12 +333,12 @@ const server = createServer(async (request, response) => {
         scheduleName: 'Kasım çizelgesi', departmentId: `department-${workspace.id}`, departmentName: workspace.unitName,
         revisionId: draftRevisionId, revisionNumber: 2, revisionStatus: 'DRAFT', revisionVersion: 4,
         startsAt: '2026-11-03T17:00:00.000Z', endsAt: '2026-11-04T05:00:00.000Z', shiftTypeId: `night-${workspace.id}`,
-        shiftTypeName: 'Nöbet', shiftPeriod: 'NIGHT', requiredCount: workspace.unitName === 'Sürükle Bırak Birimi' || workspace.unitName === 'Geçersiz Atama' ? 2 : 1,
+        shiftTypeName: 'Nöbet', shiftPeriod: 'NIGHT', requiredCount: workspace.unitName === 'Sürükle Bırak Birimi' || workspace.unitName === 'Geçersiz Atama' || workspace.unitName === 'Eski Revizyon' ? 2 : 1,
         assignments: [
           { employeeId: calendarEmployees[1]?.id ?? 'employee-2', fullName: calendarEmployees[1]?.fullName ?? 'Sentetik personel', profession: 'NURSE', source: 'GENERATED', departmentName: workspace.unitName, skills: ['ACLS'], verificationStatus: 'VERIFIED' },
         ],
-        assignedCount: 1, openCount: workspace.unitName === 'Sürükle Bırak Birimi' || workspace.unitName === 'Geçersiz Atama' ? 1 : 0,
-        warningCodes: workspace.unitName === 'Sürükle Bırak Birimi' || workspace.unitName === 'Geçersiz Atama' ? [] : ['UNVERIFIED_EXTERNAL'],
+        assignedCount: 1, openCount: workspace.unitName === 'Sürükle Bırak Birimi' || workspace.unitName === 'Geçersiz Atama' || workspace.unitName === 'Eski Revizyon' ? 1 : 0,
+        warningCodes: workspace.unitName === 'Sürükle Bırak Birimi' || workspace.unitName === 'Geçersiz Atama' || workspace.unitName === 'Eski Revizyon' ? [] : ['UNVERIFIED_EXTERNAL'],
       },
     ];
     if (workspace.unitName === 'Sürükle Bırak Birimi') {
@@ -445,6 +445,7 @@ const server = createServer(async (request, response) => {
     if (!workspace) { response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' })); return; }
     if (workspace.role === 'VIEWER') { response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_PERMISSION_DENIED' })); return; }
     if (workspace.unitName === 'Geçersiz Atama') { response.writeHead(409).end(JSON.stringify({ status: 409, code: 'EMPLOYEE_SHIFT_OVERLAP' })); return; }
+    if (workspace.unitName === 'Eski Revizyon') { response.writeHead(409).end(JSON.stringify({ status: 409, code: 'SCHEDULE_REVISION_VERSION_CONFLICT' })); return; }
     const rows = calendarsByWorkspace.get(workspaceId) ?? [];
     if (assignmentMatch) {
       const scheduleId = assignmentMatch[2];

@@ -49,7 +49,8 @@ export function verifiedSolverAssignments(
   value: unknown,
   expected: CalendarSolverIdentity,
 ): CalendarSolverProjection | undefined {
-  if (!isRecord(value) || value.schemaVersion !== '1.0' || (value.status !== 'OPTIMAL' && value.status !== 'FEASIBLE')) return undefined;
+  if (!isRecord(value) || !['1.0', '2.0'].includes(String(value.schemaVersion))
+    || (value.status !== 'OPTIMAL' && value.status !== 'FEASIBLE')) return undefined;
   if (Object.entries(expected).some(([key, expectedValue]) => value[key] !== expectedValue)) return undefined;
   const attestation = value.independentValidation;
   if (!isRecord(attestation) || attestation.valid !== true || attestation.validatorVersion !== '1'

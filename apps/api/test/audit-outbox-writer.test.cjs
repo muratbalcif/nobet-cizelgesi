@@ -40,3 +40,12 @@ for (const [name, append] of [
     assert.equal(tx.writes.outbox[0].availableAt.getTime(), availableAt.getTime());
   });
 }
+
+test('preserves typed export audit metadata in both audit and outbox records', async () => {
+  const tx = fakeTransaction();
+  const payload = { format: 'xlsx', revisionVersion: '4', fileSha256: 'abc123', fileBytes: 2048, publishedOnly: true };
+  await new PrismaAuditOutboxWriter().append(tx, { ...record(), payload });
+
+  assert.deepEqual(tx.writes.audit[0].payload, payload);
+  assert.deepEqual(tx.writes.outbox[0].payload, payload);
+});

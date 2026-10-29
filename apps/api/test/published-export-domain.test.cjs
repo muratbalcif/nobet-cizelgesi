@@ -1,7 +1,7 @@
 const { test }=require('node:test');
 const assert=require('node:assert/strict');
 const { createHash }=require('node:crypto');
-const { requireCurrentPublishedExport, exportDigest }=require('../dist/modules/scheduling/domain/published-export-policy');
+const { requireCurrentPublishedExport, exportDigest }=require('../dist/modules/scheduling/application/published-export-policy');
 
 const snapshot=(status='PUBLISHED',publishedAt='2026-10-29T12:00:00.000Z')=>({
   revisionId:'revision-1',revision:{status,publishedAt}

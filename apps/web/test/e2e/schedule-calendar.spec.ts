@@ -270,6 +270,28 @@ test('server rejection discards the proposed assignment without changing the cal
   await expect(target.getByText('Test Hemşire 04', { exact: true })).toHaveCount(0);
 });
 
+test('stale concurrent edit returns 409 and rolls back the calendar preview', async ({ page }) => {
+  let assignmentResponse: { status: number; code: string } | undefined;
+  page.on('response', async (response) => {
+    if (!response.url().includes('/assignments')) return;
+    assignmentResponse = { status: response.status(), code: String((await response.json()).code ?? '') };
+  });
+  await loginAndCreateWorkspace(page, 'calendar-stale-edit@example.test', 'Eski Revizyon');
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  const target = page.getByRole('grid', { name: 'Aylık nöbet görünümü' }).getByRole('article', { name: 'Nöbet, Kasım çizelgesi' });
+  await page.getByLabel('Düzenlenecek vardiya').selectOption({ label: '2026-11-03 · Nöbet · 1/2' });
+  await page.getByLabel('Taşınacak personel').selectOption({ label: 'Test Hemşire 04' });
+  await page.getByRole('button', { name: 'Önizlemeyi göster' }).click();
+  await expect(target.getByLabel('Atama önizlemesi')).toContainText(/atama önizlemesi/u);
+  await page.getByRole('button', { name: 'Değişikliği doğrula ve kaydet' }).click();
+  await expect.poll(() => assignmentResponse).toEqual({ status: 409, code: 'SCHEDULE_REVISION_VERSION_CONFLICT' });
+  await expect(page.getByRole('region', { name: 'Nöbet atama düzenleme' }).getByRole('alert')).toContainText('Çizelge siz düzenlerken değişti');
+  await expect(target.getByLabel('Atama önizlemesi')).toHaveCount(0);
+  await expect(target.getByText('Test Hemşire 04', { exact: true })).toHaveCount(0);
+  await expect(target.getByText('Test Hemşire 02', { exact: true })).toBeVisible();
+});
+
 test('touch selection and keyboard activation can propose and confirm without dragging; viewers have no editor', async ({ page }) => {
   let assignmentStatus: number | undefined;
   let assignmentResponseDetail = '';

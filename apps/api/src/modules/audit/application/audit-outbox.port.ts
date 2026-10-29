@@ -8,7 +8,7 @@ export interface AuditOutboxRecord {
   readonly aggregateId: string;
   readonly correlationId: string;
   readonly requestId: string;
-  readonly payload: Readonly<Record<string, string>>;
+  readonly payload: Readonly<Record<string, string | number | boolean | null>>;
   readonly availableAt?: Date;
 }
 

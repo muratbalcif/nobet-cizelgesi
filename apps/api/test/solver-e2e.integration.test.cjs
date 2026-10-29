@@ -1,6 +1,6 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
 const { dirname, resolve } = require('node:path');
 const { execFileSync } = require('node:child_process');
@@ -16,6 +16,7 @@ const { redisConnection } = require('../dist/modules/optimization/infrastructure
 const { GenerationWorker } = require('../dist/modules/optimization/infrastructure/generation.worker');
 const { AuthRateLimitGuard } = require('../dist/shared/security/auth-rate-limit.guard');
 const { hashRateLimitSubject } = require('../dist/modules/identity/domain/auth-rate-limit');
+const ExcelJS = require('exceljs');
 
 const prisma = new PrismaClient();
 const generatedEmails = [];
@@ -52,6 +53,14 @@ async function request(path, method = 'GET', token, body) {
     signal: AbortSignal.timeout(10_000),
   });
   return { status: response.status, json: await response.json() };
+}
+
+async function requestBytes(path, token) {
+  const response = await fetch(base + path, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    signal: AbortSignal.timeout(10_000),
+  });
+  return { status: response.status, headers: response.headers, bytes: Buffer.from(await response.arrayBuffer()) };
 }
 
 async function createOwner(label) {
@@ -417,4 +426,146 @@ test('PostgreSQL + Redis + Python worker: synthetic load, hard rules, tenant iso
     mkdirSync(dirname(reportPath), { recursive: true });
     writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
   }
+});
+
+test('F3-12 real generate-edit-validate-publish-fork-export lifecycle preserves tenant and revision boundaries', { timeout: 180_000 }, async () => {
+  const tenant = await createTenant('f312-lifecycle', 3);
+  const foreign = await createTenant('f312-foreign', 1);
+  const start = new Date();
+  start.setUTCHours(0, 0, 0, 0);
+  start.setUTCDate(start.getUTCDate() + 75);
+  const next = new Date(start);
+  next.setUTCDate(next.getUTCDate() + 1);
+  const startDate = start.toISOString().slice(0, 10);
+  const endDate = next.toISOString().slice(0, 10);
+  const created = await request(`/workspaces/${tenant.workspaceId}/schedules`, 'POST', tenant.token, {
+    departmentId: tenant.departmentId, name: 'Synthetic F3-12 overnight lifecycle', startDate, endDate,
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const scheduleId = created.json.id;
+  const original = created.json.revisions[0];
+  await prisma.scheduleRevision.update({ where: { id: original.id }, data: { rulesetVersionId: tenant.ruleVersionId } });
+
+  const overnightStart = new Date(`${startDate}T20:00:00.000Z`);
+  const overnightEnd = new Date(overnightStart.getTime() + 8 * 60 * 60_000);
+  const shift = await prisma.shiftInstance.create({ data: {
+    organizationId: tenant.workspaceId, scheduleId, revisionId: original.id,
+    shiftTypeId: tenant.shiftTypes[2].id, startsAt: overnightStart, endsAt: overnightEnd,
+    requiredCount: 1, requiredSkillCode: 'RN',
+  } });
+  const external = await prisma.externalPerson.create({ data: { organizationId: tenant.workspaceId, displayName: 'Synthetic temporary cover F3-12' } });
+  const actor = await prisma.user.findUniqueOrThrow({ where: { email: tenant.email }, select: { id: true } });
+  await prisma.temporaryStaffingRequest.create({ data: {
+    organizationId: tenant.workspaceId, externalPersonId: external.id, sourceUnitLabel: 'Synthetic source unit',
+    startsAt: new Date(`${endDate}T12:00:00.000Z`), endsAt: new Date(`${endDate}T20:00:00.000Z`),
+    reason: 'EMERGENCY_COVER', requestedBy: actor.id, status: 'UNVERIFIED_EXTERNAL',
+  } });
+
+  const job = await startJob(tenant, {
+    scheduleId, revisionId: original.id, expectedVersion: original.version, shifts: [shift], employeeCount: tenant.employeeIds.length,
+  });
+  const completed = await waitForTerminal(job);
+  assert.equal(completed.status, 'COMPLETED', JSON.stringify(completed));
+  assert.ok(['OPTIMAL', 'FEASIBLE'].includes(completed.result.status), JSON.stringify(completed.result));
+  assert.equal(completed.result.independentValidation.valid, true);
+  assert.deepEqual(completed.result.assignments.map(({ shiftId }) => shiftId), [shift.id]);
+
+  const generatedReady = await request(`/workspaces/${tenant.workspaceId}/schedules/${scheduleId}/revisions/${original.id}/transitions`, 'POST', tenant.token, {
+    expectedVersion: original.version + 1, status: 'READY',
+  });
+  assert.equal(generatedReady.status, 201, JSON.stringify(generatedReady.json));
+  assert.equal(generatedReady.json.status, 'READY');
+  const originalAssignment = completed.result.assignments[0].employeeId;
+  const alternatives = tenant.employeeIds.filter((id) => id !== originalAssignment);
+  assert.equal(alternatives.length, 2);
+  const editPath = `/workspaces/${tenant.workspaceId}/schedules/${scheduleId}/revisions/${original.id}/assignments`;
+  const simultaneousEdits = await Promise.all(alternatives.map((replacementEmployeeId) => request(editPath, 'PATCH', tenant.token, {
+    expectedVersion: generatedReady.json.version, operation: 'REPLACE', shiftId: shift.id,
+    employeeId: originalAssignment, replacementEmployeeId,
+  })));
+  assert.deepEqual(simultaneousEdits.map(({ status }) => status).sort(), [200, 409], JSON.stringify(simultaneousEdits.map(({ status, json }) => ({ status, json }))));
+  const draftAfterEdit = await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: original.id }, include: { shifts: { include: { assignments: true } } } });
+  assert.equal(draftAfterEdit.status, 'DRAFT');
+  assert.equal(draftAfterEdit.version, generatedReady.json.version + 1);
+  assert.equal(draftAfterEdit.shifts[0].assignments.length, 1);
+  const manuallyAssigned = draftAfterEdit.shifts[0].assignments[0].employeeId;
+  assert.notEqual(manuallyAssigned, originalAssignment);
+
+  const validatedReady = await request(`/workspaces/${tenant.workspaceId}/schedules/${scheduleId}/revisions/${original.id}/transitions`, 'POST', tenant.token, {
+    expectedVersion: draftAfterEdit.version, status: 'READY',
+  });
+  assert.equal(validatedReady.status, 201, JSON.stringify(validatedReady.json));
+  assert.equal(validatedReady.json.status, 'READY');
+  const publishPath = `/workspaces/${tenant.workspaceId}/schedules/${scheduleId}/revisions/${original.id}/publish`;
+  const stalePublish = await request(publishPath, 'POST', tenant.token, {
+    expectedVersion: validatedReady.json.version - 1, idempotencyKey: randomUUID(),
+  });
+  assert.equal(stalePublish.status, 409);
+  const published = await request(publishPath, 'POST', tenant.token, {
+    expectedVersion: validatedReady.json.version, idempotencyKey: randomUUID(),
+  });
+  assert.equal(published.status, 201, JSON.stringify(published.json));
+  assert.equal(published.json.status, 'PUBLISHED');
+  const publishedBeforeFork = await prisma.scheduleRevision.findUniqueOrThrow({
+    where: { id: original.id }, include: { shifts: { include: { assignments: true } } },
+  });
+  assert.equal(publishedBeforeFork.shifts[0].assignments[0].employeeId, manuallyAssigned);
+
+  const publishedBase = `/workspaces/${tenant.workspaceId}/schedules/${scheduleId}/revisions/${original.id}/published`;
+  const pdfPath = `${publishedBase}/pdf?paper=A4&layout=detail`;
+  const xlsxPath = `${publishedBase}/xlsx`;
+  assert.equal((await requestBytes(pdfPath)).status, 401);
+  assert.equal((await requestBytes(xlsxPath)).status, 401);
+  const viewer = await createOwner('f312-viewer');
+  const viewerRow = await prisma.user.findUniqueOrThrow({ where: { email: viewer.email }, select: { id: true } });
+  await prisma.workspaceMembership.create({ data: { userId: viewerRow.id, organizationId: tenant.workspaceId, role: 'VIEWER' } });
+  assert.equal((await requestBytes(pdfPath, viewer.token)).status, 403);
+  assert.equal((await requestBytes(xlsxPath, viewer.token)).status, 403);
+  assert.equal((await requestBytes(`/workspaces/${foreign.workspaceId}/schedules/${scheduleId}/revisions/${original.id}/published/pdf`, foreign.token)).status, 404);
+  assert.equal((await requestBytes(`/workspaces/${foreign.workspaceId}/schedules/${scheduleId}/revisions/${original.id}/published/xlsx`, foreign.token)).status, 404);
+
+  const pdf = await requestBytes(pdfPath, tenant.token);
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.bytes.subarray(0, 4).toString(), '%PDF');
+  assert.match(pdf.headers.get('content-type') ?? '', /application\/pdf/u);
+  const pdfText = execFileSync('pdftotext', ['-', '-'], { input: pdf.bytes, encoding: 'utf8' });
+  assert.match(pdfText, /UNVERIFIED_EXTERNAL/u);
+  assert.match(pdfText, /Synthetic temporary cover F3-12/u);
+  assert.match(pdfText, /\+1 gün/u, 'PDF preserves overnight shift end-day information');
+  const pdfAudit = await prisma.auditEvent.findFirstOrThrow({ where: {
+    organizationId: tenant.workspaceId, aggregateId: original.id, action: 'scheduling.schedule.pdf_exported',
+  }, orderBy: { createdAt: 'desc' } });
+  assert.equal(pdfAudit.payload.fileSha256, createHash('sha256').update(pdf.bytes).digest('hex'));
+
+  const xlsx = await requestBytes(xlsxPath, tenant.token);
+  assert.equal(xlsx.status, 200);
+  assert.equal(xlsx.bytes.subarray(0, 2).toString(), 'PK');
+  assert.match(xlsx.headers.get('content-disposition') ?? '', /nobet-cizelgesi-r1\.xlsx/u);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(xlsx.bytes);
+  assert.deepEqual(workbook.worksheets.map(({ name }) => name), ['Aylık Çizelge', 'Kişi Toplamları', 'Vardiya Detayları', 'Geçici Personel Notları']);
+  assert.equal(workbook.getWorksheet('Kişi Toplamları').getCell('C6').value, 1);
+  assert.match(String(workbook.getWorksheet('Vardiya Detayları').getCell('E6').value), /\+1 gün/u);
+  assert.equal(workbook.getWorksheet('Vardiya Detayları').getCell('F6').value, `${tenant.employeeNames[tenant.employeeIds.indexOf(manuallyAssigned)]} (Hemşire)`);
+  assert.equal(workbook.getWorksheet('Geçici Personel Notları').getCell('A7').value, 'UNVERIFIED_EXTERNAL');
+  assert.equal(workbook.getWorksheet('Geçici Personel Notları').getCell('B7').value, 'Synthetic temporary cover F3-12');
+  assert.equal(JSON.stringify(workbook.worksheets.map((sheet) => sheet.getSheetValues())).includes(foreign.employeeNames[0]), false);
+  const xlsxAudit = await prisma.auditEvent.findFirstOrThrow({ where: {
+    organizationId: tenant.workspaceId, aggregateId: original.id, action: 'scheduling.schedule.xlsx_exported',
+  }, orderBy: { createdAt: 'desc' } });
+  assert.equal(xlsxAudit.payload.fileSha256, createHash('sha256').update(xlsx.bytes).digest('hex'));
+
+  const schedule = await prisma.schedule.findUniqueOrThrow({ where: { id: scheduleId, organizationId: tenant.workspaceId }, select: { version: true, currentPublishedRevisionId: true } });
+  const forked = await request(`/workspaces/${tenant.workspaceId}/schedules/${scheduleId}/revisions`, 'POST', tenant.token, {
+    sourceRevisionId: original.id, expectedVersion: schedule.version,
+  });
+  assert.equal(forked.status, 201, JSON.stringify(forked.json));
+  assert.equal(forked.json.status, 'DRAFT');
+  assert.equal(forked.json.parentRevisionId, original.id);
+  assert.equal(await prisma.scheduleRevision.count({ where: { id: original.id, status: 'PUBLISHED', version: publishedBeforeFork.version } }), 1);
+  const publishedAfterFork = await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: original.id }, include: { shifts: { include: { assignments: true } } } });
+  assert.deepEqual(publishedAfterFork, publishedBeforeFork);
+  assert.equal((await prisma.schedule.findUniqueOrThrow({ where: { id: scheduleId } })).currentPublishedRevisionId, original.id);
+  const repeatedExport = await requestBytes(xlsxPath, tenant.token);
+  assert.equal(createHash('sha256').update(repeatedExport.bytes).digest('hex'), xlsxAudit.payload.fileSha256);
 });
