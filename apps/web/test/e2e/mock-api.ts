@@ -512,9 +512,9 @@ const server = createServer(async (request, response) => {
   const calendarMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/schedules\/calendar$/);
   // F3-11 fixture: published-only read/export contract. All identifiers are synthetic.
   // No employee names, bearer tokens, or file bytes are written to logs.
-  const publishedMatch = url.pathname.match(/^\\/v1\\/workspaces\\/([^/]+)\\/schedules\\/([^/]+)\\/revisions\\/([^/]+)\\/published(?:\\/(pdf|xlsx))?$/);
+  const publishedMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/schedules\/([^/]+)\/revisions\/([^/]+)\/published(?:\/(pdf|xlsx))?$/);
   if (publishedMatch && request.method === 'GET') {
-    const token = request.headers.authorization?.replace(/^Bearer\\s+/i, '') ?? '';
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
     const session = sessionsByAccess.get(token);
     if (!session || session.accessExpiresAt.getTime() <= Date.now()) {
       response.writeHead(401).end(JSON.stringify({ status:401, code:'AUTH_REQUIRED' })); return;
@@ -572,7 +572,7 @@ const server = createServer(async (request, response) => {
     const filename=`nobet-cizelgesi-r${revision.revisionNumber}-${paper.toLowerCase()}-${layout}.pdf`;
     response.writeHead(200,{...secureHeaders,'content-type':'application/pdf',
       'content-disposition':`attachment; filename="${filename}"`})
-      .end(Buffer.from(`%PDF-1.7\\n% Synthetic revision ${revision.revisionNumber}; test bytes only\\n`));
+      .end(Buffer.from(`%PDF-1.7\n% Synthetic revision ${revision.revisionNumber}; test bytes only\n`));
     return;
   }
   const schedulePdfMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/schedules\/([^/]+)\/revisions\/([^/]+)\/pdf$/);
