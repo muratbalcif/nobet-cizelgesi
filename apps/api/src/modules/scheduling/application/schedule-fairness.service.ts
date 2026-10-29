@@ -2,6 +2,7 @@ import { Inject, Injectable, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../../shared/database/prisma.service';
 import { SCHEDULE_CALENDAR_QUERY, ScheduleCalendarQuery } from './schedule-calendar-query.port';
 import { calculateFairnessReport, FairnessShift, FairnessWeights } from '../domain/fairness-report';
+import { verifyRuleSetVersion } from '../../policies/domain/rule-set-policy';
 
 const DEFAULT_WEIGHTS: FairnessWeights = {totalShiftWeight:1,nightWeight:2,weekendWeight:2,holidayWeight:3,historyWeight:1};
 
@@ -17,18 +18,19 @@ export class ScheduleFairnessService {
       throw new BadRequestException('FAIRNESS_RANGE_INVALID');
     const snapshot = await this.calendar.readMonth(organizationId, year, month);
     const start = new Date(Date.UTC(year,month-1,1));
-    const end = new Date(Date.UTC(year,month,1));
     const historyStart = new Date(start.getTime()-90*86400000);
+    const published = await this.db.schedule.findMany({where:{organizationId,currentPublishedRevisionId:{not:null}},select:{currentPublishedRevisionId:true}});
+    const publishedRevisionIds = published.flatMap(p=>p.currentPublishedRevisionId?[p.currentPublishedRevisionId]:[]);
     const [people, history, rules] = await Promise.all([
       this.db.employee.findMany({where:{organizationId,active:true},select:{id:true,fullName:true,fte:true},orderBy:{fullName:'asc'}}),
       this.db.assignment.findMany({
         where:{organizationId,
-          revision:{status:'PUBLISHED',schedule:{currentPublishedRevisionId:{not:null}}},
+          revisionId:{in:publishedRevisionIds},
           shift:{startsAt:{gte:historyStart,lt:start}}},
         select:{employeeId:true,revisionId:true,shift:{select:{startsAt:true,endsAt:true}}}
       }),
       this.db.ruleSetVersion.findFirst({where:{organizationId},orderBy:{createdAt:'desc'},
-        select:{id:true,version:true,schemaVersion:true,snapshot:true}}),
+        select:{id:true,version:true,schemaVersion:true,snapshot:true,checksum:true}}),
     ]);
     const historyMinutes=new Map<string,number>();
     const historyKeys=new Set<string>();
@@ -39,22 +41,24 @@ export class ScheduleFairnessService {
       historyMinutes.set(a.employeeId,(historyMinutes.get(a.employeeId)??0)+
         (a.shift.endsAt.getTime()-a.shift.startsAt.getTime())/60000);
     }
-    const ruleSnapshot = rules?.snapshot && typeof rules.snapshot==='object' && !Array.isArray(rules.snapshot)
-      ? rules.snapshot as Record<string,unknown> : {};
-    const sourceWeights=ruleSnapshot.fairness && typeof ruleSnapshot.fairness==='object' && !Array.isArray(ruleSnapshot.fairness)
-      ? ruleSnapshot.fairness as Record<string,unknown> : {};
-    const weights = Object.fromEntries(Object.entries(DEFAULT_WEIGHTS).map(([key, fallback]) =>
-      [key,typeof sourceWeights[key]==='number' && Number.isFinite(sourceWeights[key]) && (sourceWeights[key] as number)>=0
-        ? sourceWeights[key] : fallback])) as unknown as FairnessWeights;
+    // Only verified immutable rule versions may inform score interpretation.
+    const verifiedRules=rules?verifyRuleSetVersion(rules):null;
+    const policyWeights=verifiedRules?.snapshot.fairnessWeights;
+    const weights:FairnessWeights={
+      ...DEFAULT_WEIGHTS,
+      nightWeight:policyWeights?.night??DEFAULT_WEIGHTS.nightWeight,
+      weekendWeight:policyWeights?.weekend??DEFAULT_WEIGHTS.weekendWeight,
+      holidayWeight:policyWeights?.holiday??DEFAULT_WEIGHTS.holidayWeight,
+    };
     const shifts = (snapshot.items as FairnessShift[]);
     const result=calculateFairnessReport({people:people.map(p=>({id:p.id,fullName:p.fullName,fte:Number(p.fte),historicalMinutes:historyMinutes.get(p.id)??0})),
       shifts,holidayDates:snapshot.holidays.map(h=>h.date),weights});
     return { workspaceId:organizationId, year, month, timezone:snapshot.timezone,
-      ruleSetVersion:rules ? {id:rules.id,version:rules.version,schemaVersion:rules.schemaVersion} : null,
+      ruleSetVersion:verifiedRules ? {id:verifiedRules.id,version:verifiedRules.version,schemaVersion:verifiedRules.schemaVersion} : null,
       revisionRefs:snapshot.schedules.map(s=>({scheduleId:s.scheduleId,revisionId:s.revisionId,revisionNumber:s.revisionNumber,revisionStatus:s.revisionStatus})),
       weights, ...result,
       limitations:['PREFERENCE_SATISFACTION_UNAVAILABLE','EXTERNAL_PERSON_STATS_UNVERIFIED',
-        'HISTORICAL_MINUTES_FROM_PUBLISHED_REVISIONS_ONLY','NOT_A_SOLVER_OBJECTIVE'],
+        'HISTORICAL_MINUTES_FROM_PUBLISHED_REVISIONS_ONLY','NOT_A_SOLVER_OBJECTIVE','HISTORY_ONLY_CURRENT_PUBLISHED_REVISIONS','DEFAULT_WEIGHTS_FOR_UNCONFIGURED_DIMENSIONS'],
       externalStaff:{category:'TEMPORARY_COVER',verificationStatus:'UNVERIFIED',rows:[],
         note:'External temporary records are not linked to verified shift assignments in this report.'} };
   }
