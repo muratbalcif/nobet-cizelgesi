@@ -1,0 +1,30 @@
+import { ScheduleRevisionStatus } from '../domain/schedule-status';
+
+export interface ScheduleRevisionAuditContext {
+  readonly actorId: string;
+  readonly correlationId: string;
+  readonly requestId: string;
+  readonly eventId: string;
+}
+
+export interface CreateScheduleInput {
+  readonly departmentId: string;
+  readonly name: string;
+  readonly startDate: string;
+  readonly endDate: string;
+}
+
+export interface ScheduleRevisionPatch {
+  readonly startDate: string;
+  readonly endDate: string;
+}
+
+export interface ScheduleRevisionPersistence {
+  createSchedule(organizationId: string, input: CreateScheduleInput, audit: ScheduleRevisionAuditContext): Promise<unknown>;
+  getSchedule(organizationId: string, scheduleId: string): Promise<unknown>;
+  forkPublishedRevision(organizationId: string, scheduleId: string, sourceRevisionId: string, expectedVersion: number, audit: ScheduleRevisionAuditContext): Promise<unknown>;
+  updateDraftRevision(organizationId: string, scheduleId: string, revisionId: string, expectedVersion: number, patch: ScheduleRevisionPatch, audit: ScheduleRevisionAuditContext): Promise<unknown>;
+  transitionRevision(organizationId: string, scheduleId: string, revisionId: string, expectedVersion: number, status: ScheduleRevisionStatus, audit: ScheduleRevisionAuditContext): Promise<unknown>;
+}
+
+export const SCHEDULE_REVISION_PERSISTENCE = 'SCHEDULE_REVISION_PERSISTENCE';

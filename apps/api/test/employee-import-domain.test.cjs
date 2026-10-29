@@ -23,7 +23,7 @@ test('valid rows map normalized employee fields and an existing same-workspace d
 test('formula-like mapped values and invalid workforce fields become safe row errors', () => {
   const result = validateEmployeeImportRows([
     { sourceRow: 2, cells: [' =HYPERLINK("https://x")', 'NURSE', '', '1', 'Emergency'] },
-    { sourceRow: 3, cells: ['Bad profession', 'CEO', 'unsafe skill', '2', 'Unknown'] },
+    { sourceRow: 3, cells: ['Bad profession', 'CEO', 'unsafe<script>', '2', 'Unknown'] },
   ], mapping, [], departments);
   assert.equal(result[0].status, 'INVALID');
   assert.ok(result[0].errorCodes.includes('FORMULA_LIKE_VALUE'));

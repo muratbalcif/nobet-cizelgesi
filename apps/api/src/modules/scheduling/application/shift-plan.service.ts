@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { ActorContext } from '../../tenancy/application/actor-context';
 import { RequestContext } from '../../../shared/http/request-context';
+import { normalizeSkillLabel } from '../../../shared/domain/skill-label';
 import { validateNeedRule, validateShiftType } from '../domain/shift-plan-policy';
 import {
   SHIFT_PLAN_PERSISTENCE,
@@ -97,7 +98,7 @@ export class ShiftPlanService {
   }
 
   private normalizeNeedRule(input: ShiftNeedRuleInput): ShiftNeedRuleInput {
-    return { ...input, ...(input.requiredSkillCode ? { requiredSkillCode: input.requiredSkillCode.trim().toUpperCase() } : {}) };
+    return { ...input, ...(input.requiredSkillCode ? { requiredSkillCode: normalizeSkillLabel(input.requiredSkillCode) } : {}) };
   }
 
   private audit(actor: ActorContext, request: RequestContext) {

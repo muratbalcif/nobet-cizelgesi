@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nobet.local/contracts/solver-output-v2.schema.json",
+  "title": "Nobet solver response V2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "jobId",
+    "tenantId",
+    "scheduleId",
+    "revisionId",
+    "snapshotHash",
+    "rulesetVersionId",
+    "solverVersion",
+    "status",
+    "assignments",
+    "objective",
+    "diagnostics",
+    "runtimeMs",
+    "seed"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "2.0"
+    },
+    "jobId": {
+      "type": "string"
+    },
+    "tenantId": {
+      "type": "string"
+    },
+    "scheduleId": {
+      "type": "string"
+    },
+    "revisionId": {
+      "type": "string"
+    },
+    "snapshotHash": {
+      "type": "string"
+    },
+    "rulesetVersionId": {
+      "type": "string"
+    },
+    "solverVersion": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "OPTIMAL",
+        "FEASIBLE",
+        "INFEASIBLE",
+        "UNKNOWN",
+        "CANCELLED",
+        "INVALID_INPUT",
+        "ENGINE_ERROR"
+      ]
+    },
+    "assignments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "employeeId",
+          "shiftId"
+        ],
+        "properties": {
+          "employeeId": {
+            "type": "string"
+          },
+          "shiftId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "objective": {
+      "type": "object",
+      "required": [
+        "value",
+        "components"
+      ],
+      "properties": {
+        "value": {
+          "type": "number"
+        },
+        "components": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "employeeId": {
+            "type": "string"
+          },
+          "shiftId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "runtimeMs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

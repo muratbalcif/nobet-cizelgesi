@@ -1,0 +1,94 @@
+{
+  "valid": {
+    "input": {
+      "schemaVersion": "1.0",
+      "jobId": "job-synthetic-001",
+      "tenantId": "workspace-synthetic-001",
+      "scheduleId": "schedule-synthetic-001",
+      "revisionId": "revision-synthetic-001",
+      "snapshotHash": "sha256:synthetic-snapshot-001",
+      "rulesetVersionId": "ruleset-version-synthetic-001",
+      "timezone": "Europe/Istanbul",
+      "seed": 42,
+      "timeLimitSeconds": 10,
+      "minimumRestMinutes": 600,
+      "maximumWorkMinutesPerRolling7Days": 2880,
+      "employees": [
+        { "id": "employee-synthetic-001", "skillCodes": ["RN"], "eligible": true }
+      ],
+      "shifts": [
+        { "id": "shift-synthetic-001", "startsAt": "2026-11-01T08:00:00Z", "endsAt": "2026-11-01T16:00:00Z", "requiredCount": 1, "skillCode": "RN" }
+      ],
+      "approvedAbsences": [],
+      "unavailablePeriods": [],
+      "lockedAssignments": []
+    },
+    "output": {
+      "schemaVersion": "1.0",
+      "jobId": "job-synthetic-001",
+      "tenantId": "workspace-synthetic-001",
+      "scheduleId": "schedule-synthetic-001",
+      "revisionId": "revision-synthetic-001",
+      "snapshotHash": "sha256:synthetic-snapshot-001",
+      "rulesetVersionId": "ruleset-version-synthetic-001",
+      "solverVersion": "ortools-cpsat-v1",
+      "status": "FEASIBLE",
+      "assignments": [
+        { "employeeId": "employee-synthetic-001", "shiftId": "shift-synthetic-001" }
+      ],
+      "objective": { "value": 0, "components": { "loadSpread": 0 } },
+      "diagnostics": [],
+      "runtimeMs": 1,
+      "seed": 42
+    }
+  },
+  "invalid": {
+    "inputUnsupportedSchemaVersion": {
+      "errorCode": "UNSUPPORTED_SOLVER_SCHEMA_VERSION",
+      "input": { "schemaVersion": "2.0" }
+    },
+    "inputMissingTenantId": {
+      "errorCode": "SOLVER_INPUT_MISSING_TENANT_ID",
+      "input": {
+        "schemaVersion": "1.0",
+        "jobId": "job-synthetic-001",
+        "scheduleId": "schedule-synthetic-001",
+        "revisionId": "revision-synthetic-001",
+        "snapshotHash": "sha256:synthetic-snapshot-001",
+        "rulesetVersionId": "ruleset-version-synthetic-001",
+        "timezone": "Europe/Istanbul",
+        "seed": 42,
+        "timeLimitSeconds": 10,
+        "minimumRestMinutes": 600,
+        "maximumWorkMinutesPerRolling7Days": 2880,
+        "employees": [],
+        "shifts": [],
+        "approvedAbsences": [],
+        "unavailablePeriods": [],
+        "lockedAssignments": []
+      }
+    },
+    "outputMissingDiagnostics": {
+      "errorCode": "SOLVER_OUTPUT_MISSING_DIAGNOSTICS",
+      "output": {
+        "schemaVersion": "1.0",
+        "jobId": "job-synthetic-001",
+        "tenantId": "workspace-synthetic-001",
+        "scheduleId": "schedule-synthetic-001",
+        "revisionId": "revision-synthetic-001",
+        "snapshotHash": "sha256:synthetic-snapshot-001",
+        "rulesetVersionId": "ruleset-version-synthetic-001",
+        "solverVersion": "ortools-cpsat-v1",
+        "status": "FEASIBLE",
+        "assignments": [],
+        "objective": { "value": 0, "components": {} },
+        "runtimeMs": 1,
+        "seed": 42
+      }
+    }
+  },
+  "mismatches": {
+    "snapshotHash": { "field": "snapshotHash", "value": "sha256:stale", "errorCode": "SOLVER_OUTPUT_SNAPSHOT_HASH_MISMATCH" },
+    "rulesetVersionId": { "field": "rulesetVersionId", "value": "ruleset-version-stale", "errorCode": "SOLVER_OUTPUT_RULESET_VERSION_MISMATCH" }
+  }
+}

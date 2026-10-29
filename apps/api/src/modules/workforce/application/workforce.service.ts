@@ -1,6 +1,6 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import { assertValidFte, normalizeSkillCodes, parseEmployeePage } from '../domain/employee-data';
+import { assertValidFte, normalizeSkillLabelsForEmployee, parseEmployeePage } from '../domain/employee-data';
 import { EmployeeImportFileError, EmployeeImportMapping, EmployeeImportSourceRow, ParsedEmployeeFile, validateEmployeeImportRows } from '../domain/employee-import';
 import { EMPLOYEE_IMPORT_PARSER, EmployeeImportFile, EmployeeImportParser } from './employee-import-parser.port';
 import { EmployeeAuditContext, EmployeeImportAuditContext, EmployeeImportResult, EmployeeInput, EmployeeListQuery, EmployeePatch, WORKFORCE_PERSISTENCE, WorkforcePersistence } from './workforce-persistence.port';
@@ -20,7 +20,7 @@ export class WorkforceService {
 
   list(workspaceId: string, query: EmployeeListQuery) {
     try {
-      return this.workforce.list(workspaceId, { ...query, skillCode: query.skillCode ? normalizeSkillCodes([query.skillCode])[0] : undefined, ...parseEmployeePage(query.page, query.pageSize) });
+      return this.workforce.list(workspaceId, { ...query, skillCode: query.skillCode ? normalizeSkillLabelsForEmployee([query.skillCode])[0] : undefined, ...parseEmployeePage(query.page, query.pageSize) });
     } catch {
       throw new BadRequestException('EMPLOYEE_QUERY_INVALID');
     }
@@ -93,7 +93,7 @@ export class WorkforceService {
     const fte = input.fte ?? 1;
     try {
       assertValidFte(fte);
-      return { ...input, fullName: this.normalizeName(input.fullName), skills: normalizeSkillCodes(input.skills ?? []), fte };
+      return { ...input, fullName: this.normalizeName(input.fullName), skills: normalizeSkillLabelsForEmployee(input.skills ?? []), fte };
     } catch (error) {
       if (error instanceof BadRequestException) throw error;
       throw new BadRequestException('EMPLOYEE_DATA_INVALID');
@@ -110,7 +110,7 @@ export class WorkforceService {
     const normalized = { ...patch };
     try {
       if (normalized.fullName !== undefined) normalized.fullName = this.normalizeName(normalized.fullName);
-      if (normalized.skills !== undefined) normalized.skills = normalizeSkillCodes(normalized.skills);
+      if (normalized.skills !== undefined) normalized.skills = normalizeSkillLabelsForEmployee(normalized.skills);
       if (normalized.fte !== undefined) assertValidFte(normalized.fte);
     } catch (error) {
       if (error instanceof BadRequestException) throw error;

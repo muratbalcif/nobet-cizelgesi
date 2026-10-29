@@ -135,7 +135,7 @@ test('workspace creation commits audit and outbox together and relay retries ide
 
   publisherFailureEventId = outbox.eventId;
   const processor = app.get('OUTBOX_PROCESSOR');
-  const firstAttempt = await processor.runBatch(10);
+  const firstAttempt = await processor.runBatch(10, 'tenancy.workspace.created', created.json.id);
   assert.equal(firstAttempt.retried, 1);
   const afterFailure = await prisma.outboxEvent.findUniqueOrThrow({ where: { id: outbox.id } });
   assert.equal(afterFailure.status, 'PENDING');
@@ -143,10 +143,10 @@ test('workspace creation commits audit and outbox together and relay retries ide
   assert.equal(afterFailure.lastErrorCode, 'OUTBOX_PUBLISH_FAILED');
 
   await prisma.outboxEvent.update({ where: { id: outbox.id }, data: { availableAt: new Date(Date.now() - 1000) } });
-  const retry = await processor.runBatch(10);
+  const retry = await processor.runBatch(10, 'tenancy.workspace.created', created.json.id);
   assert.equal(retry.delivered, 1);
   assert.equal((await prisma.outboxEvent.findUniqueOrThrow({ where: { id: outbox.id } })).status, 'DELIVERED');
-  assert.equal((await processor.runBatch(10)).claimed, 0);
+  assert.equal((await processor.runBatch(10, 'tenancy.workspace.created', created.json.id)).claimed, 0);
   assert.equal(publishedIds.filter((eventId) => eventId === outbox.eventId).length, 2);
   assert.equal(deliveredEffects.has(outbox.eventId), true);
   assert.equal(deliveredEffects.size, 1, 're-delivery with the same eventId must not repeat the consumer side effect');

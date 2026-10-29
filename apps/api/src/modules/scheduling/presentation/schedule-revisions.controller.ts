@@ -1,0 +1,53 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req } from '@nestjs/common';
+import { ActorContext } from '../../tenancy/application/actor-context';
+import { CurrentActor, WorkspacePermission } from '../../tenancy/presentation/access.decorators';
+import { RequestContext } from '../../../shared/http/request-context';
+import { ScheduleRevisionService } from '../application/schedule-revision.service';
+import {
+  CreateScheduleDto,
+  ForkScheduleRevisionDto,
+  PublishScheduleRevisionDto,
+  TransitionScheduleRevisionDto,
+  UpdateScheduleRevisionDto,
+} from './schedule-revision.dto';
+
+@Controller('workspaces/:workspaceId')
+export class ScheduleRevisionsController {
+  constructor(private readonly revisions: ScheduleRevisionService) {}
+
+  @Post('schedules')
+  @WorkspacePermission('schedule:edit')
+  createSchedule(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string, @Body() body: CreateScheduleDto, @Req() request: RequestContext) {
+    return this.revisions.createSchedule(actor, workspaceId, body, request);
+  }
+
+  @Get('schedules/:scheduleId')
+  @WorkspacePermission('schedule:read')
+  getSchedule(@Param('workspaceId') workspaceId: string, @Param('scheduleId', ParseUUIDPipe) scheduleId: string) {
+    return this.revisions.getSchedule(workspaceId, scheduleId);
+  }
+
+  @Post('schedules/:scheduleId/revisions')
+  @WorkspacePermission('schedule:edit')
+  forkRevision(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string, @Param('scheduleId', ParseUUIDPipe) scheduleId: string, @Body() body: ForkScheduleRevisionDto, @Req() request: RequestContext) {
+    return this.revisions.forkPublishedRevision(actor, workspaceId, scheduleId, body.sourceRevisionId, body.expectedVersion, request);
+  }
+
+  @Patch('schedules/:scheduleId/revisions/:revisionId')
+  @WorkspacePermission('schedule:edit')
+  updateDraft(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string, @Param('scheduleId', ParseUUIDPipe) scheduleId: string, @Param('revisionId', ParseUUIDPipe) revisionId: string, @Body() body: UpdateScheduleRevisionDto, @Req() request: RequestContext) {
+    return this.revisions.updateDraftRevision(actor, workspaceId, scheduleId, revisionId, body.expectedVersion, body, request);
+  }
+
+  @Post('schedules/:scheduleId/revisions/:revisionId/transitions')
+  @WorkspacePermission('schedule:edit')
+  transition(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string, @Param('scheduleId', ParseUUIDPipe) scheduleId: string, @Param('revisionId', ParseUUIDPipe) revisionId: string, @Body() body: TransitionScheduleRevisionDto, @Req() request: RequestContext) {
+    return this.revisions.transitionRevision(actor, workspaceId, scheduleId, revisionId, body.expectedVersion, body.status, request);
+  }
+
+  @Post('schedules/:scheduleId/revisions/:revisionId/publish')
+  @WorkspacePermission('schedule:publish')
+  publish(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string, @Param('scheduleId', ParseUUIDPipe) scheduleId: string, @Param('revisionId', ParseUUIDPipe) revisionId: string, @Body() body: PublishScheduleRevisionDto, @Req() request: RequestContext) {
+    return this.revisions.transitionRevision(actor, workspaceId, scheduleId, revisionId, body.expectedVersion, 'PUBLISHED', request);
+  }
+}

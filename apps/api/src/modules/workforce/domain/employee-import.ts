@@ -1,4 +1,4 @@
-import { assertValidFte, normalizeSkillCodes } from './employee-data';
+import { assertValidFte, normalizeSkillLabelsForEmployee } from './employee-data';
 
 export const EMPLOYEE_IMPORT_PROFESSIONS = ['DOCTOR', 'NURSE', 'MIDWIFE', 'TECHNICIAN', 'OTHER'] as const;
 export type EmployeeImportProfession = typeof EMPLOYEE_IMPORT_PROFESSIONS[number];
@@ -70,7 +70,7 @@ function parseFte(value: string): number {
 
 function parseSkills(value: string): string[] {
   if (!value.trim()) return [];
-  return normalizeSkillCodes(value.split(/[;,]/u).filter((part) => part.trim()));
+  return normalizeSkillLabelsForEmployee(value.split(/[;,]/u).filter((part) => part.trim()));
 }
 
 function duplicateSet(names: string[]): Set<string> {

@@ -1,3 +1,5 @@
+import { normalizeSkillLabel } from '../../../shared/domain/skill-label';
+
 export type ShiftPeriod = 'DAY' | 'NIGHT';
 export type NeedDayType = 'WEEKDAY' | 'WEEKEND' | 'HOLIDAY';
 
@@ -40,8 +42,9 @@ export function validateNeedRule(input: NeedRuleInput): void {
         : input.dayType === 'WEEKEND' ? weekday >= 6 && weekday <= 7 : false);
     if (!inScope) throw new Error('SHIFT_NEED_WEEKDAY_INVALID');
   }
-  if (input.requiredSkillCode != null && !/^[A-Z0-9][A-Z0-9:_-]{0,63}$/i.test(input.requiredSkillCode.trim())) {
-    throw new Error('SHIFT_SKILL_CODE_INVALID');
+  if (input.requiredSkillCode != null) {
+    try { normalizeSkillLabel(input.requiredSkillCode); }
+    catch { throw new Error('SHIFT_SKILL_CODE_INVALID'); }
   }
 }
 

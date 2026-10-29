@@ -9,6 +9,7 @@ import { ApiProblemError } from '@/shared/api/api-error';
 import { Employee, EmployeePage, professionLabels } from './employee-types';
 import { EmployeeForm } from './employee-form';
 import { EmployeeImport } from './employee-import';
+import { displaySkillLabel } from '@/shared/skill-label';
 
 const PAGE_SIZE = 10;
 
@@ -76,7 +77,7 @@ export function EmployeeList({ workspaceId, canManage }: { workspaceId: string; 
 
   return <section className="space-y-6">
     <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <div><p className="text-sm font-semibold text-teal-800">BİRİM YÖNETİMİ</p><h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Personel</h1><p className="mt-2 text-slate-600">Birim personelini, meslek ve yetkinlik bilgilerini yönetin.</p></div>
+      <div><p className="text-sm font-semibold text-teal-800">BİRİM YÖNETİMİ</p><h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Personel</h1><p className="mt-2 text-slate-600">Birim personelini, mesleklerini, yetkinliklerini ve çalıştıkları birimleri yönetin.</p></div>
       {canManage ? <div className="flex flex-col gap-2 sm:flex-row"><button type="button" onClick={() => { setImporting(true); setMutationError(undefined); }} className="min-h-11 rounded-xl border border-teal-800 px-5 font-semibold text-teal-900">Dosyadan aktar</button><button type="button" onClick={() => { setCreating(true); setMutationError(undefined); }} className="min-h-11 rounded-xl bg-teal-800 px-5 font-semibold text-white">Personel ekle</button></div> : null}
     </header>
 
@@ -87,8 +88,8 @@ export function EmployeeList({ workspaceId, canManage }: { workspaceId: string; 
       <label className="text-sm font-medium text-slate-700">Meslek
         <select value={profession} onChange={(event) => setProfession(event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3"><option value="">Tüm meslekler</option>{Object.entries(professionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
       </label>
-      <label className="text-sm font-medium text-slate-700">Yetkinlik kodu
-        <input value={skillCode} onChange={(event) => setSkillCode(event.target.value)} placeholder="Örn. ACLS" className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" />
+      <label className="text-sm font-medium text-slate-700">Yetkinlik veya birim
+        <input value={skillCode} onChange={(event) => setSkillCode(event.target.value)} placeholder="Örn. Yoğun bakım" className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" />
       </label>
       <label className="text-sm font-medium text-slate-700">Durum
         <select value={active} onChange={(event) => setActive(event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3"><option value="true">Aktif</option><option value="false">Pasif</option><option value="">Tümü</option></select>
@@ -104,11 +105,11 @@ export function EmployeeList({ workspaceId, canManage }: { workspaceId: string; 
     {result && result.total > 0 ? <>
       <div className="flex items-center justify-between text-sm text-slate-600"><p>{result.total.toLocaleString('tr-TR')} personel bulundu</p><p>Sayfa {result.page} / {Math.max(1, result.totalPages)}</p></div>
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600"><tr><th scope="col" className="px-5 py-4">Ad soyad</th><th scope="col" className="px-5 py-4">Meslek</th><th scope="col" className="px-5 py-4">Yetkinlikler</th><th scope="col" className="px-5 py-4">FTE</th><th scope="col" className="px-5 py-4">Durum</th><th scope="col" className="px-5 py-4">İşlemler</th></tr></thead>
+        <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600"><tr><th scope="col" className="px-5 py-4">Ad soyad</th><th scope="col" className="px-5 py-4">Meslek</th><th scope="col" className="px-5 py-4">Yetkinlikler / çalıştığı birimler</th><th scope="col" title="FTE: tam zamanlı eşdeğer çalışma oranı" className="px-5 py-4">Çalışma oranı (FTE)</th><th scope="col" className="px-5 py-4">Durum</th><th scope="col" className="px-5 py-4">İşlemler</th></tr></thead>
           <tbody className="divide-y divide-slate-100">{result.items.map((employee) => <tr key={employee.id} className="align-top" role="row">
             <td className="px-5 py-4"><p className="font-semibold text-slate-950">{employee.fullName}</p><p className="mt-1 text-xs text-slate-500">{employee.department?.name ?? 'Birim geneli'}</p></td>
             <td className="px-5 py-4 text-slate-700">{professionLabels[employee.profession]}</td>
-            <td className="px-5 py-4 text-slate-700">{employee.skills.length ? employee.skills.join(', ') : '—'}</td>
+            <td className="px-5 py-4 text-slate-700">{employee.skills.length ? employee.skills.map(displaySkillLabel).join(', ') : '—'}</td>
             <td className="px-5 py-4 text-slate-700">{employee.fte.replace('.', ',')}</td>
             <td className="px-5 py-4"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${employee.active ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>{employee.active ? 'Aktif' : 'Pasif'}</span></td>
             <td className="px-5 py-4">{canManage ? <div className="flex flex-wrap gap-2"><button type="button" onClick={() => { setEditing(employee); setMutationError(undefined); }} className="min-h-9 rounded-lg border border-slate-300 px-3 font-medium text-slate-800">Düzenle</button>{employee.active

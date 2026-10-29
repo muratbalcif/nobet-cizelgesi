@@ -21,7 +21,7 @@ export interface ClaimedOutboxEvent extends OutboxEvent {
 }
 
 export interface OutboxPersistence {
-  claimBatch(now: Date, leaseUntil: Date, limit: number): Promise<ClaimedOutboxEvent[]>;
+  claimBatch(now: Date, leaseUntil: Date, limit: number, eventTypePattern?: string, aggregateId?: string): Promise<ClaimedOutboxEvent[]>;
   markDelivered(id: string, lockToken: string, deliveredAt: Date): Promise<boolean>;
   markFailed(
     id: string,

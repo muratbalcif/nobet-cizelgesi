@@ -18,7 +18,7 @@ import { Public } from './shared/security/public.decorator';
 import { OUTBOX_PERSISTENCE, OUTBOX_PROCESSOR, OUTBOX_PUBLISHER } from './modules/audit/application/outbox-publisher.port';
 import { OutboxProcessor } from './modules/audit/application/outbox-processor';
 import { PrismaOutboxPersistence } from './modules/audit/infrastructure/prisma-outbox-persistence';
-import { HttpOutboxPublisher } from './modules/audit/infrastructure/http-outbox-publisher';
+import { GenerationOutboxPublisher } from './modules/optimization/infrastructure/generation-outbox-publisher';
 import { OutboxWorker } from './modules/audit/infrastructure/outbox.worker';
 import { CorrelationIdMiddleware } from './shared/http/correlation-id.middleware';
 import { AuditOutboxModule } from './modules/audit/audit-outbox.module';
@@ -26,6 +26,8 @@ import { WorkforceModule } from './modules/workforce/workforce.module';
 import { AvailabilityModule } from './modules/availability/availability.module';
 import { SchedulingModule } from './modules/scheduling/scheduling.module';
 import { TemporaryStaffingModule } from './modules/temporary-staffing/temporary-staffing.module';
+import { PoliciesModule } from './modules/policies/policies.module';
+import { OptimizationModule } from './modules/optimization/optimization.module';
 
 @Controller('health')
 @Public()
@@ -37,7 +39,7 @@ class HealthController {
 }
 
 @Module({
-  imports: [DatabaseModule, AuditOutboxModule, WorkforceModule, AvailabilityModule, SchedulingModule, TemporaryStaffingModule],
+  imports: [DatabaseModule, AuditOutboxModule, WorkforceModule, AvailabilityModule, SchedulingModule, TemporaryStaffingModule, PoliciesModule, OptimizationModule],
   controllers: [HealthController, IdentityController, WorkspacesController],
   providers: [
     IdentityService,
@@ -50,7 +52,7 @@ class HealthController {
     OutboxWorker,
     { provide: OUTBOX_PROCESSOR, useExisting: OutboxProcessor },
     { provide: OUTBOX_PERSISTENCE, useClass: PrismaOutboxPersistence },
-    { provide: OUTBOX_PUBLISHER, useClass: HttpOutboxPublisher },
+    { provide: OUTBOX_PUBLISHER, useExisting: GenerationOutboxPublisher },
     { provide: IDENTITY_EMAIL_SENDER, useClass: SmtpIdentityEmailSender },
     { provide: IDENTITY_PERSISTENCE, useClass: PrismaIdentityPersistence },
   ],

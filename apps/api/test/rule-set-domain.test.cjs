@@ -6,7 +6,7 @@ const valid = {
   minimumRestMinutes: 660,
   maximumWorkMinutesPerRolling7Days: 2880,
   maximumConsecutiveShiftDays: 6,
-  fairnessWeights: { weekend: 60, night: 40 },
+  fairnessWeights: { weekend: 60, night: 40, holiday: 25, preference: 15 },
   requiredQualifications: [
     { profession: 'NURSE', skillCode: 'ICU' },
     { profession: 'DOCTOR', skillCode: 'ATLS' },
@@ -30,8 +30,8 @@ test('rule snapshot rejects values outside each typed range and non-integers', (
 
 test('rule snapshot rejects unknown keys, malformed qualifications, and duplicate pairs', () => {
   assert.throws(() => validateRuleSetSnapshot({ ...valid, legalCompliant: true }), /RULE_SET_FIELDS_INVALID/);
-  assert.throws(() => validateRuleSetSnapshot({ ...valid, fairnessWeights: { ...valid.fairnessWeights, holiday: 25 } }), /RULE_SET_FAIRNESS_FIELDS_INVALID/);
-  assert.throws(() => validateRuleSetSnapshot({ ...valid, requiredQualifications: [{ profession: 'OTHER', skillCode: 'bad code' }] }), /RULE_SET_SKILL_CODE_INVALID/);
+  assert.throws(() => validateRuleSetSnapshot({ ...valid, fairnessWeights: { weekend: 60, night: 40, holiday: 25 } }), /RULE_SET_FAIRNESS_FIELDS_INVALID/);
+  assert.throws(() => validateRuleSetSnapshot({ ...valid, requiredQualifications: [{ profession: 'OTHER', skillCode: 'bad<script>' }] }), /RULE_SET_SKILL_CODE_INVALID/);
   assert.throws(() => validateRuleSetSnapshot({ ...valid, requiredQualifications: [{ profession: 'UNKNOWN', skillCode: 'ICU' }] }), /RULE_SET_PROFESSION_INVALID/);
   assert.throws(() => validateRuleSetSnapshot({ ...valid, requiredQualifications: [{ profession: 'NURSE', skillCode: 'ICU' }, { profession: 'NURSE', skillCode: 'icu' }] }), /RULE_SET_QUALIFICATION_DUPLICATE/);
 });
@@ -45,6 +45,30 @@ test('rule snapshot trims and uppercases skill codes and sorts qualification pai
     { profession: 'DOCTOR', skillCode: 'ATLS' },
     { profession: 'NURSE', skillCode: 'ICU' },
   ]);
+});
+
+test('rule qualifications accept human-readable Turkish labels and normalize them consistently', () => {
+  const actual = validateRuleSetSnapshot({ ...valid, requiredQualifications: [
+    { profession: 'NURSE', skillCode: ' Yoğun   bakım ' },
+  ] });
+  assert.deepEqual(actual.requiredQualifications, [{ profession: 'NURSE', skillCode: 'YOĞUN BAKIM' }]);
+});
+
+test('version 1 snapshots remain verifiable while version 2 includes all soft objective weights', () => {
+  const { verifyRuleSetVersion } = require('../dist/modules/policies/domain/rule-set-policy');
+  const version1 = { minimumRestMinutes: 660, maximumWorkMinutesPerRolling7Days: 2880, maximumConsecutiveShiftDays: 6, fairnessWeights: { weekend: 60, night: 40 }, requiredQualifications: [] };
+  const legacy = { schemaVersion: 1, checksum: checksumRuleSetSnapshot(version1, 1), snapshot: version1, version: 1, organizationId: 'workspace-a' };
+  assert.deepEqual(verifyRuleSetVersion(legacy).snapshot, validateRuleSetSnapshot(version1, 1));
+  const current = validateRuleSetSnapshot(valid, 2);
+  assert.deepEqual(current.fairnessWeights, { weekend: 60, night: 40, holiday: 25, preference: 15 });
+  assert.throws(() => verifyRuleSetVersion({ ...legacy, snapshot: { ...version1, minimumRestMinutes: 30 } }), /RULE_SET_CHECKSUM_INVALID/);
+});
+
+test('rule snapshots are deeply immutable after validation', () => {
+  const snapshot = validateRuleSetSnapshot(valid, 2);
+  assert.equal(Object.isFrozen(snapshot), true);
+  assert.equal(Object.isFrozen(snapshot.fairnessWeights), true);
+  assert.equal(Object.isFrozen(snapshot.requiredQualifications), true);
 });
 
 test('canonical snapshot and checksum are stable and change when policy values change', () => {

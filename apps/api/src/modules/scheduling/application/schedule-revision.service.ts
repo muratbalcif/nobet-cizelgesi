@@ -1,0 +1,58 @@
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { ActorContext } from '../../tenancy/application/actor-context';
+import { RequestContext } from '../../../shared/http/request-context';
+import { ScheduleRevisionStatus } from '../domain/schedule-status';
+import {
+  CreateScheduleInput,
+  ScheduleRevisionPatch,
+  ScheduleRevisionPersistence,
+  SCHEDULE_REVISION_PERSISTENCE,
+} from './schedule-revision-persistence.port';
+
+@Injectable()
+export class ScheduleRevisionService {
+  constructor(@Inject(SCHEDULE_REVISION_PERSISTENCE) private readonly persistence: ScheduleRevisionPersistence) {}
+
+  createSchedule(actor: ActorContext, workspaceId: string, input: CreateScheduleInput, request: RequestContext) {
+    this.validatePeriod(input.startDate, input.endDate);
+    const name = input.name.trim();
+    if (name.length < 2 || name.length > 100) throw new BadRequestException('SCHEDULE_NAME_INVALID');
+    return this.persistence.createSchedule(workspaceId, { ...input, name }, this.audit(actor, request));
+  }
+
+  getSchedule(workspaceId: string, scheduleId: string) {
+    return this.persistence.getSchedule(workspaceId, scheduleId);
+  }
+
+  forkPublishedRevision(actor: ActorContext, workspaceId: string, scheduleId: string, sourceRevisionId: string, expectedVersion: number, request: RequestContext) {
+    return this.persistence.forkPublishedRevision(workspaceId, scheduleId, sourceRevisionId, expectedVersion, this.audit(actor, request));
+  }
+
+  updateDraftRevision(actor: ActorContext, workspaceId: string, scheduleId: string, revisionId: string, expectedVersion: number, patch: ScheduleRevisionPatch, request: RequestContext) {
+    this.validatePeriod(patch.startDate, patch.endDate);
+    return this.persistence.updateDraftRevision(workspaceId, scheduleId, revisionId, expectedVersion, patch, this.audit(actor, request));
+  }
+
+  transitionRevision(actor: ActorContext, workspaceId: string, scheduleId: string, revisionId: string, expectedVersion: number, status: ScheduleRevisionStatus, request: RequestContext) {
+    return this.persistence.transitionRevision(workspaceId, scheduleId, revisionId, expectedVersion, status, this.audit(actor, request));
+  }
+
+  private validatePeriod(startDate: string, endDate: string): void {
+    const start = parseLocalDate(startDate);
+    const end = parseLocalDate(endDate);
+    if (start > end) throw new BadRequestException('SCHEDULE_PERIOD_INVALID');
+  }
+
+  private audit(actor: ActorContext, request: RequestContext) {
+    return { actorId: actor.userId, correlationId: request.correlationId, requestId: request.requestId, eventId: randomUUID() };
+  }
+}
+
+function parseLocalDate(value: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new BadRequestException('SCHEDULE_DATE_INVALID');
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) throw new BadRequestException('SCHEDULE_DATE_INVALID');
+  return date.getTime();
+}
+

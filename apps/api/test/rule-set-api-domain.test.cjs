@@ -12,7 +12,7 @@ const valid = {
   minimumRestMinutes: 660,
   maximumWorkMinutesPerRolling7Days: 2880,
   maximumConsecutiveShiftDays: 6,
-  fairnessWeights: { weekend: 60, night: 40 },
+  fairnessWeights: { weekend: 60, night: 40, holiday: 20, preference: 10 },
   requiredQualifications: [{ profession: 'NURSE', skillCode: 'ICU' }],
 };
 
@@ -24,8 +24,9 @@ test('rule version DTO validates nested policy and rejects unknown tenant or com
   assert.equal(errors(valid).length, 0);
   assert.ok(errors({ ...valid, organizationId: 'another-tenant' }).length > 0);
   assert.ok(errors({ ...valid, legallyCompliant: true }).length > 0);
-  assert.ok(errors({ ...valid, fairnessWeights: { ...valid.fairnessWeights, holiday: 20 } }).length > 0);
-  assert.ok(errors({ ...valid, requiredQualifications: [{ profession: 'NURSE', skillCode: 'bad code' }] }).length > 0);
+  assert.ok(errors({ ...valid, fairnessWeights: { ...valid.fairnessWeights, preference: 101 } }).length > 0);
+  assert.ok(errors({ ...valid, requiredQualifications: [{ profession: 'NURSE', skillCode: 'bad<script>' }] }).length > 0);
+  assert.equal(errors({ ...valid, requiredQualifications: [{ profession: 'NURSE', skillCode: 'Yoğun bakım' }] }).length, 0);
 });
 
 test('policy reads require schedule:read and version saves require schedule:edit', () => {
@@ -40,7 +41,7 @@ test('policy reads require schedule:read and version saves require schedule:edit
 test('application rejects invalid snapshots before persistence and normalizes before saving', async () => {
   let saved;
   const persistence = {
-    createVersion: async (_organizationId, snapshot, checksum, actorId, audit) => { saved = { snapshot, checksum, actorId, audit }; return saved; },
+    createVersion: async (_organizationId, schemaVersion, snapshot, checksum, actorId, audit) => { saved = { schemaVersion, snapshot, checksum, actorId, audit }; return saved; },
   };
   const service = new RuleSetService(persistence);
   const actor = { userId: 'actor-id' };
@@ -50,6 +51,7 @@ test('application rejects invalid snapshots before persistence and normalizes be
   await service.createVersion(actor, 'organization-id', { ...valid, requiredQualifications: [{ profession: 'NURSE', skillCode: ' icu ' }] }, request);
   assert.equal(saved.snapshot.requiredQualifications[0].skillCode, 'ICU');
   assert.equal(saved.actorId, actor.userId);
+  assert.equal(saved.schemaVersion, 2);
   assert.match(saved.checksum, /^[a-f0-9]{64}$/);
   assert.equal(saved.audit.requestId, request.requestId);
 });

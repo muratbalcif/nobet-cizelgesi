@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "1.0",
+  "jobId": "job-synthetic",
+  "tenantId": "workspace-synthetic",
+  "scheduleId": "schedule-synthetic",
+  "revisionId": "revision-synthetic",
+  "snapshotHash": "sha256:synthetic",
+  "rulesetVersionId": "rules-version-synthetic",
+  "timezone": "Europe/Istanbul",
+  "seed": 42,
+  "timeLimitSeconds": 10,
+  "minimumRestMinutes": 660,
+  "maximumWorkMinutesPerRolling7Days": 2880,
+  "employees": [
+    {
+      "id": "nurse-a",
+      "skillCodes": [
+        "RN"
+      ],
+      "eligible": true
+    },
+    {
+      "id": "nurse-b",
+      "skillCodes": [
+        "RN"
+      ],
+      "eligible": true
+    }
+  ],
+  "shifts": [
+    {
+      "id": "day",
+      "startsAt": "2026-11-01T08:00:00Z",
+      "endsAt": "2026-11-01T20:00:00Z",
+      "requiredCount": 1,
+      "skillCode": "RN"
+    },
+    {
+      "id": "night",
+      "startsAt": "2026-11-01T20:00:00Z",
+      "endsAt": "2026-11-02T08:00:00Z",
+      "requiredCount": 1,
+      "skillCode": "RN"
+    }
+  ],
+  "approvedAbsences": [],
+  "unavailablePeriods": [],
+  "lockedAssignments": []
+}

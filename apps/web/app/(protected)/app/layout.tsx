@@ -24,6 +24,7 @@ function ProtectedShell({ children }: { children: React.ReactNode }) {
         <Link href="/app/izinler" className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">İzin ve uygunluk</Link>
         <Link href="/app/vardiyalar" className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Vardiya planı</Link>
         <Link href="/app/gecici-personel" className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Geçici personel</Link>
+        <Link href="/app/kurallar" className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Kural ayarları</Link>
       </nav>
     </header>
     <main className="mx-auto min-h-[calc(100vh-72px)] max-w-7xl overflow-x-hidden px-5 py-8 sm:px-8 sm:py-12">{children}</main>

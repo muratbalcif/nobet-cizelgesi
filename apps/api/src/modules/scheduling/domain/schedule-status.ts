@@ -1,4 +1,4 @@
-export type ScheduleRevisionStatus = 'DRAFT' | 'GENERATING' | 'READY' | 'PUBLISHED';
+export type ScheduleRevisionStatus = 'DRAFT' | 'GENERATING' | 'READY' | 'PUBLISHED' | 'ARCHIVED';
 
 /** Failed generation is a job result; it does not mutate an already published revision. */
 const transitions: Record<ScheduleRevisionStatus, readonly ScheduleRevisionStatus[]> = {
@@ -6,6 +6,7 @@ const transitions: Record<ScheduleRevisionStatus, readonly ScheduleRevisionStatu
   GENERATING: ['DRAFT', 'READY'],
   READY: ['DRAFT', 'PUBLISHED'],
   PUBLISHED: [],
+  ARCHIVED: [],
 };
 
 export function assertRevisionTransition(from: ScheduleRevisionStatus, to: ScheduleRevisionStatus): void {

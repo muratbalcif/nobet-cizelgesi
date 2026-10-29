@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 interface Workspace {
   id: string;
@@ -75,6 +75,24 @@ interface MockTemporaryRequest {
   manuallyConfirmedBy: string | null; manuallyConfirmedAt: string | null; verificationWarning: string;
 }
 interface MockExternalPerson { id: string; displayName: string; requests: MockTemporaryRequest[] }
+interface MockRuleSnapshot {
+  minimumRestMinutes: number;
+  maximumWorkMinutesPerRolling7Days: number;
+  maximumConsecutiveShiftDays: number;
+  fairnessWeights: { weekend: number; night: number; holiday?: number; preference?: number };
+  requiredQualifications: Array<{ profession: Employee['profession']; skillCode: string }>;
+}
+interface MockRuleSetVersion {
+  id: string;
+  ruleSetId: string;
+  organizationId: string;
+  version: number;
+  schemaVersion: number;
+  checksum: string;
+  snapshot: MockRuleSnapshot;
+  createdBy: string;
+  createdAt: string;
+}
 function mockTemporaryWarning(status: MockTemporaryStatus): string {
   const manual = status === 'MANUALLY_CONFIRMED' ? 'Birim içinde manuel olarak doğrulandı; ' : '';
   return `${status === 'UNVERIFIED_EXTERNAL' ? 'UNVERIFIED_EXTERNAL: ' : manual}kaynak birim onayı, yetkinlikler, dinlenme süresi ve diğer birimin çizelgesiyle çakışmalar doğrulanmamıştır.`;
@@ -85,6 +103,7 @@ const shiftTypesByWorkspace = new Map<string, MockShiftType[]>();
 const shiftRulesByWorkspace = new Map<string, MockShiftNeedRule[]>();
 const holidaysByWorkspace = new Map<string, MockHoliday[]>();
 const temporaryPeopleByWorkspace = new Map<string, MockExternalPerson[]>();
+const ruleVersionsByWorkspace = new Map<string, MockRuleSetVersion[]>();
 const importReceipts = new Map<string, { hash: string; result: unknown }>();
 const pendingVerification = new Map<string, string>();
 interface Session {
@@ -269,6 +288,7 @@ const server = createServer(async (request, response) => {
     shiftRulesByWorkspace.set(workspace.id, []);
     holidaysByWorkspace.set(workspace.id, []);
     temporaryPeopleByWorkspace.set(workspace.id, []);
+    ruleVersionsByWorkspace.set(workspace.id, []);
     response.writeHead(201).end(JSON.stringify(workspace));
     return;
   }
@@ -490,6 +510,61 @@ const server = createServer(async (request, response) => {
       response.writeHead(200).end(JSON.stringify({ from, to, timezone: workspace.timezone, items }));
       return;
     }
+  }
+  const ruleSetMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/rule-set(?:\/(versions))?$/);
+  if (ruleSetMatch && ['GET', 'POST'].includes(request.method ?? '')) {
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
+    const session = sessionsByAccess.get(token);
+    if (!session || session.accessExpiresAt.getTime() <= Date.now()) {
+      response.writeHead(401).end(JSON.stringify({ status: 401, code: 'AUTH_REQUIRED' }));
+      return;
+    }
+    const workspaceId = ruleSetMatch[1];
+    const workspace = (workspaces.get(token) ?? []).find((item) => item.id === workspaceId);
+    if (!workspace) {
+      response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' }));
+      return;
+    }
+    const versions = ruleVersionsByWorkspace.get(workspaceId) ?? [];
+    if (request.method === 'GET' && !ruleSetMatch[2]) {
+      response.writeHead(200).end(JSON.stringify({ current: versions.at(-1) ?? null }));
+      return;
+    }
+    if (request.method === 'GET' && ruleSetMatch[2]) {
+      response.writeHead(200).end(JSON.stringify({ items: [...versions].sort((left, right) => right.version - left.version) }));
+      return;
+    }
+    if (workspace.role === 'VIEWER') {
+      response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' }));
+      return;
+    }
+    const snapshot = body as unknown as MockRuleSnapshot;
+    const validSnapshot = Number.isInteger(snapshot.minimumRestMinutes)
+      && snapshot.minimumRestMinutes >= 0 && snapshot.minimumRestMinutes <= 4320
+      && Number.isInteger(snapshot.maximumWorkMinutesPerRolling7Days)
+      && snapshot.maximumWorkMinutesPerRolling7Days >= 60 && snapshot.maximumWorkMinutesPerRolling7Days <= 10080
+      && Number.isInteger(snapshot.maximumConsecutiveShiftDays)
+      && snapshot.maximumConsecutiveShiftDays >= 1 && snapshot.maximumConsecutiveShiftDays <= 14
+      && Number.isInteger(snapshot.fairnessWeights?.weekend) && snapshot.fairnessWeights.weekend >= 0 && snapshot.fairnessWeights.weekend <= 100
+      && Number.isInteger(snapshot.fairnessWeights?.night) && snapshot.fairnessWeights.night >= 0 && snapshot.fairnessWeights.night <= 100
+      && Number.isInteger(snapshot.fairnessWeights?.holiday) && snapshot.fairnessWeights.holiday! >= 0 && snapshot.fairnessWeights.holiday! <= 100
+      && Number.isInteger(snapshot.fairnessWeights?.preference) && snapshot.fairnessWeights.preference! >= 0 && snapshot.fairnessWeights.preference! <= 100
+      && Array.isArray(snapshot.requiredQualifications);
+    if (!validSnapshot) {
+      response.writeHead(400).end(JSON.stringify({ status: 400, code: 'RULE_SET_SNAPSHOT_INVALID' }));
+      return;
+    }
+    const version: MockRuleSetVersion = {
+      id: randomUUID(), ruleSetId: `ruleset-${workspaceId}`, organizationId: workspaceId,
+      version: versions.length + 1, schemaVersion: 2,
+      checksum: createHash('sha256').update(JSON.stringify(snapshot)).digest('hex'),
+      snapshot: JSON.parse(JSON.stringify(snapshot)) as MockRuleSnapshot,
+      createdBy: 'mock-actor', createdAt: new Date().toISOString(),
+    };
+    versions.push(version);
+    ruleVersionsByWorkspace.set(workspaceId, versions);
+    response.writeHead(201).end(JSON.stringify(version));
+    return;
   }
   const temporaryMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/temporary-staffing\/(?:people(?:\/([^/]+)(?:\/(requests))?)?|requests\/([^/]+)\/(confirm|cancel))$/);
   if (temporaryMatch) {
