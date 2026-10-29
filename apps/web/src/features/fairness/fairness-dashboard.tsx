@@ -15,7 +15,7 @@ type Report = {
   rows:FairnessRow[];weights:Record<string,number>;
   revisionRefs:{scheduleId:string;revisionId:string;revisionNumber:number;revisionStatus:string}[];
   ruleSetVersion:{id:string;version:number}|null;
-  limitations:string[];externalStaff:{verificationStatus:string;rows:unknown[];note:string};
+  limitations:string[];externalStaff:{verificationStatus:string;rows:{requestId:string;displayName:string;sourceUnitLabel:string;status:string;startsAt:string;endsAt:string}[];note:string};
   scoring:{kind:string;notes:string};
 };
 const labels:Record<string,string>={totalShiftWeight:'Toplam nöbet',nightWeight:'Gece',weekendWeight:'Hafta sonu',holidayWeight:'Resmî tatil',historyWeight:'Geçmiş yük'};
@@ -111,6 +111,8 @@ export function FairnessDashboard({workspaceId}:{workspaceId:string}) {
           <p style={spanStyle}>Kullanılan revizyon: {report.revisionRefs.map(r=>`#${r.revisionNumber} (${r.revisionStatus})`).join(', ')||'Yok'}</p>
           <p style={spanStyle}>Tercih karşılanma oranı: Hesaplanamıyor (güvenilir veri yok).</p>
           <p style={spanStyle}>Geçici personel: {report.externalStaff.verificationStatus} — kurumlar arası çakışmalar doğrulanmadı.</p>
+          <p style={spanStyle}>Geçici görevlendirme talebi: {report.externalStaff.rows.length} (nöbet toplamlarına dahil değil)</p>
+          {report.externalStaff.rows.map(x=><p key={x.requestId} style={spanStyle}>⚠ {x.displayName} · {x.sourceUnitLabel} · {x.status}</p>)}
           <p style={spanStyle}>Geçmiş yük: önceki 90 günlük yayımlanmış atamalardan.</p>
         </div>
       </section>
