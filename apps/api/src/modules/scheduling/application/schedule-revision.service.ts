@@ -22,6 +22,11 @@ export class ScheduleRevisionService {
     return this.persistence.createSchedule(workspaceId, { ...input, name }, this.audit(actor, request));
   }
 
+  prepareDraftShifts(actor: ActorContext, workspaceId: string, scheduleId: string, revisionId: string, expectedVersion: number, request: RequestContext) {
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) throw new BadRequestException('SCHEDULE_REVISION_VERSION_INVALID');
+    return this.persistence.prepareDraftShifts(workspaceId, scheduleId, revisionId, expectedVersion, this.audit(actor, request));
+  }
+
   getSchedule(workspaceId: string, scheduleId: string) {
     return this.persistence.getSchedule(workspaceId, scheduleId);
   }

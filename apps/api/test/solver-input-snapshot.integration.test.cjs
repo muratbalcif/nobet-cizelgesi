@@ -331,7 +331,7 @@ test('generation stores an encrypted tenant snapshot that stays immutable after 
   assert.equal(readyWithoutValidation.status, 409);
   assert.match(readyWithoutValidation.json.code, /SCHEDULE_SOLVER_RESULT_NOT_VALIDATED/u);
   const publishWithoutValidation = await request(`/workspaces/${workspace.id}/schedules/${workerSchedule.json.id}/revisions/${workerRevision.id}/publish`, 'POST', token,
-    { expectedVersion: workerRevisionAfterValidation.version });
+    { expectedVersion: workerRevisionAfterValidation.version, idempotencyKey: randomUUID() });
   assert.equal(publishWithoutValidation.status, 409);
   await prisma.generationJob.update({ where: { jobId: workerCreated.json.jobId }, data: { result: validJobResult } });
   const readyWithValidation = await request(`/workspaces/${workspace.id}/schedules/${workerSchedule.json.id}/revisions/${workerRevision.id}/transitions`, 'POST', token,

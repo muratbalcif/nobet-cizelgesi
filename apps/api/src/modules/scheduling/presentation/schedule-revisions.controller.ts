@@ -9,6 +9,7 @@ import {
   CompareScheduleRevisionsDto,
   ForkScheduleRevisionDto,
   PublishScheduleRevisionDto,
+  PrepareScheduleShiftsDto,
   ScheduleRevisionPageDto,
   TransitionScheduleRevisionDto,
   UpdateScheduleRevisionDto,
@@ -22,6 +23,14 @@ export class ScheduleRevisionsController {
   @WorkspacePermission('schedule:edit')
   createSchedule(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string, @Body() body: CreateScheduleDto, @Req() request: RequestContext) {
     return this.revisions.createSchedule(actor, workspaceId, body, request);
+  }
+
+  @Post('schedules/:scheduleId/revisions/:revisionId/prepare-shifts')
+  @WorkspacePermission('schedule:edit')
+  prepareShifts(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string,
+    @Param('scheduleId', ParseUUIDPipe) scheduleId: string, @Param('revisionId', ParseUUIDPipe) revisionId: string,
+    @Body() body: PrepareScheduleShiftsDto, @Req() request: RequestContext) {
+    return this.revisions.prepareDraftShifts(actor, workspaceId, scheduleId, revisionId, body.expectedVersion, request);
   }
 
   @Get('schedules/:scheduleId')

@@ -17,6 +17,10 @@ export class ForkScheduleRevisionDto {
   @IsInt() @Min(1) @Max(Number.MAX_SAFE_INTEGER) expectedVersion!: number;
 }
 
+export class PrepareScheduleShiftsDto {
+  @IsInt() @Min(1) @Max(Number.MAX_SAFE_INTEGER) expectedVersion!: number;
+}
+
 export class UpdateScheduleRevisionDto {
   @IsInt() @Min(1) @Max(Number.MAX_SAFE_INTEGER) expectedVersion!: number;
   @Matches(LOCAL_DATE) startDate!: string;

@@ -5,6 +5,7 @@ import { PrismaService } from '../../../shared/database/prisma.service';
 import { normalizeSkillLabel } from '../../../shared/domain/skill-label';
 import { AUDIT_OUTBOX_WRITER, AuditOutboxWriter } from '../../audit/application/audit-outbox.port';
 import { verifyRuleSetVersion } from '../../policies/domain/rule-set-policy';
+import { dailyNeedRules } from '../domain/shift-plan-policy';
 import {
   assertDraftRevisionForUpdate,
   forkPublishedRevision,
@@ -78,6 +79,62 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
         'schedule.revision.created', 'ScheduleRevision', { revisionNumber: String(initialRevision.revisionNumber) });
       return schedule;
     }, { maxWait: 5_000, timeout: 15_000 });
+  }
+
+  async prepareDraftShifts(organizationId: string, scheduleId: string, revisionId: string, expectedVersion: number, audit: ScheduleRevisionAuditContext) {
+    return this.db.$transaction(async (tx) => {
+      await this.lockSchedule(tx, organizationId, scheduleId);
+      const [schedule, revision, organization, ruleSet] = await Promise.all([
+        tx.schedule.findFirst({ where: { id: scheduleId, organizationId }, select: { departmentId: true } }),
+        tx.scheduleRevision.findFirst({ where: { id: revisionId, scheduleId, organizationId }, include: { _count: { select: { shifts: true } } } }),
+        tx.organization.findFirst({ where: { id: organizationId }, select: { timezone: true } }),
+        tx.ruleSet.findUnique({ where: { organizationId }, select: { id: true, currentVersion: true } }),
+      ]);
+      if (!schedule) throw new NotFoundException('SCHEDULE_NOT_FOUND');
+      if (!revision) throw new NotFoundException('SCHEDULE_REVISION_NOT_FOUND');
+      if (revision.status !== 'DRAFT' || revision.version !== expectedVersion) throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
+      if (revision._count.shifts > 0) throw new ConflictException('SCHEDULE_SHIFTS_ALREADY_PREPARED');
+      if (!organization) throw new NotFoundException('WORKSPACE_NOT_FOUND');
+      const startDate = isoDate(revision.startDate);
+      const endDate = isoDate(revision.endDate);
+      const days = (Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86_400_000 + 1;
+      if (days < 1 || days > 93) throw new BadRequestException('SCHEDULE_GENERATION_RANGE_INVALID');
+      if (!ruleSet || ruleSet.currentVersion < 1) throw new BadRequestException('SCHEDULE_RULESET_REQUIRED');
+      const rulesetVersion = await tx.ruleSetVersion.findFirst({ where: { ruleSetId: ruleSet.id, organizationId, version: ruleSet.currentVersion } });
+      if (!rulesetVersion) throw new BadRequestException('SCHEDULE_RULESET_REQUIRED');
+      try { verifyRuleSetVersion(rulesetVersion); }
+      catch { throw new BadRequestException('SCHEDULE_RULESET_CHECKSUM_INVALID'); }
+
+      const [ruleRows, holidays] = await Promise.all([
+        tx.shiftNeedRule.findMany({ where: { organizationId, active: true, shiftType: { active: true } }, include: { shiftType: { select: { id: true, startMinute: true, durationMinutes: true } } } }),
+        tx.workspaceHoliday.findMany({ where: { organizationId, active: true, date: { gte: revision.startDate, lte: revision.endDate } }, select: { date: true } }),
+      ]);
+      const rules = ruleRows.map((row) => ({ id: row.id, shiftTypeId: row.shiftTypeId, dayType: row.dayType,
+        weekday: row.weekday, requiredCount: row.requiredCount, profession: row.profession,
+        requiredSkillCode: row.requiredSkillCode, active: row.active }));
+      const needs = dailyNeedRules(rules, holidays.map(({ date }) => isoDate(date)), startDate, endDate);
+      if (!needs.length) throw new BadRequestException('SCHEDULE_SHIFT_NEEDS_REQUIRED');
+      const rulesById = new Map(ruleRows.map((row) => [row.id, row]));
+      const rows = needs.map((need) => {
+        const source = rulesById.get(need.ruleId);
+        if (!source) throw new BadRequestException('SCHEDULE_SHIFT_NEED_INVALID');
+        const startsAt = zonedLocalStart(need.localDate, source.shiftType.startMinute, organization.timezone);
+        const endsAt = new Date(startsAt.getTime() + source.shiftType.durationMinutes * 60_000);
+        return { organizationId, scheduleId, revisionId, shiftTypeId: source.shiftTypeId, startsAt, endsAt,
+          requiredCount: need.requiredCount, requiredSkillCode: need.requiredSkillCode };
+      });
+      await tx.shiftInstance.createMany({ data: rows });
+      const updated = await tx.scheduleRevision.updateMany({
+        where: { id: revisionId, scheduleId, organizationId, status: 'DRAFT', version: expectedVersion },
+        data: { rulesetVersionId: rulesetVersion.id, version: { increment: 1 } },
+      });
+      if (updated.count !== 1) throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
+      await tx.schedule.update({ where: { id_organizationId: { id: scheduleId, organizationId } }, data: { version: { increment: 1 } } });
+      await this.appendAudit(tx, audit, organizationId, revisionId, 'schedule.revision.shifts_prepared', 'ScheduleRevision', {
+        shiftCount: String(rows.length), rulesetVersionId: rulesetVersion.id, startDate, endDate,
+      });
+      return { scheduleId, revisionId, status: 'DRAFT', version: expectedVersion + 1, shiftCount: rows.length, rulesetVersionId: rulesetVersion.id };
+    }, { maxWait: 5_000, timeout: 20_000, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
   async getSchedule(organizationId: string, scheduleId: string) {
@@ -877,6 +934,27 @@ function date(value: string): Date {
 
 function isoDate(value: Date): string {
   return value.toISOString().slice(0, 10);
+}
+
+function zonedLocalStart(localDate: string, minuteOfDay: number, timeZone: string): Date {
+  const [year, month, day] = localDate.split('-').map(Number);
+  const target = Date.UTC(year, month - 1, day, Math.floor(minuteOfDay / 60), minuteOfDay % 60);
+  let candidate = target;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(candidate));
+    const get = (key: Intl.DateTimeFormatPartTypes) => Number(parts.find(({ type }) => type === key)?.value);
+    const represented = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'));
+    const correction = represented - candidate;
+    if (correction === 0) break;
+    candidate = target - correction;
+  }
+  const result = new Date(candidate);
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(result);
+  const get = (key: Intl.DateTimeFormatPartTypes) => Number(parts.find(({ type }) => type === key)?.value);
+  if (get('year') !== year || get('month') !== month || get('day') !== day || get('hour') !== Math.floor(minuteOfDay / 60) || get('minute') !== minuteOfDay % 60) {
+    throw new BadRequestException('SCHEDULE_SHIFT_LOCAL_TIME_INVALID');
+  }
+  return result;
 }
 
 function hasIndependentValidation(value: Prisma.JsonValue | null, jobId: string, tenantId: string, scheduleId: string, revisionId: string, snapshotHash: string): boolean {

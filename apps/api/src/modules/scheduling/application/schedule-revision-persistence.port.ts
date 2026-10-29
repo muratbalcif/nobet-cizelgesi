@@ -22,6 +22,7 @@ export interface ScheduleRevisionPatch {
 
 export interface ScheduleRevisionPersistence {
   createSchedule(organizationId: string, input: CreateScheduleInput, audit: ScheduleRevisionAuditContext): Promise<unknown>;
+  prepareDraftShifts(organizationId: string, scheduleId: string, revisionId: string, expectedVersion: number, audit: ScheduleRevisionAuditContext): Promise<unknown>;
   getSchedule(organizationId: string, scheduleId: string): Promise<unknown>;
   listRevisions(organizationId: string, scheduleId: string, page: number, pageSize: number): Promise<unknown>;
   compareRevisions(organizationId: string, scheduleId: string, baseRevisionId: string, targetRevisionId: string): Promise<unknown>;
