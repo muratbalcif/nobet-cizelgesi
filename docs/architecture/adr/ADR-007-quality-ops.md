@@ -1,5 +1,5 @@
 # ADR-007: Quality gates, migrations, backup and observability
-Status: Accepted for implementation plan — 2026-10-28
+Status: Accepted — 2026-10-28. Current gates and unmet operations targets are tracked in `docs/delivery/F2-12-ACCEPTANCE.md`; staging, backup/restore and enforced branch protection remain outstanding.
 
 ## CI mandatory PR gates
 1. pnpm/npm lockfile frozen installation; lint, TypeScript strict compilation, formatting and architecture boundary rules.

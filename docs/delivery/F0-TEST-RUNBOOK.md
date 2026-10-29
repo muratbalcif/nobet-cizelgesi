@@ -14,7 +14,7 @@ CI is not accepted as green until GitHub Actions output confirms success and the
 ```bash
 git checkout feat/healthcare-mvp-foundation
 docker compose up -d postgres redis
-export DATABASE_URL='postgresql://nobet:localdev@127.0.0.1:55433/nobet?schema=public'
+export DATABASE_URL='postgresql://nobet:localdev@127.0.0.1:55434/nobet?schema=public'
 F0_NEW_DB_CONFIRMED=YES bash scripts/f0-verify.sh
 ```
 
@@ -24,7 +24,7 @@ All local test commands will exit nonzero on failure.
 ## API manual smoke (after passing script)
 ```bash
 cd apps/api
-DATABASE_URL='postgresql://nobet:localdev@127.0.0.1:55433/nobet?schema=public' npm run dev
+DATABASE_URL='postgresql://nobet:localdev@127.0.0.1:55434/nobet?schema=public' npm run dev
 # in a second terminal:
 curl -i http://127.0.0.1:3000/v1/health
 curl -i -X POST http://127.0.0.1:3000/v1/auth/register -H 'Content-Type: application/json' -d '{"email":"test-user@example.test","password":"long-test-password-123!"}'

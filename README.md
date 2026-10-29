@@ -6,6 +6,14 @@
 
 Uygulama geliştirmeleri feature dalları ve pull request üzerinden yürütülür.
 
+## Faz 2 teslim ve doğrulama
+
+- Kabul matrisi ve kalan işler: [`docs/delivery/F2-12-ACCEPTANCE.md`](docs/delivery/F2-12-ACCEPTANCE.md)
+- Solver durum özeti: [`docs/delivery/F2-SOLVER-STATUS.md`](docs/delivery/F2-SOLVER-STATUS.md)
+- Scheduling/optimization API: [`docs/api/scheduling-openapi.yaml`](docs/api/scheduling-openapi.yaml)
+- Deployment, environment ve migration rollback: [`docs/operations/F2-DEPLOYMENT-ROLLBACK.md`](docs/operations/F2-DEPLOYMENT-ROLLBACK.md)
+- Gerçek worker E2E/performance test koşumu: [`docs/testing/F2-11-solver-e2e.md`](docs/testing/F2-11-solver-e2e.md)
+
 ## Çizelge üretim worker'ı
 
 GenerationJob durumu PostgreSQL'de tutulur. Redis/BullMQ kuyruğuna yalnızca job, tenant, revision ve snapshot hash kimlikleri gönderilir; personel verisi kuyruk mesajına konmaz. API, snapshot üretimini ve `generation.job.queued` outbox olayını aynı transaction'da kaydeder.

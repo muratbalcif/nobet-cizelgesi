@@ -1,5 +1,5 @@
 # ADR-004: Versioned solver contract and failure taxonomy
-Status: Accepted for implementation plan — 2026-10-28
+Status: Accepted — 2026-10-28. V1/V2 implementation and validation evidence is tracked in `docs/delivery/F2-SOLVER-STATUS.md`.
 
 ## Decision
 NestJS owns validated authoritative input snapshot; worker (Python/OR-Tools CP-SAT) has no direct DB credentials. Use versioned JSON contract initially; queue job references immutable stored snapshot rather than carrying personal data in queue. Both request and output include schemaVersion, jobId, tenantId, scheduleId, revisionId, snapshotHash, rulesetVersionId and solverVersion. Snapshot storage encrypted and TTL-controlled.

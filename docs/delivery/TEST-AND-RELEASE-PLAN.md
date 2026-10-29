@@ -1,5 +1,5 @@
 # Test and Release Plan — Healthcare MVP
-Version 1.1 | 2026-10-28 | Planning artefact — no tests executed yet
+Version 1.1 | 2026-10-28 | Release policy and planned coverage; actual F2 test results are in [F2-12 acceptance report](F2-12-ACCEPTANCE.md). Staging, restore-drill and pilot gates remain open.
 
 ## Test levels / quality gates
 - Static: strict TS, eslint boundary rules, format, dependency and secrets scanning, license review; Prisma format/validate, SQL migration test.

@@ -21,7 +21,7 @@ Date: 2026-10-28
 ```bash
 npm install
 npm run check
-DATABASE_URL='postgresql://nobet:localdev@localhost:55433/nobet?schema=public' npm exec --workspace @nobet/api -- prisma validate
+DATABASE_URL='postgresql://nobet:localdev@localhost:55434/nobet?schema=public' npm exec --workspace @nobet/api -- prisma validate
 ```
 
 Next: finish ARCH-001 reproducible lockfile and validate CI; SEC-001/SEC-002 identity + DB-backed membership + guards and secure Prisma migration, with Postgres integration tests.

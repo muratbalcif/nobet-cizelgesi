@@ -1,5 +1,5 @@
 # ADR-008: Unit-manager-first, self-service workspace
-Status: Accepted as product direction; implementation pending. 2026-10-28.
+Status: Accepted — 2026-10-28. Unit-first MVP implementation evidence is tracked in `docs/delivery/F2-SOLVER-STATUS.md`; verified institution linking remains deferred.
 
 ## Context
 Any healthcare unit manager (birim sorumlusu) should independently prepare their unit roster. Registration must not require a hospital administrator, contract, central institution setup, or hospital IT integration.

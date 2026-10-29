@@ -1,8 +1,10 @@
 openapi: 3.0.3
 info:
   title: Nöbet Çizelgesi Scheduling API
-  version: 1.0.0
-  description: Workspace-scoped schedule creation, solver generation, job tracking, cancellation and revision history.
+  version: 1.1.0
+  license:
+    name: Proprietary
+  description: Workspace-scoped schedule creation, solver generation, job tracking, retry/cancellation and revision history. COMPLETED means solver output passed independent hard-rule validation; it does not itself persist assignments or publish a revision.
 servers:
   - url: /v1
 security:
@@ -32,6 +34,8 @@ paths:
         '201': { description: Schedule with its initial draft revision }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Workspace or department is not available to this actor }
+        '409': { description: Schedule conflicts with current workspace state }
   /workspaces/{workspaceId}/schedules/{scheduleId}/generate:
     post:
       operationId: generateSchedule
@@ -53,36 +57,71 @@ paths:
                 expectedVersion: { type: integer, minimum: 1 }
                 idempotencyKey: { type: string, format: uuid, description: Reuse the key to safely replay a request }
       responses:
-        '201': { description: Queued generation job and immutable snapshot hash }
+        '201':
+          description: Queued generation job and immutable snapshot hash
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GenerationJob' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { description: Schedule, revision, or ruleset is not available in this workspace }
+        '404': { description: 'Schedule, revision, or ruleset is not available in this workspace' }
         '409': { description: Stale revision version or idempotency key reused for another resource }
-  /workspaces/{workspaceId}/generation-jobs/{jobId}:
+  /workspaces/{workspaceId}/schedules/{scheduleId}/revisions/{revisionId}/generation-jobs/{jobId}:
     get:
       operationId: getGenerationJob
       summary: Read a generation job in the authorized workspace
       tags: [Optimization]
       parameters:
         - $ref: '#/components/parameters/workspaceId'
+        - $ref: '#/components/parameters/scheduleId'
+        - $ref: '#/components/parameters/revisionId'
         - $ref: '#/components/parameters/jobId'
       responses:
-        '200': { description: Generation job status, progress and result }
+        '200':
+          description: Generation job status, progress and validated result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GenerationJob' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { description: Job does not exist in this workspace }
-  /workspaces/{workspaceId}/generation-jobs/{jobId}/cancel:
+  /workspaces/{workspaceId}/schedules/{scheduleId}/revisions/{revisionId}/generation-jobs/{jobId}/cancel:
     post:
       operationId: cancelGenerationJob
       summary: Cancel a queued or running generation job
       tags: [Optimization]
       parameters:
         - $ref: '#/components/parameters/workspaceId'
+        - $ref: '#/components/parameters/scheduleId'
+        - $ref: '#/components/parameters/revisionId'
         - $ref: '#/components/parameters/jobId'
       responses:
-        '201': { description: Cancelled job; matching generating revision is returned to draft }
+        '201':
+          description: Cancelled job; matching generating revision returns to draft
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GenerationJob' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { description: Job does not exist in this workspace }
         '409': { description: Job is no longer cancellable }
+  /workspaces/{workspaceId}/schedules/{scheduleId}/revisions/{revisionId}/generation-jobs/{jobId}/retry:
+    post:
+      operationId: retryGenerationJob
+      summary: Retry a failed job while its target revision remains current
+      tags: [Optimization]
+      parameters:
+        - $ref: '#/components/parameters/workspaceId'
+        - $ref: '#/components/parameters/scheduleId'
+        - $ref: '#/components/parameters/revisionId'
+        - $ref: '#/components/parameters/jobId'
+      responses:
+        '201':
+          description: Job requeued with a revision-scoped delivery ID
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GenerationJob' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Job does not exist in this workspace }
+        '409': { description: Job is not retryable or has exhausted its attempts }
   /workspaces/{workspaceId}/schedules/{scheduleId}/revisions:
     get:
       operationId: listScheduleRevisions
@@ -118,6 +157,11 @@ components:
       name: scheduleId
       required: true
       schema: { type: string, format: uuid }
+    revisionId:
+      in: path
+      name: revisionId
+      required: true
+      schema: { type: string, format: uuid }
     jobId:
       in: path
       name: jobId
@@ -136,3 +180,26 @@ components:
               correlationId: { type: string, format: uuid }
     Forbidden:
       description: Workspace membership or role does not grant the required permission
+  schemas:
+    GenerationJob:
+      type: object
+      required: [jobId, tenantId, scheduleId, revisionId, snapshotHash, status, progress, attempts, maxAttempts, timeoutSeconds, idempotencyKey, correlationId]
+      properties:
+        jobId: { type: string, format: uuid }
+        tenantId: { type: string, format: uuid }
+        scheduleId: { type: string, format: uuid }
+        revisionId: { type: string, format: uuid }
+        snapshotHash: { type: string, pattern: '^sha256:' }
+        status: { type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED] }
+        progress: { type: integer, minimum: 0, maximum: 100 }
+        attempts: { type: integer, minimum: 0 }
+        maxAttempts: { type: integer, minimum: 1 }
+        timeoutSeconds: { type: integer, minimum: 1 }
+        idempotencyKey: { type: string, format: uuid }
+        errorCode: { type: string, nullable: true }
+        correlationId: { type: string }
+        result: { type: object, nullable: true, additionalProperties: true }
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: string, nullable: true, format: date-time }
+        completedAt: { type: string, nullable: true, format: date-time }
+        cancelledAt: { type: string, nullable: true, format: date-time }

@@ -19,7 +19,7 @@ From repo root with Node 22, Postgres 16 and npm:
 1. npm install
 2. npm exec --workspace @nobet/api -- prisma generate
 3. docker compose up -d postgres redis
-4. Set DATABASE_URL=postgresql://nobet:localdev@localhost:55433/nobet?schema=public
+4. Set DATABASE_URL=postgresql://nobet:localdev@localhost:55434/nobet?schema=public (the compose host port is 55434; use a disposable database for migration tests).
 5. npm exec --workspace @nobet/api -- prisma migrate deploy
 6. npm run check:boundaries && npm run typecheck && npm run build && npm run test:unit
 7. npm run test:integration --workspace @nobet/api

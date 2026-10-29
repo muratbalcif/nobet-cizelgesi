@@ -1,5 +1,5 @@
 # Implementation Backlog — Healthcare MVP
-Version 1.2 | 2026-10-28 | All items are TODO (not implemented)
+Version 1.2 | 2026-10-28 | Scope and acceptance definitions; not a live status dashboard. See [F2 delivery status](F2-SOLVER-STATUS.md) and [F2-12 acceptance report](F2-12-ACCEPTANCE.md) for verified implementation evidence.
 Priority P0 critical foundation, P1 MVP capability, P2 pilot launch/quality, P3 post-MVP. Dependencies refer to IDs. Estimates are **relative points** for prioritization, not delivery promises. Acceptance is required before moving to Done.
 
 ## Phase F0 — Architecture, reproducible bootstrap, security foundations
