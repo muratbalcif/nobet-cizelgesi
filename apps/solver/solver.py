@@ -1,0 +1,190 @@
+"""Pure solver boundary. No database or network access.
+
+Input/output schemaVersion 1.0; UTC ISO timestamps; half-open intervals.
+Never imply external unit coverage was independently verified.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import time
+from datetime import datetime, timezone
+from typing import Any
+
+VERSION = "ortools-cpsat-v1"
+STATUSES = {"OPTIMAL", "FEASIBLE", "INFEASIBLE", "UNKNOWN", "INVALID_INPUT", "ENGINE_ERROR"}
+
+
+def parse_instant(value: str) -> datetime:
+    if not isinstance(value, str) or not value.endswith("Z"):
+        raise ValueError("DATETIME_MUST_BE_UTC")
+    result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if result.tzinfo is None or result.utcoffset() != timezone.utc.utcoffset(result):
+        raise ValueError("DATETIME_MUST_BE_UTC")
+    return result
+
+
+def overlaps(start_a: datetime, end_a: datetime, start_b: datetime, end_b: datetime) -> bool:
+    return start_a < end_b and start_b < end_a
+
+
+def response(data: dict, status: str, assignments: list | None = None, diagnostics: list | None = None,
+             objective: dict | None = None, runtime_ms: int = 0) -> dict:
+    return {
+        "schemaVersion": "1.0", "jobId": data.get("jobId", ""),
+        "snapshotHash": data.get("snapshotHash", ""),
+        "solverVersion": VERSION, "status": status,
+        "assignments": assignments or [],
+        "objective": objective or {"value": 0, "components": {}},
+        "diagnostics": diagnostics or [], "runtimeMs": runtime_ms, "seed": data.get("seed", 0),
+    }
+
+
+def _validate(data: dict) -> tuple[list, list, dict, dict, int, int]:
+    if not isinstance(data, dict) or data.get("schemaVersion") != "1.0":
+        raise ValueError("UNSUPPORTED_SCHEMA_VERSION")
+    for key in ("jobId", "tenantId", "scheduleId", "revisionId", "snapshotHash", "rulesetVersionId"):
+        if not isinstance(data.get(key), str) or not data[key].strip():
+            raise ValueError("MISSING_" + key.upper())
+    if not isinstance(data.get("employees"), list) or not isinstance(data.get("shifts"), list):
+        raise ValueError("EMPLOYEES_AND_SHIFTS_REQUIRED")
+    if not isinstance(data.get("approvedAbsences", []), list):
+        raise ValueError("ABSENCES_REQUIRED")
+    if not isinstance(data.get("lockedAssignments", []), list):
+        raise ValueError("LOCKED_ASSIGNMENTS_REQUIRED")
+    seed = data.get("seed", 42)
+    limit = data.get("timeLimitSeconds", 30)
+    if type(seed) is not int or seed < 0 or seed > 2147483647:
+        raise ValueError("INVALID_SEED")
+    if type(limit) is not int or limit < 1 or limit > 300:
+        raise ValueError("INVALID_TIME_LIMIT")
+    employees = data["employees"]
+    shifts = data["shifts"]
+    if len(employees) > 1000 or len(shifts) > 5000:
+        raise ValueError("INPUT_TOO_LARGE")
+    people = {}
+    for p in employees:
+        if not isinstance(p, dict) or not isinstance(p.get("id"), str) or not p["id"]:
+            raise ValueError("INVALID_EMPLOYEE")
+        if p["id"] in people:
+            raise ValueError("DUPLICATE_EMPLOYEE")
+        if not isinstance(p.get("skillCodes", []), list) or not all(isinstance(s, str) for s in p.get("skillCodes", [])):
+            raise ValueError("INVALID_SKILLS")
+        people[p["id"]] = p
+    windows = {}
+    for s in shifts:
+        if not isinstance(s, dict) or not isinstance(s.get("id"), str) or not s["id"]:
+            raise ValueError("INVALID_SHIFT")
+        if s["id"] in windows:
+            raise ValueError("DUPLICATE_SHIFT")
+        begin, end = parse_instant(s.get("startsAt")), parse_instant(s.get("endsAt"))
+        if end <= begin:
+            raise ValueError("INVALID_SHIFT_INTERVAL")
+        count = s.get("requiredCount")
+        if type(count) is not int or count < 0 or count > len(employees):
+            raise ValueError("INVALID_REQUIRED_COUNT")
+        skill = s.get("skillCode")
+        if skill is not None and not isinstance(skill, str):
+            raise ValueError("INVALID_SKILL_CODE")
+        windows[s["id"]] = (begin, end)
+    absences = {}
+    for a in data.get("approvedAbsences", []):
+        if not isinstance(a, dict) or a.get("employeeId") not in people:
+            raise ValueError("UNKNOWN_ABSENCE_EMPLOYEE")
+        begin, end = parse_instant(a.get("startsAt")), parse_instant(a.get("endsAt"))
+        if end <= begin:
+            raise ValueError("INVALID_ABSENCE_INTERVAL")
+        absences.setdefault(a["employeeId"], []).append((begin, end))
+    for locked in data.get("lockedAssignments", []):
+        if not isinstance(locked, dict) or locked.get("employeeId") not in people or locked.get("shiftId") not in windows:
+            raise ValueError("INVALID_LOCKED_ASSIGNMENT")
+    return employees, shifts, people, windows, seed, limit
+
+
+def solve(data: dict) -> dict:
+    started = time.monotonic()
+    try:
+        employees, shifts, people, windows, seed, limit = _validate(data)
+        from ortools.sat.python import cp_model
+
+        model = cp_model.CpModel()
+        absences = {}
+        for a in data.get("approvedAbsences", []):
+            absences.setdefault(a["employeeId"], []).append(
+                (parse_instant(a["startsAt"]), parse_instant(a["endsAt"])))
+        locked = {(a["employeeId"], a["shiftId"]) for a in data.get("lockedAssignments", [])}
+        variables = {}
+        for p in employees:
+            for shift in shifts:
+                key = (p["id"], shift["id"])
+                begin, end = windows[shift["id"]]
+                eligible = p.get("eligible", True) is True
+                eligible = eligible and (not shift.get("skillCode") or shift["skillCode"] in p.get("skillCodes", []))
+                eligible = eligible and not any(overlaps(begin, end, a, b) for a, b in absences.get(p["id"], []))
+                if key in locked and not eligible:
+                    return response(data, "INFEASIBLE", diagnostics=[{"code": "LOCKED_ASSIGNMENT_INELIGIBLE", "employeeId": p["id"], "shiftId": shift["id"]}])
+                v = model.NewBoolVar("d_" + str(len(variables)))
+                variables[key] = v
+                if not eligible:
+                    model.Add(v == 0)
+                if key in locked:
+                    model.Add(v == 1)
+
+        for shift in shifts:
+            model.Add(sum(variables[p["id"], shift["id"]] for p in employees) == shift["requiredCount"])
+
+        min_rest = data.get("minimumRestMinutes", 0)
+        if type(min_rest) is not int or min_rest < 0 or min_rest > 7 * 24 * 60:
+            raise ValueError("INVALID_MINIMUM_REST")
+        for p in employees:
+            for i, left in enumerate(shifts):
+                la, lb = windows[left["id"]]
+                for right in shifts[i + 1:]:
+                    ra, rb = windows[right["id"]]
+                    gap_seconds = (ra - lb).total_seconds() if lb <= ra else (la - rb).total_seconds() if rb <= la else -1
+                    if gap_seconds < min_rest * 60:
+                        model.Add(variables[p["id"], left["id"]] + variables[p["id"], right["id"]] <= 1)
+
+        # First objective: balance number of assigned shifts among eligible personnel.
+        # Advanced FTE/night/weekend/historical fairness belongs to SOLVER-003.
+        if employees and shifts:
+            load = [sum(variables[p["id"], s["id"]] for s in shifts) for p in employees]
+            highest = model.NewIntVar(0, len(shifts), "max_load")
+            lowest = model.NewIntVar(0, len(shifts), "min_load")
+            model.AddMaxEquality(highest, load)
+            model.AddMinEquality(lowest, load)
+            model.Minimize(highest - lowest)
+
+        worker = cp_model.CpSolver()
+        worker.parameters.max_time_in_seconds = float(limit)
+        worker.parameters.random_seed = seed
+        worker.parameters.num_search_workers = 1
+        status = worker.Solve(model)
+        elapsed = int((time.monotonic() - started) * 1000)
+        if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            assignments = [{"employeeId": pid, "shiftId": sid} for (pid, sid), v in variables.items() if worker.Value(v)]
+            return response(data, "OPTIMAL" if status == cp_model.OPTIMAL else "FEASIBLE",
+                            assignments=assignments, objective={"value": worker.ObjectiveValue(), "components": {"loadSpread": worker.ObjectiveValue()}},
+                            runtime_ms=elapsed)
+        if status == cp_model.INFEASIBLE:
+            return response(data, "INFEASIBLE", diagnostics=[{"code": "NO_FEASIBLE_ASSIGNMENT"}], runtime_ms=elapsed)
+        return response(data, "UNKNOWN", diagnostics=[{"code": "SOLVER_NO_FEASIBLE_RESULT_WITHIN_LIMIT"}], runtime_ms=elapsed)
+    except (KeyError, ValueError, TypeError) as exc:
+        return response(data if isinstance(data, dict) else {}, "INVALID_INPUT", diagnostics=[{"code": str(exc)}], runtime_ms=int((time.monotonic() - started) * 1000))
+    except Exception:
+        # No employee names, secrets or raw snapshots in public diagnostics.
+        return response(data if isinstance(data, dict) else {}, "ENGINE_ERROR", diagnostics=[{"code": "ENGINE_ERROR"}], runtime_ms=int((time.monotonic() - started) * 1000))
+
+
+def main() -> int:
+    try:
+        payload = json.load(sys.stdin)
+        result = solve(payload)
+    except (ValueError, TypeError, json.JSONDecodeError):
+        result = response({}, "INVALID_INPUT", diagnostics=[{"code": "INVALID_JSON"}])
+    sys.stdout.write(json.dumps(result, separators=(",", ":")) + "\n")
+    return 0 if result["status"] not in ("INVALID_INPUT", "ENGINE_ERROR") else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
