@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, ScheduleRevisionStatus as PrismaRevisionStatus, ScheduleStatus as PrismaScheduleStatus } from '@prisma/client';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../shared/database/prisma.service';
 import { normalizeSkillLabel } from '../../../shared/domain/skill-label';
 import { AUDIT_OUTBOX_WRITER, AuditOutboxWriter } from '../../audit/application/audit-outbox.port';
@@ -13,9 +13,11 @@ import {
 } from '../domain/schedule-aggregate';
 import { assertMinimumRest, assertNoOverlappingDuty } from '../domain/assignment-policy';
 import { ShiftInterval } from '../domain/shift-interval';
-import { verifiedSolverAssignments } from '../domain/schedule-calendar';
+import { localCalendarDate, verifiedSolverAssignments } from '../domain/schedule-calendar';
 import { ScheduleRevisionStatus } from '../domain/schedule-status';
 import { ScheduleAssignmentCommand } from '../domain/schedule-assignment';
+import { compareScheduleRevisions, RevisionDiffSnapshot } from '../domain/schedule-revision-diff';
+import { PublicationCandidate, validateScheduleForPublication } from '../domain/schedule-publication-policy';
 import {
   CreateScheduleInput,
   ScheduleRevisionAuditContext,
@@ -29,6 +31,15 @@ const revisionInclude = {
     orderBy: { startsAt: 'asc' as const },
   },
 };
+
+const revisionHistoryInclude = {
+  ...revisionInclude,
+  parentRevision: { include: revisionInclude },
+  solverInputSnapshots: { orderBy: { createdAt: 'desc' as const }, take: 1, select: { jobId: true, snapshotHash: true } },
+  generationJobs: { orderBy: { createdAt: 'desc' as const }, take: 1, select: { jobId: true, snapshotHash: true } },
+} satisfies Prisma.ScheduleRevisionInclude;
+
+type RevisionHistoryRow = Prisma.ScheduleRevisionGetPayload<{ include: typeof revisionHistoryInclude }>;
 
 @Injectable()
 export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersistence {
@@ -62,6 +73,9 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
         include: { revisions: { include: revisionInclude } },
       });
       await this.appendAudit(tx, audit, organizationId, schedule.id, 'schedule.created', 'Schedule', { departmentId: department.id });
+      const initialRevision = schedule.revisions[0];
+      if (initialRevision) await this.appendAudit(tx, { ...audit, eventId: randomUUID() }, organizationId, initialRevision.id,
+        'schedule.revision.created', 'ScheduleRevision', { revisionNumber: String(initialRevision.revisionNumber) });
       return schedule;
     }, { maxWait: 5_000, timeout: 15_000 });
   }
@@ -89,15 +103,62 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
         orderBy: { revisionNumber: 'desc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
-        select: {
-          id: true, organizationId: true, scheduleId: true, revisionNumber: true, parentRevisionId: true,
-          status: true, version: true, startDate: true, endDate: true, rulesetVersionId: true, createdAt: true, publishedAt: true,
-        },
+        include: revisionHistoryInclude,
       }),
     ]);
+    const revisionIds = items.map(({ id }) => id);
+    const events = await this.db.auditEvent.findMany({
+      where: { organizationId, OR: [
+        { aggregateType: 'ScheduleRevision', aggregateId: { in: revisionIds } },
+        { aggregateType: 'Schedule', aggregateId: scheduleId, action: 'schedule.created' },
+      ] },
+      orderBy: { createdAt: 'asc' }, select: { aggregateId: true, aggregateType: true, action: true, actorId: true },
+    });
+    const byRevision = new Map<string, typeof events>();
+    for (const event of events) if (event.aggregateType === 'ScheduleRevision') {
+      byRevision.set(event.aggregateId, [...(byRevision.get(event.aggregateId) ?? []), event]);
+    }
+    const scheduleCreator = events.find(({ aggregateType, aggregateId, action }) => aggregateType === 'Schedule' && aggregateId === scheduleId && action === 'schedule.created')?.actorId ?? null;
     return {
-      items,
+      items: items.map((item) => ({
+        id: item.id,
+        scheduleId: item.scheduleId,
+        revisionNumber: item.revisionNumber,
+        parentRevisionId: item.parentRevisionId,
+        status: item.status,
+        version: item.version,
+        startDate: item.startDate,
+        endDate: item.endDate,
+        rulesetVersionId: item.rulesetVersionId,
+        ...this.revisionMetadata(item, byRevision.get(item.id) ?? [], scheduleCreator),
+        changeSummary: compareScheduleRevisions(item.parentRevision ?? { shifts: [] }, item).summary,
+      })),
       pagination: { page, pageSize, totalItems, totalPages: Math.ceil(totalItems / pageSize) },
+    };
+  }
+
+  async compareRevisions(organizationId: string, scheduleId: string, baseRevisionId: string, targetRevisionId: string) {
+    const schedule = await this.db.schedule.findFirst({ where: { id: scheduleId, organizationId }, select: { id: true } });
+    if (!schedule) throw new NotFoundException('SCHEDULE_NOT_FOUND');
+    const [base, target] = await Promise.all([
+      this.db.scheduleRevision.findFirst({ where: { id: baseRevisionId, scheduleId, organizationId }, include: revisionHistoryInclude }),
+      this.db.scheduleRevision.findFirst({ where: { id: targetRevisionId, scheduleId, organizationId }, include: revisionHistoryInclude }),
+    ]);
+    if (!base || !target) throw new NotFoundException('SCHEDULE_REVISION_NOT_FOUND');
+    const auditEvents = await this.db.auditEvent.findMany({
+      where: { organizationId, OR: [
+        { aggregateType: 'ScheduleRevision', aggregateId: { in: [base.id, target.id] } },
+        { aggregateType: 'Schedule', aggregateId: scheduleId, action: 'schedule.created' },
+      ] },
+      orderBy: { createdAt: 'asc' }, select: { aggregateId: true, action: true, actorId: true },
+    });
+    const eventsById = new Map<string, typeof auditEvents>();
+    for (const event of auditEvents) if (event.action !== 'schedule.created') eventsById.set(event.aggregateId, [...(eventsById.get(event.aggregateId) ?? []), event]);
+    const scheduleCreator = auditEvents.find(({ action, aggregateId }) => action === 'schedule.created' && aggregateId === scheduleId)?.actorId ?? null;
+    return {
+      baseRevision: this.revisionMetadata(base, eventsById.get(base.id) ?? [], scheduleCreator),
+      targetRevision: this.revisionMetadata(target, eventsById.get(target.id) ?? [], scheduleCreator),
+      ...compareScheduleRevisions(base, target),
     };
   }
 
@@ -140,6 +201,7 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
           await tx.shiftInstance.createMany({
             data: source.shifts.map((shift) => ({
               id: newShiftIds.get(shift.id)!,
+              logicalShiftId: shift.logicalShiftId,
               organizationId,
               scheduleId,
               revisionId: created.id,
@@ -391,6 +453,7 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
   }
 
   async transitionRevision(organizationId: string, scheduleId: string, revisionId: string, expectedVersion: number, status: ScheduleRevisionStatus, audit: ScheduleRevisionAuditContext) {
+    if (String(status) === 'PUBLISHED') throw new ConflictException('SCHEDULE_PUBLISH_ENDPOINT_REQUIRED');
     return this.db.$transaction(async (tx) => {
       await this.lockSchedule(tx, organizationId, scheduleId);
       const [schedule, current] = await Promise.all([
@@ -436,6 +499,153 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
     }, { maxWait: 5_000, timeout: 15_000 });
   }
 
+  async publishRevision(organizationId: string, scheduleId: string, revisionId: string, expectedVersion: number, idempotencyKey: string, audit: ScheduleRevisionAuditContext) {
+    try {
+      return await this.db.$transaction(async (tx) => {
+        await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${organizationId}:schedule-publish:${idempotencyKey}`}, 0)) IS NULL AS locked`);
+        const replay = await tx.auditEvent.findFirst({
+          where: { organizationId, action: 'schedule.revision.published', payload: { path: ['idempotencyKey'], equals: idempotencyKey } },
+          select: { aggregateId: true },
+        });
+        if (replay) {
+          if (replay.aggregateId !== revisionId) throw new ConflictException('SCHEDULE_PUBLISH_IDEMPOTENCY_KEY_REUSED');
+          const alreadyPublished = await tx.scheduleRevision.findFirst({ where: { id: revisionId, scheduleId, organizationId, status: 'PUBLISHED' }, include: revisionInclude });
+          if (!alreadyPublished) throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
+          return alreadyPublished;
+        }
+
+        await this.lockSchedule(tx, organizationId, scheduleId);
+        const schedule = await tx.schedule.findFirst({ where: { id: scheduleId, organizationId }, select: { id: true, departmentId: true } });
+        if (!schedule) throw new NotFoundException('SCHEDULE_NOT_FOUND');
+        const revision = await tx.scheduleRevision.findFirst({
+          where: { id: revisionId, scheduleId, organizationId },
+          include: { shifts: { include: { shiftType: true, assignments: true }, orderBy: { startsAt: 'asc' } } },
+        });
+        if (!revision) throw new NotFoundException('SCHEDULE_REVISION_NOT_FOUND');
+        if (revision.status !== 'READY' || revision.version !== expectedVersion) throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
+        if (!revision.rulesetVersionId) throw new ConflictException('SCHEDULE_RULESET_REQUIRED');
+        const rulesetRow = await tx.ruleSetVersion.findFirst({ where: { id: revision.rulesetVersionId, organizationId },
+          select: { id: true, version: true, schemaVersion: true, checksum: true, snapshot: true,
+            ruleSet: { select: { currentVersion: true } } } });
+        if (!rulesetRow) throw new ConflictException('SCHEDULE_RULESET_INVALID');
+        if (rulesetRow.version !== rulesetRow.ruleSet.currentVersion) throw new ConflictException('SCHEDULE_RULESET_STALE');
+        let ruleset: ReturnType<typeof verifyRuleSetVersion>;
+        try { ruleset = verifyRuleSetVersion(rulesetRow); } catch { throw new ConflictException('SCHEDULE_RULESET_INVALID'); }
+        if (!revision.shifts.length) throw new ConflictException('SCHEDULE_REVISION_EMPTY');
+
+        const latestJob = await tx.generationJob.findFirst({ where: { organizationId, scheduleId, revisionId },
+          orderBy: [{ createdAt: 'desc' }, { jobId: 'desc' }],
+          select: { jobId: true, snapshotHash: true, sourceRevisionVersion: true, result: true, status: true } });
+        let solverProjection: ReturnType<typeof verifiedSolverAssignments>;
+        if (latestJob) {
+          solverProjection = await this.currentSolverProjection(tx, organizationId, scheduleId, revision);
+          if (latestJob.status !== 'COMPLETED' || !solverProjection) throw new ConflictException('SCHEDULE_SOLVER_RESULT_NOT_VALIDATED');
+          this.assertNoUnverifiedExternalWarning(solverProjection);
+        }
+
+        const storedAssignments = revision.shifts.flatMap((shift) => shift.assignments.map((assignment) => ({
+          employeeId: assignment.employeeId, shiftId: shift.id, source: assignment.source,
+        })));
+        const candidateAssignments = solverProjection?.assignments ?? storedAssignments;
+        const employeeIds = [...new Set(candidateAssignments.map(({ employeeId }) => employeeId))];
+        const starts = revision.shifts.map(({ startsAt }) => startsAt.getTime());
+        const ends = revision.shifts.map(({ endsAt }) => endsAt.getTime());
+        const minimumStart = new Date(Math.min(...starts));
+        const maximumEnd = new Date(Math.max(...ends));
+        const historicalFrom = new Date(minimumStart.getTime() - 14 * 86_400_000);
+        const historicalUntil = new Date(maximumEnd.getTime() + 14 * 86_400_000);
+        const revisionEndExclusive = new Date(revision.endDate.getTime()); revisionEndExclusive.setUTCDate(revisionEndExclusive.getUTCDate() + 1);
+        const [organization, employees, rules, holidays, approvedRows, unavailableRows, publishedRows, temporaryRows] = await Promise.all([
+          tx.organization.findFirst({ where: { id: organizationId }, select: { timezone: true } }),
+          tx.employee.findMany({ where: { organizationId, id: { in: employeeIds } }, include: { skills: { select: { code: true } } } }),
+          tx.shiftNeedRule.findMany({ where: { organizationId, active: true, shiftTypeId: { in: revision.shifts.map(({ shiftTypeId }) => shiftTypeId) } },
+            select: { shiftTypeId: true, dayType: true, weekday: true, requiredCount: true, profession: true, requiredSkillCode: true } }),
+          tx.workspaceHoliday.findMany({ where: { organizationId, active: true, date: { gte: revision.startDate, lt: revisionEndExclusive } }, select: { date: true } }),
+          tx.leaveRequest.findMany({ where: { organizationId, employeeId: { in: employeeIds }, status: 'APPROVED', startsAt: { lt: maximumEnd }, endsAt: { gt: minimumStart } }, select: { employeeId: true, startsAt: true, endsAt: true } }),
+          tx.availability.findMany({ where: { organizationId, employeeId: { in: employeeIds }, kind: 'UNAVAILABLE', startsAt: { lt: maximumEnd }, endsAt: { gt: minimumStart } }, select: { employeeId: true, startsAt: true, endsAt: true } }),
+          tx.assignment.findMany({ where: { organizationId, employeeId: { in: employeeIds }, revision: { organizationId, scheduleId: { not: scheduleId }, status: 'PUBLISHED' },
+            shift: { startsAt: { lt: historicalUntil }, endsAt: { gt: historicalFrom } } }, select: { employeeId: true, shift: { select: { startsAt: true, endsAt: true } } } }),
+          tx.temporaryStaffingRequest.findMany({ where: { organizationId, status: { in: ['UNVERIFIED_EXTERNAL', 'MANUALLY_CONFIRMED'] }, startsAt: { lt: maximumEnd }, endsAt: { gt: minimumStart } },
+            select: { startsAt: true, endsAt: true, status: true } }),
+        ]);
+        if (!organization) throw new NotFoundException('WORKSPACE_NOT_FOUND');
+
+        const holidayDates = new Set(holidays.map(({ date }) => date.toISOString().slice(0, 10)));
+        const publicationShifts = revision.shifts.map((shift) => {
+          if (shift.startsAt < revision.startDate || shift.startsAt >= revisionEndExclusive) throw new ConflictException('SCHEDULE_SHIFT_OUTSIDE_REVISION');
+          if (!shift.shiftType.active) throw new ConflictException('SCHEDULE_SHIFT_TYPE_INACTIVE');
+          const localDate = localCalendarDate(shift.startsAt, organization.timezone);
+          const weekday = new Date(`${localDate}T00:00:00.000Z`).getUTCDay();
+          const holiday = holidayDates.has(localDate);
+          const dayType = holiday ? 'HOLIDAY' : weekday === 0 || weekday === 6 ? 'WEEKEND' : 'WEEKDAY';
+          const matching = (type: 'WEEKDAY' | 'WEEKEND' | 'HOLIDAY') => rules.filter((rule) => rule.shiftTypeId === shift.shiftTypeId
+            && rule.dayType === type && (rule.weekday === null || rule.weekday === weekday)
+            && (rule.requiredSkillCode === null || rule.requiredSkillCode === shift.requiredSkillCode));
+          let applicable = matching(dayType);
+          if (holiday && !applicable.length) applicable = matching(weekday === 0 || weekday === 6 ? 'WEEKEND' : 'WEEKDAY');
+          const sameQualification = applicable.filter((rule) => rule.requiredSkillCode === shift.requiredSkillCode);
+          if (!sameQualification.length || !sameQualification.some((rule) => rule.requiredCount === shift.requiredCount)) {
+            throw new ConflictException('SCHEDULE_SHIFT_NEED_CHANGED');
+          }
+          const professions = [...new Set(sameQualification.map(({ profession }) => profession))];
+          if (professions.length !== 1) throw new ConflictException('SCHEDULE_SHIFT_PROFESSION_AMBIGUOUS');
+          const localHour = Number(new Intl.DateTimeFormat('en', { timeZone: organization.timezone, hour: '2-digit', hourCycle: 'h23' }).format(shift.startsAt));
+          return { id: shift.id, startsAt: shift.startsAt, endsAt: shift.endsAt, localDate,
+            period: shift.shiftType.period ?? (localHour >= 19 || localHour < 7 ? 'NIGHT' as const : 'DAY' as const),
+            profession: professions[0]!, requiredCount: shift.requiredCount, requiredSkillCode: shift.requiredSkillCode };
+        });
+        if (temporaryRows.some((period) => revision.shifts.some((shift) => shift.startsAt < period.endsAt && period.startsAt < shift.endsAt))) {
+          throw new ConflictException('SCHEDULE_UNVERIFIED_EXTERNAL_STAFFING');
+        }
+
+        const dutyLocalDate = (shift: { startsAt: Date }) => localCalendarDate(shift.startsAt, organization.timezone);
+        const publicationInput: PublicationCandidate = {
+          policy: ruleset.snapshot,
+          employees: employees.map((employee) => ({ id: employee.id, active: employee.active, profession: employee.profession,
+            fte: Number(employee.fte), skills: employee.skills.map(({ code }) => code) })),
+          shifts: publicationShifts,
+          assignments: candidateAssignments,
+          approvedAbsences: approvedRows,
+          unavailablePeriods: unavailableRows,
+          publishedDuties: publishedRows.map(({ employeeId, shift }) => ({ employeeId, startsAt: shift.startsAt, endsAt: shift.endsAt, localDate: dutyLocalDate(shift) })),
+        };
+        const violations = validateScheduleForPublication(publicationInput);
+        if (violations.length) throw new ConflictException('SCHEDULE_HARD_RULES_FAILED');
+
+        if (solverProjection) {
+          const storedSourceByPair = new Map(storedAssignments.map(({ employeeId, shiftId, source }) => [`${employeeId}\0${shiftId}`, source]));
+          await tx.assignment.deleteMany({ where: { organizationId, revisionId } });
+          await tx.assignment.createMany({ data: candidateAssignments.map(({ employeeId, shiftId }) => ({ organizationId, revisionId, shiftId, employeeId,
+            source: storedSourceByPair.get(`${employeeId}\0${shiftId}`) === 'MANUAL' ? 'MANUAL' : 'GENERATED' })) });
+        }
+
+        const changed = await tx.scheduleRevision.updateMany({ where: { id: revisionId, scheduleId, organizationId, status: 'READY', version: expectedVersion },
+          data: { status: 'PUBLISHED', version: { increment: 1 }, publishedAt: new Date() } });
+        if (changed.count !== 1) throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
+        await tx.schedule.update({ where: { id_organizationId: { id: scheduleId, organizationId } },
+          data: { status: 'PUBLISHED', currentPublishedRevisionId: revisionId, startDate: revision.startDate, endDate: revision.endDate, version: { increment: 1 } } });
+        await this.appendAudit(tx, { ...audit, eventId: publishEventId(organizationId, idempotencyKey) }, organizationId, revisionId, 'schedule.revision.published', 'ScheduleRevision', {
+          fromStatus: 'READY', toStatus: 'PUBLISHED', version: String(expectedVersion + 1), idempotencyKey,
+          rulesetVersionId: rulesetRow.id, generationJobId: latestJob?.jobId ?? '', snapshotHash: latestJob?.snapshotHash ?? '',
+          officialAdministrativeApproval: 'NOT_ASSERTED',
+        });
+        return tx.scheduleRevision.findUniqueOrThrow({ where: { id: revisionId }, include: revisionInclude });
+      }, { maxWait: 5_000, timeout: 20_000, isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) {
+      if (isPrismaError(error, 'P2002') || isPrismaError(error, 'P2034')) {
+        const committedEvent = await this.db.auditEvent.findUnique({ where: { eventId: publishEventId(organizationId, idempotencyKey) },
+          select: { organizationId: true, action: true, aggregateId: true } });
+        if (committedEvent) {
+          if (committedEvent.organizationId !== organizationId || committedEvent.action !== 'schedule.revision.published'
+            || committedEvent.aggregateId !== revisionId) throw new ConflictException('SCHEDULE_PUBLISH_IDEMPOTENCY_KEY_REUSED');
+          const replay = await this.db.scheduleRevision.findFirst({ where: { id: revisionId, scheduleId, organizationId, status: 'PUBLISHED' }, include: revisionInclude });
+          if (replay) return replay;
+        }
+      }
+      this.mapDomainError(error);
+    }
+  }
+
   private toState(revision: {
     id: string; scheduleId: string; organizationId: string; revisionNumber: number;
     status: PrismaRevisionStatus; version: number; startDate: Date; endDate: Date;
@@ -449,6 +659,27 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
       version: revision.version,
       startDate: isoDate(revision.startDate),
       endDate: isoDate(revision.endDate),
+    };
+  }
+
+  private revisionMetadata(
+    revision: RevisionHistoryRow,
+    auditEvents: readonly { action: string; actorId: string }[],
+    scheduleCreator: string | null,
+  ) {
+    const creation = auditEvents.find(({ action }) => action === 'schedule.revision.created' || action === 'schedule.revision.forked');
+    const createdBy = creation?.actorId ?? (revision.revisionNumber === 1 ? scheduleCreator : null);
+    const updatedBy = auditEvents.at(-1)?.actorId ?? createdBy;
+    const snapshot = revision.solverInputSnapshots[0];
+    const job = revision.generationJobs.find(({ jobId }) => jobId === snapshot?.jobId) ?? revision.generationJobs[0];
+    return {
+      createdBy,
+      updatedBy,
+      createdAt: revision.createdAt,
+      updatedAt: revision.updatedAt,
+      publishedAt: revision.publishedAt,
+      snapshotHash: snapshot?.snapshotHash ?? job?.snapshotHash ?? null,
+      generationJobId: snapshot?.jobId ?? job?.jobId ?? null,
     };
   }
 
@@ -593,6 +824,12 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
   }
 
   private mapDomainError(error: unknown): never {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2034') {
+      throw new ConflictException('SCHEDULE_SOURCE_DATA_CHANGED_RETRY');
+    }
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') {
+      throw new ConflictException('SCHEDULE_PUBLISH_IDEMPOTENCY_KEY_REPLAY_RETRY');
+    }
     if (error instanceof NotFoundException || error instanceof ConflictException || error instanceof BadRequestException) throw error;
     if (error instanceof Error) {
       if (error.message === 'SCHEDULE_REVISION_VERSION_CONFLICT' || error.message === 'SCHEDULE_REVISION_IMMUTABLE'
@@ -601,6 +838,10 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
         || error.message === 'SCHEDULE_ASSIGNMENT_CAPACITY_EXCEEDED' || error.message === 'SCHEDULE_UNVERIFIED_EXTERNAL_EDIT_LOCKED'
         || error.message === 'SCHEDULE_ASSIGNMENT_SWAP_TARGET_INVALID'
         || error.message === 'SCHEDULE_SOLVER_RESULT_NOT_VALIDATED' || error.message === 'SCHEDULE_RULESET_INVALID'
+        || ['SCHEDULE_PUBLISH_IDEMPOTENCY_KEY_REUSED', 'SCHEDULE_PUBLISH_IDEMPOTENCY_KEY_REPLAY_RETRY', 'SCHEDULE_RULESET_REQUIRED',
+          'SCHEDULE_RULESET_STALE', 'SCHEDULE_REVISION_EMPTY', 'SCHEDULE_SHIFT_OUTSIDE_REVISION', 'SCHEDULE_SHIFT_TYPE_INACTIVE',
+          'SCHEDULE_SHIFT_NEED_CHANGED', 'SCHEDULE_SHIFT_PROFESSION_AMBIGUOUS',
+          'SCHEDULE_UNVERIFIED_EXTERNAL_STAFFING', 'SCHEDULE_HARD_RULES_FAILED', 'SCHEDULE_SOURCE_DATA_CHANGED_RETRY'].includes(error.message)
         || error.message === 'EMPLOYEE_SKILL_REQUIRED' || error.message === 'EMPLOYEE_APPROVED_LEAVE'
         || error.message === 'EMPLOYEE_SHIFT_OVERLAP' || error.message === 'INSUFFICIENT_REST'
         || error.message === 'SCHEDULE_SHIFT_QUALIFICATION_INVALID' || error.message === 'SCHEDULE_REVISION_ASSIGNMENT_INVALID') {
@@ -612,6 +853,19 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
     }
     throw error;
   }
+}
+
+function publishEventId(organizationId: string, idempotencyKey: string): string {
+  const digest = createHash('sha256').update(`${organizationId}:schedule-publish:${idempotencyKey}`, 'utf8').digest('hex');
+  const bytes = digest.slice(0, 32).split('');
+  bytes[12] = '5';
+  bytes[16] = ((Number.parseInt(bytes[16]!, 16) & 0x3) | 0x8).toString(16);
+  const hex = bytes.join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function isPrismaError(error: unknown, code: string): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
 }
 
 function date(value: string): Date {

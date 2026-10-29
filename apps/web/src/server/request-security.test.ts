@@ -126,6 +126,10 @@ test('schedule editor proxy allows only assignment PATCH and revision fork POST 
     `/workspaces/${workspace}/schedules/${schedule}/revisions/${revision}/assignments`);
   assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'revisions'], 'POST'),
     `/workspaces/${workspace}/schedules/${schedule}/revisions`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'revisions'], 'GET'),
+    `/workspaces/${workspace}/schedules/${schedule}/revisions`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'revisions', 'compare'], 'GET'),
+    `/workspaces/${workspace}/schedules/${schedule}/revisions/compare`);
   assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'revisions', revision, 'assignments'], 'GET'), null);
   assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', 'not-a-uuid', 'revisions', revision, 'assignments'], 'PATCH'), null);
   assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'revisions', 'not-a-uuid', 'assignments'], 'PATCH'), null);
@@ -134,6 +138,17 @@ test('schedule editor proxy allows only assignment PATCH and revision fork POST 
   assert.equal(isSameOriginMutation(new Request('http://localhost:3001/api/backend/workspaces/schedules', {
     method: 'PATCH', headers: { origin: 'https://attacker.example' },
   })), false);
+});
+
+test('schedule PDF proxy allows only an explicit workspace, schedule and revision UUID GET route', () => {
+  const workspace = '9f3ea773-ade3-492a-9b1f-930c74683840';
+  const schedule = '43f6c639-3df6-477b-9f58-4e4fd61c53cf';
+  const revision = '53f6c639-3df6-477b-9f58-4e4fd61c53cf';
+  const path = ['workspaces', workspace, 'schedules', schedule, 'revisions', revision, 'pdf'];
+  assert.equal(workspaceApiPath(path, 'GET'), `/workspaces/${workspace}/schedules/${schedule}/revisions/${revision}/pdf`);
+  assert.equal(workspaceApiPath(path, 'POST'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'revisions', 'latest', 'pdf'], 'GET'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', 'not-a-uuid', 'revisions', revision, 'pdf'], 'GET'), null);
 });
 
 test('policy proxy forwards only current/history reads and append-version POST for a valid workspace', () => {

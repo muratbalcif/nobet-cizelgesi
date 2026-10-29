@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../shared/database/prisma.service';
 import { monthSearchWindow, localCalendarDate, verifiedSolverAssignments } from '../domain/schedule-calendar';
-import { ScheduleCalendarQuery } from '../application/schedule-calendar-query.port';
+import { ScheduleCalendarQuery, ScheduleCalendarSchedule } from '../application/schedule-calendar-query.port';
 
 const unverifiedExternalWarning = 'UNVERIFIED_EXTERNAL';
 
@@ -60,9 +60,20 @@ export class PrismaScheduleCalendarQuery implements ScheduleCalendarQuery {
     ]);
 
     const items: Record<string, unknown>[] = [];
+    const scheduleRows: ScheduleCalendarSchedule[] = [];
     for (const schedule of schedules) {
       const revision = schedule.revisions[0];
       if (!revision || !dateRangesOverlap(revision.startDate, revision.endDate, year, month)) continue;
+      scheduleRows.push({
+        scheduleId: schedule.id,
+        scheduleName: schedule.name,
+        departmentId: schedule.departmentId,
+        departmentName: schedule.department.name,
+        revisionId: revision.id,
+        revisionNumber: revision.revisionNumber,
+        revisionStatus: revision.status,
+        revisionVersion: revision.version,
+      });
       const latestJob = revision.generationJobs[0];
       const solver = latestJob?.status === 'COMPLETED' && latestJob.sourceRevisionVersion === revision.version && revision.rulesetVersionId
         ? verifiedSolverAssignments(latestJob.result, {
@@ -135,6 +146,7 @@ export class PrismaScheduleCalendarQuery implements ScheduleCalendarQuery {
       timezone: workspace.timezone,
       year,
       month,
+      schedules: scheduleRows,
       items,
       holidays: holidayRows.map(({ date, name }) => ({ date: date.toISOString().slice(0, 10), name })),
     };

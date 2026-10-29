@@ -20,7 +20,7 @@ test('calendar filters revisions, highlights capacity and external verification,
   await expect(page.getByRole('heading', { name: 'Kasım 2026' })).toBeVisible();
   await expect(page.getByRole('gridcell', { name: /2 Kasım Pazartesi.*1 vardiya/u }).getByTitle('Test Hemşire 01, Hemşire')).toBeVisible();
   await expect(page.getByText('Açık kadro: 1')).toBeVisible();
-  await expect(page.getByText('Taslak', { exact: true })).toBeVisible();
+  await expect(page.getByRole('grid', { name: 'Aylık nöbet görünümü' }).getByText('Taslak', { exact: true })).toBeVisible();
   await expect(page.getByText('Doğrulanmamış dış görevlendirme', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('Europe/Istanbul')).toBeVisible();
 
@@ -50,6 +50,24 @@ test('calendar filters revisions, highlights capacity and external verification,
   await expect(page.getByRole('article').filter({ hasText: 'Gündüz vardiyası' })).toHaveCount(0);
 });
 
+test('revision history lists metadata, compares snapshots and creates a draft without editing the publication', async ({ page }) => {
+  await loginAndCreateWorkspace(page, 'revision-history@example.test', 'Sürükle Bırak Birimi');
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await page.getByLabel('Ay', { exact: true }).selectOption('11');
+
+  const history = page.getByRole('region', { name: 'Revizyon geçmişi' });
+  await expect(history.getByRole('heading', { name: 'Revizyon 2' })).toBeVisible();
+  await expect(history.getByRole('heading', { name: 'Revizyon 1' })).toBeVisible();
+  await expect(history.getByText(/Kullanıcı|kullanıcı/u).first()).toBeVisible();
+  await history.getByRole('button', { name: 'Revizyonları karşılaştır' }).click();
+  await expect(history.getByRole('region', { name: 'Revizyon karşılaştırma sonucu' })).toContainText('Revizyon 1 → Revizyon 2');
+
+  await history.getByRole('button', { name: 'Son yayından yeni taslak oluştur' }).click();
+  await expect(history.getByText('Yayımlanmış revizyon korundu; yeni taslak oluşturuldu.')).toBeVisible();
+  await expect(history.getByRole('heading', { name: 'Revizyon 3' })).toBeVisible();
+  await expect(history.getByRole('heading', { name: 'Revizyon 1' })).toBeVisible();
+});
+
 test('calendar handles empty and failed API states with retry', async ({ page }) => {
   await loginAndCreateWorkspace(page, 'calendar-empty@example.test', 'Boş Birim');
   await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
@@ -70,6 +88,30 @@ test('calendar handles empty and failed API states with retry', async ({ page })
   await expect(page.getByTitle('Test Hemşire 01, Hemşire')).toBeVisible();
 });
 
+test('schedule calendar downloads the selected explicit revision as A3 personnel matrix PDF', async ({ page }) => {
+  await loginAndCreateWorkspace(page, 'calendar-pdf@example.test', 'PDF Acil Birimi');
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  await page.getByLabel('PDF kağıt boyutu').selectOption('A3');
+  await page.getByLabel('PDF düzeni').selectOption('matrix');
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'PDF indir', exact: true }).click();
+  const download = await downloadPromise;
+  await expect(download.suggestedFilename()).toMatch(/nobet-cizelgesi-r2-a3-matrix\.pdf/u);
+});
+
+test('revision history can export an older published snapshot while a newer draft exists', async ({ page }) => {
+  await loginAndCreateWorkspace(page, 'calendar-pdf-history@example.test', 'PDF Geçmiş Birimi');
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  const history = page.getByRole('region', { name: 'Revizyon geçmişi' });
+  await expect(history.getByRole('heading', { name: 'Revizyon 1' })).toBeVisible();
+  await expect(history.getByRole('heading', { name: 'Revizyon 2' })).toBeVisible();
+  const downloadPromise = page.waitForEvent('download');
+  await history.getByRole('button', { name: 'Revizyon 1 PDF indir' }).click();
+  await expect(await downloadPromise.then((download) => download.suggestedFilename())).toMatch(/nobet-cizelgesi-r1-a4-detail\.pdf/u);
+});
+
 test('calendar tenant switch replaces rows and remains usable on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await loginAndCreateWorkspace(page, 'calendar-tenant@example.test', 'İlk Birim');
@@ -81,6 +123,7 @@ test('calendar tenant switch replaces rows and remains usable on a narrow screen
   await page.getByLabel('Çalışma alanı').selectOption(second.id);
   await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
   await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  await expect(page.getByRole('region', { name: 'PDF dışa aktarma' })).toHaveCount(0);
   await page.getByLabel('Görüntülenecek gün').fill('2026-11-02');
   await expect(page.getByRole('region', { name: 'Günlük nöbet listesi' }).getByText('İkinci Birim Personel 01', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Günlük nöbet listesi' }).getByText('Test Hemşire 01', { exact: true })).toHaveCount(0);
@@ -227,5 +270,10 @@ test('touch selection and keyboard activation can propose and confirm without dr
   await page.context().clearCookies();
   await loginAndCreateWorkspace(page, 'calendar-viewer-edit@example.test', 'İkinci Birim');
   await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await page.getByLabel('Ay', { exact: true }).selectOption('11');
   await expect(page.getByRole('region', { name: 'Nöbet atama düzenleme' })).toHaveCount(0);
+  const history = page.getByRole('region', { name: 'Revizyon geçmişi' });
+  await expect(history.getByRole('button', { name: 'Revizyonları karşılaştır' })).toBeVisible();
+  await expect(history.getByRole('button', { name: 'Son yayından yeni taslak oluştur' })).toHaveCount(0);
+  await expect(history.getByRole('button', { name: /PDF indir/u })).toHaveCount(0);
 });

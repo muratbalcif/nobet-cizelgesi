@@ -84,7 +84,10 @@ after(async () => {
       for (const revision of revisions) await prisma.scheduleRevision.delete({ where: { id: revision.id } });
     }
     await prisma.schedule.deleteMany({ where: { organizationId: { in: workspaceIds } } });
+    await prisma.shiftNeedRule.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.shiftType.deleteMany({ where: { organizationId: { in: workspaceIds } } });
+    await prisma.leaveRequest.deleteMany({ where: { organizationId: { in: workspaceIds } } });
+    await prisma.availability.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.employeeSkill.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.employee.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.department.deleteMany({ where: { organizationId: { in: workspaceIds } } });
@@ -129,10 +132,92 @@ test('published schedule revision stays immutable, forks into a new revision and
     data: { organizationId: workspaceId, scheduleId, revisionId: first.id, shiftTypeId: shiftType.id, startsAt: new Date('2026-11-02T08:00:00Z'), endsAt: new Date('2026-11-02T16:00:00Z'), requiredCount: 1 },
   });
   await prisma.assignment.create({ data: { organizationId: workspaceId, revisionId: first.id, shiftId: shift.id, employeeId: employee.id } });
+  const ruleSet = await prisma.ruleSet.create({ data: { organizationId: workspaceId } });
+  const ruleSnapshot = { minimumRestMinutes: 660, maximumWorkMinutesPerRolling7Days: 2880, maximumConsecutiveShiftDays: 3,
+    fairnessWeights: { weekend: 0, night: 0 }, requiredQualifications: [] };
+  const ruleVersion = await prisma.ruleSetVersion.create({ data: { organizationId: workspaceId, ruleSetId: ruleSet.id, version: 1,
+    schemaVersion: 1, checksum: checksumRuleSetSnapshot(ruleSnapshot, 1), snapshot: ruleSnapshot, createdBy: owner.id } });
+  await prisma.ruleSet.update({ where: { id: ruleSet.id }, data: { currentVersion: 1 } });
+  await prisma.shiftNeedRule.create({ data: { organizationId: workspaceId, shiftTypeId: shiftType.id, dayType: 'WEEKDAY', weekday: 1,
+    requiredCount: 1, profession: 'NURSE' } });
+  await prisma.scheduleRevision.update({ where: { id: first.id }, data: { rulesetVersionId: ruleVersion.id } });
 
   assert.equal((await request(`/workspaces/${workspaceId}/schedules/${scheduleId}/revisions/${first.id}/transitions`, 'POST', ownerToken, { expectedVersion: 1, status: 'READY' })).json.version, 2);
   assert.equal((await request(`/workspaces/${workspaceId}/schedules/${scheduleId}/revisions/${first.id}/publish`, 'POST', schedulerToken, { expectedVersion: 2 })).status, 403);
-  assert.equal((await request(`/workspaces/${workspaceId}/schedules/${scheduleId}/revisions/${first.id}/publish`, 'POST', ownerToken, { expectedVersion: 2 })).json.version, 3);
+  const publishPath = `/workspaces/${workspaceId}/schedules/${scheduleId}/revisions/${first.id}/publish`;
+  assert.equal((await request(publishPath, 'POST', foreignToken, { expectedVersion: 2, idempotencyKey: randomUUID() })).status, 403);
+  const idempotencyKey = randomUUID();
+  const concurrentPublish = await Promise.all([
+    request(publishPath, 'POST', ownerToken, { expectedVersion: 2, idempotencyKey }),
+    request(publishPath, 'POST', ownerToken, { expectedVersion: 2, idempotencyKey }),
+  ]);
+  assert.deepEqual(concurrentPublish.map(({ status }) => status), [201, 201], 'concurrent same-key publication returns the committed result');
+  assert.deepEqual(concurrentPublish.map(({ json }) => json.version), [3, 3]);
+  assert.equal((await request(publishPath, 'POST', ownerToken, { expectedVersion: 2, idempotencyKey })).json.version, 3, 'same key replays without a second publication');
+  const publishedEvents = await prisma.auditEvent.count({ where: { organizationId: workspaceId, action: 'schedule.revision.published', aggregateId: first.id } });
+  const publishedOutbox = await prisma.outboxEvent.count({ where: { organizationId: workspaceId, eventType: 'schedule.revision.published', aggregateId: first.id } });
+  assert.equal(publishedEvents, 1);
+  assert.equal(publishedOutbox, 1);
+  const publicationAudit = await prisma.auditEvent.findFirst({ where: { organizationId: workspaceId, action: 'schedule.revision.published', aggregateId: first.id } });
+  assert.equal(publicationAudit.payload.officialAdministrativeApproval, 'NOT_ASSERTED');
+  assert.equal((await request(publishPath, 'POST', ownerToken, { expectedVersion: 3, idempotencyKey: randomUUID() })).status, 409);
+
+  const currentDataSchedule = await request(`/workspaces/${workspaceId}/schedules`, 'POST', ownerToken, {
+    departmentId: department.id, name: 'Current-data revalidation', startDate: '2026-11-01', endDate: '2026-11-30',
+  });
+  assert.equal(currentDataSchedule.status, 201);
+  const currentDataRevision = currentDataSchedule.json.revisions[0];
+  assert.equal((await request(`/workspaces/${workspaceId}/schedules/${currentDataSchedule.json.id}/revisions/${currentDataRevision.id}/publish`,
+    'POST', ownerToken, { expectedVersion: 1, idempotencyKey })).status, 409, 'an idempotency key cannot target another revision');
+  const secondEmployee = await prisma.employee.create({ data: { organizationId: workspaceId, departmentId: department.id, fullName: 'Synthetic second person', profession: 'NURSE' } });
+  const secondShift = await prisma.shiftInstance.create({ data: { organizationId: workspaceId, scheduleId: currentDataSchedule.json.id,
+    revisionId: currentDataRevision.id, shiftTypeId: shiftType.id, startsAt: new Date('2026-11-02T08:00:00Z'),
+    endsAt: new Date('2026-11-02T16:00:00Z'), requiredCount: 1 } });
+  await prisma.assignment.create({ data: { organizationId: workspaceId, revisionId: currentDataRevision.id,
+    shiftId: secondShift.id, employeeId: secondEmployee.id } });
+  await prisma.scheduleRevision.update({ where: { id: currentDataRevision.id }, data: { rulesetVersionId: ruleVersion.id } });
+  assert.equal((await request(`/workspaces/${workspaceId}/schedules/${currentDataSchedule.json.id}/revisions/${currentDataRevision.id}/transitions`,
+    'POST', ownerToken, { expectedVersion: 1, status: 'READY' })).status, 201);
+  await prisma.leaveRequest.create({ data: { organizationId: workspaceId, employeeId: secondEmployee.id,
+    startsAt: new Date('2026-11-02T10:00:00Z'), endsAt: new Date('2026-11-02T12:00:00Z'), status: 'APPROVED' } });
+  const stalePublish = await request(`/workspaces/${workspaceId}/schedules/${currentDataSchedule.json.id}/revisions/${currentDataRevision.id}/publish`,
+    'POST', ownerToken, { expectedVersion: 2, idempotencyKey: randomUUID() });
+  assert.equal(stalePublish.status, 409, 'a newly approved overlapping leave blocks publication');
+  assert.equal((await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: currentDataRevision.id } })).status, 'READY');
+  assert.equal((await prisma.schedule.findUniqueOrThrow({ where: { id: currentDataSchedule.json.id } })).currentPublishedRevisionId, null);
+  await prisma.leaveRequest.updateMany({ where: { organizationId: workspaceId, employeeId: secondEmployee.id }, data: { status: 'REJECTED' } });
+  const externalPerson = await prisma.externalPerson.create({ data: { organizationId: workspaceId, displayName: 'Unverified synthetic cover' } });
+  await prisma.temporaryStaffingRequest.create({ data: { organizationId: workspaceId, externalPersonId: externalPerson.id,
+    sourceUnitLabel: 'Synthetic source unit', startsAt: new Date('2026-11-02T08:00:00Z'), endsAt: new Date('2026-11-02T16:00:00Z'),
+    reason: 'EMERGENCY_COVER', requestedBy: owner.id, status: 'UNVERIFIED_EXTERNAL' } });
+  const unverifiedPublish = await request(`/workspaces/${workspaceId}/schedules/${currentDataSchedule.json.id}/revisions/${currentDataRevision.id}/publish`,
+    'POST', ownerToken, { expectedVersion: 2, idempotencyKey: randomUUID() });
+  assert.equal(unverifiedPublish.status, 409, 'an unresolved ADR-009 external staffing warning blocks publication');
+  await prisma.temporaryStaffingRequest.updateMany({ where: { organizationId: workspaceId, externalPersonId: externalPerson.id }, data: { status: 'CANCELLED' } });
+
+  const rollbackSchedule = await request(`/workspaces/${workspaceId}/schedules`, 'POST', ownerToken, {
+    departmentId: department.id, name: 'Audit rollback', startDate: '2026-11-01', endDate: '2026-11-30',
+  });
+  const rollbackRevision = rollbackSchedule.json.revisions[0];
+  const rollbackEmployee = await prisma.employee.create({ data: { organizationId: workspaceId, departmentId: department.id,
+    fullName: 'Synthetic rollback person', profession: 'NURSE' } });
+  const rollbackShift = await prisma.shiftInstance.create({ data: { organizationId: workspaceId, scheduleId: rollbackSchedule.json.id,
+    revisionId: rollbackRevision.id, shiftTypeId: shiftType.id, startsAt: new Date('2026-11-02T08:00:00Z'),
+    endsAt: new Date('2026-11-02T16:00:00Z'), requiredCount: 1 } });
+  await prisma.assignment.create({ data: { organizationId: workspaceId, revisionId: rollbackRevision.id,
+    shiftId: rollbackShift.id, employeeId: rollbackEmployee.id } });
+  await prisma.scheduleRevision.update({ where: { id: rollbackRevision.id }, data: { rulesetVersionId: ruleVersion.id, status: 'READY', version: 2 } });
+  const writerThatFailsAfterAppend = { append: async (tx, event) => {
+    await new PrismaAuditOutboxWriter().append(tx, event);
+    throw new Error('SIMULATED_AUDIT_FAILURE');
+  } };
+  const failingPersistence = new PrismaScheduleRevisionPersistence(prisma, writerThatFailsAfterAppend);
+  await assert.rejects(failingPersistence.publishRevision(workspaceId, rollbackSchedule.json.id, rollbackRevision.id, 2,
+    randomUUID(), { actorId: owner.id, correlationId: randomUUID(), requestId: randomUUID(), eventId: randomUUID() }), /SIMULATED_AUDIT_FAILURE/u);
+  assert.equal((await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: rollbackRevision.id } })).status, 'READY');
+  assert.equal((await prisma.schedule.findUniqueOrThrow({ where: { id: rollbackSchedule.json.id } })).currentPublishedRevisionId, null);
+  assert.equal(await prisma.auditEvent.count({ where: { organizationId: workspaceId, aggregateId: rollbackRevision.id, action: 'schedule.revision.published' } }), 0);
+  assert.equal(await prisma.outboxEvent.count({ where: { organizationId: workspaceId, aggregateId: rollbackRevision.id, eventType: 'schedule.revision.published' } }), 0);
   const publishedBefore = await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: first.id }, include: { shifts: { include: { assignments: true } } } });
   assert.equal((await prisma.schedule.findUniqueOrThrow({ where: { id: scheduleId } })).currentPublishedRevisionId, first.id);
   assert.equal((await request(`/workspaces/${workspaceId}/schedules/${scheduleId}/revisions/${first.id}`, 'PATCH', ownerToken, { expectedVersion: 3, startDate: '2026-11-02', endDate: '2026-11-30' })).status, 409);
@@ -143,6 +228,7 @@ test('published schedule revision stays immutable, forks into a new revision and
   assert.equal(fork.json.revisionNumber, 2);
   assert.equal(fork.json.parentRevisionId, first.id);
   assert.equal(fork.json.shifts.length, 1);
+  assert.equal(fork.json.shifts[0].logicalShiftId, publishedBefore.shifts[0].logicalShiftId);
   assert.equal(fork.json.shifts[0].revisionId, fork.json.id);
   assert.equal(fork.json.shifts[0].assignments.length, 1);
   assert.equal(fork.json.shifts[0].assignments[0].revisionId, fork.json.id);
@@ -151,6 +237,41 @@ test('published schedule revision stays immutable, forks into a new revision and
   assert.deepEqual(newestPage.json.items.map(({ id }) => id), [fork.json.id]);
   assert.deepEqual(olderPage.json.items.map(({ id }) => id), [first.id]);
   assert.deepEqual(newestPage.json.pagination, { page: 1, pageSize: 1, totalItems: 2, totalPages: 2 });
+  assert.deepEqual({
+    createdBy: olderPage.json.items[0].createdBy,
+    updatedBy: olderPage.json.items[0].updatedBy,
+    snapshotHash: olderPage.json.items[0].snapshotHash,
+    generationJobId: olderPage.json.items[0].generationJobId,
+    changeSummary: olderPage.json.items[0].changeSummary,
+  }, {
+    createdBy: owner.id,
+    updatedBy: owner.id,
+    snapshotHash: null,
+    generationJobId: null,
+    changeSummary: { addedShifts: 1, removedShifts: 0, changedShifts: 0, addedAssignments: 1, removedAssignments: 0, changedAssignments: 0, totalChanges: 2 },
+  });
+  const foreignDepartment = await prisma.department.create({ data: { organizationId: foreignWorkspaceId, name: `Foreign revision ${randomUUID()}` } });
+  const foreignSchedule = await request(`/workspaces/${foreignWorkspaceId}/schedules`, 'POST', foreignToken, {
+    departmentId: foreignDepartment.id, name: 'Foreign synthetic schedule', startDate: '2026-11-01', endDate: '2026-11-30',
+  });
+  assert.equal(foreignSchedule.status, 201);
+  const comparePath = `/workspaces/${workspaceId}/schedules/${scheduleId}/revisions/compare?baseRevisionId=${first.id}&targetRevisionId=${fork.json.id}`;
+  const initialDiff = await request(comparePath, 'GET', ownerToken);
+  assert.equal(initialDiff.status, 200);
+  assert.deepEqual(initialDiff.json.summary, {
+    addedShifts: 0, removedShifts: 0, changedShifts: 0,
+    addedAssignments: 0, removedAssignments: 0, changedAssignments: 0, totalChanges: 0,
+  });
+  assert.equal((await request(comparePath, 'GET', viewerToken)).status, 200, 'viewer may read revision comparisons');
+  assert.equal((await request(`/workspaces/${workspaceId}/schedules/${scheduleId}/revisions`, 'POST', viewerToken, {
+    sourceRevisionId: first.id, expectedVersion: 3,
+  })).status, 403, 'viewer cannot create a revision');
+  const foreignRevisionDiff = await request(
+    `/workspaces/${workspaceId}/schedules/${scheduleId}/revisions/compare?baseRevisionId=${first.id}&targetRevisionId=${foreignSchedule.json.revisions[0].id}`,
+    'GET', ownerToken,
+  );
+  assert.equal(foreignRevisionDiff.status, 404);
+  assert.equal((await request(`/workspaces/${workspaceId}/schedules/${scheduleId}/revisions/compare?baseRevisionId=${first.id}&targetRevisionId=${first.id}`, 'GET', ownerToken)).status, 400);
 
   const path = `/workspaces/${workspaceId}/schedules/${scheduleId}/revisions/${fork.json.id}`;
   const concurrent = await Promise.all([
@@ -319,8 +440,22 @@ test('schedule assignment persistence adds, removes and replaces assignments wit
   assert.equal((await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: revision.id } })).version, beforeRollback.version);
   assert.equal(await prisma.assignment.count({ where: { organizationId: workspaceId, revisionId: revision.id } }), beforeRollbackCount);
 
+  const revisionAuditFailure = new PrismaScheduleRevisionPersistence(prisma, {
+    async append(transaction, record) {
+      if (record.action === 'schedule.revision.created') throw new Error('Injected initial revision audit failure');
+      return new PrismaAuditOutboxWriter().append(transaction, record);
+    },
+    async appendMany(transaction, records) { return new PrismaAuditOutboxWriter().appendMany(transaction, records); },
+  });
+  const failedScheduleName = `Rollback schedule ${randomUUID()}`;
+  await assert.rejects(revisionAuditFailure.createSchedule(workspaceId, {
+    departmentId: department.id, name: failedScheduleName, startDate: '2026-11-01', endDate: '2026-11-30',
+  }, { actorId: owner.id, correlationId: randomUUID(), requestId: randomUUID(), eventId: randomUUID() }), /Injected initial revision audit failure/u);
+  assert.equal(await prisma.schedule.count({ where: { organizationId: workspaceId, name: failedScheduleName } }), 0,
+    'schedule and first revision roll back when revision audit/outbox append fails');
+
   const actions = await prisma.auditEvent.findMany({ where: { organizationId: workspaceId, aggregateType: 'ScheduleRevision', aggregateId: revision.id }, select: { action: true }, orderBy: { createdAt: 'asc' } });
-  assert.deepEqual(actions.map(({ action }) => action), ['schedule.assignment.assigned', 'schedule.assignment.assigned', 'schedule.assignment.removed', 'schedule.assignment.replaced', 'schedule.assignment.assigned', 'schedule.assignment.assigned']);
+  assert.deepEqual(actions.map(({ action }) => action), ['schedule.revision.created', 'schedule.assignment.assigned', 'schedule.assignment.assigned', 'schedule.assignment.removed', 'schedule.assignment.replaced', 'schedule.assignment.assigned', 'schedule.assignment.assigned']);
   assert.equal(await prisma.outboxEvent.count({ where: { organizationId: workspaceId, aggregateId: revision.id, eventType: { startsWith: 'schedule.assignment.' } } }), 6);
 });
 
@@ -371,7 +506,7 @@ test('schedule assignment SWAP atomically exchanges two same-revision employees 
   });
   assert.equal(move.status, 200);
   assert.equal(move.json.version, 3);
-  const afterMove = await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: revision.id }, include: { shifts: { include: { assignments: true } } } });
+  const afterMove = await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: revision.id }, include: { shifts: { include: { assignments: true }, orderBy: { startsAt: 'asc' } } } });
   assert.deepEqual(afterMove.shifts.map((shift) => [shift.id, shift.assignments.map(({ employeeId }) => employeeId)]), [
     [firstShift.id, []], [secondShift.id, [firstEmployee.id]], [openShift.id, [secondEmployee.id]],
   ]);

@@ -6,6 +6,7 @@ import { ScheduleRevisionService } from '../application/schedule-revision.servic
 import {
   CreateScheduleDto,
   AssignmentCommandDto,
+  CompareScheduleRevisionsDto,
   ForkScheduleRevisionDto,
   PublishScheduleRevisionDto,
   ScheduleRevisionPageDto,
@@ -34,6 +35,13 @@ export class ScheduleRevisionsController {
   listRevisions(@Param('workspaceId') workspaceId: string, @Param('scheduleId', ParseUUIDPipe) scheduleId: string,
     @Query() query: ScheduleRevisionPageDto) {
     return this.revisions.listRevisions(workspaceId, scheduleId, query.page, query.pageSize);
+  }
+
+  @Get('schedules/:scheduleId/revisions/compare')
+  @WorkspacePermission('schedule:read')
+  compareRevisions(@Param('workspaceId') workspaceId: string, @Param('scheduleId', ParseUUIDPipe) scheduleId: string,
+    @Query() query: CompareScheduleRevisionsDto) {
+    return this.revisions.compareRevisions(workspaceId, scheduleId, query.baseRevisionId, query.targetRevisionId);
   }
 
   @Post('schedules/:scheduleId/revisions')
@@ -65,6 +73,6 @@ export class ScheduleRevisionsController {
   @Post('schedules/:scheduleId/revisions/:revisionId/publish')
   @WorkspacePermission('schedule:publish')
   publish(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string, @Param('scheduleId', ParseUUIDPipe) scheduleId: string, @Param('revisionId', ParseUUIDPipe) revisionId: string, @Body() body: PublishScheduleRevisionDto, @Req() request: RequestContext) {
-    return this.revisions.transitionRevision(actor, workspaceId, scheduleId, revisionId, body.expectedVersion, 'PUBLISHED', request);
+    return this.revisions.publishRevision(actor, workspaceId, scheduleId, revisionId, body.expectedVersion, body.idempotencyKey, request);
   }
 }

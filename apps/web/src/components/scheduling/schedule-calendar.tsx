@@ -20,6 +20,7 @@ import { calendarDayMarkers } from './schedule-calendar-presenters';
 import { SchedulePersonnelMatrix } from './schedule-personnel-matrix';
 import { ScheduleCalendarMobile } from './schedule-calendar-mobile';
 import { ScheduleAssignmentEditor, ScheduleAssignmentEmployeePool } from './schedule-assignment-editor';
+import { ScheduleRevisionHistory } from './revision-history';
 import { useSession } from '@/components/auth/session-provider';
 
 const weekdays = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
@@ -62,6 +63,12 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiProblemError>();
   const [attempt, setAttempt] = useState(0);
+  const [exportRevisionId, setExportRevisionId] = useState('');
+  const [exportPaper, setExportPaper] = useState<'A4' | 'A3'>('A4');
+  const [exportLayout, setExportLayout] = useState<'detail' | 'matrix'>('detail');
+  const [exporting, setExporting] = useState(false);
+  const [exportingRevisionId, setExportingRevisionId] = useState('');
+  const [exportError, setExportError] = useState('');
   const [dropIntent, setDropIntent] = useState<{ shiftId: string; employeeId: string; sourceShiftId: string | null } | null>(null);
   const [preview, setPreview] = useState<{ shiftId: string; label: string } | null>(null);
 
@@ -86,7 +93,8 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
         if (!controller.signal.aborted) {
           const primary = results.find((result) => result.year === year && result.month === month) ?? results[0];
           const uniqueItems = new Map(results.flatMap((result) => result.items).map((item) => [item.shiftId, item]));
-          setData({ ...primary, items: [...uniqueItems.values()].sort((left, right) => left.localDate.localeCompare(right.localDate) || left.startsAt.localeCompare(right.startsAt)) });
+          const uniqueSchedules = new Map(results.flatMap((result) => result.schedules).map((schedule) => [schedule.scheduleId, schedule]));
+          setData({ ...primary, schedules: [...uniqueSchedules.values()], items: [...uniqueItems.values()].sort((left, right) => left.localDate.localeCompare(right.localDate) || left.startsAt.localeCompare(right.startsAt)) });
         }
       })
       .catch((cause: unknown) => {
@@ -135,6 +143,36 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
     changeActiveDate(next.toISOString().slice(0, 10));
   }, [activeDate, changeActiveDate]);
   const canEdit = role === 'OWNER' || role === 'SCHEDULER';
+  const exportSchedules = data?.schedules ?? [];
+  const selectedExportSchedule = exportSchedules.find(({ revisionId }) => revisionId === exportRevisionId) ?? exportSchedules[0];
+  const downloadPdf = useCallback(async (revisionId?: string, scheduleId?: string) => {
+    const schedule = exportSchedules.find((item) => item.scheduleId === scheduleId) ?? selectedExportSchedule;
+    const targetRevisionId = revisionId ?? selectedExportSchedule?.revisionId;
+    if (!canEdit || !schedule || !targetRevisionId) return;
+    setExporting(true);
+    setExportingRevisionId(targetRevisionId);
+    setExportError('');
+    try {
+      const query = new URLSearchParams({ paper: exportPaper, layout: exportLayout });
+      const path = `/api/backend/workspaces/${workspaceId}/schedules/${schedule.scheduleId}/revisions/${targetRevisionId}/pdf?${query}`;
+      const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store' });
+      if (response.status === 401) {
+        window.location.assign(`/login?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`);
+        return;
+      }
+      if (!response.ok) throw new Error('PDF_EXPORT_FAILED');
+      const url = URL.createObjectURL(await response.blob());
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = response.headers.get('content-disposition')?.match(/filename="([^"]+)"/u)?.[1] ?? 'nobet-cizelgesi.pdf';
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setExportError('PDF oluşturulamadı. Yeniden deneyin.');
+    } finally { setExporting(false); setExportingRevisionId(''); }
+  }, [canEdit, exportLayout, exportPaper, exportSchedules, selectedExportSchedule, workspaceId]);
   const onDropEmployee = useCallback((target: ScheduleCalendarItem, event: React.DragEvent<HTMLElement>) => {
     event.preventDefault();
     if (!canEdit || target.revisionStatus === 'PUBLISHED' || target.revisionStatus === 'GENERATING' || target.revisionStatus === 'ARCHIVED'
@@ -186,6 +224,14 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
       </div>
     </section>
 
+    {canEdit && exportSchedules.length > 0 ? <section aria-label="PDF dışa aktarma" className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 xl:grid-cols-[minmax(14rem,1fr)_8rem_12rem_auto] xl:items-end">
+      <label className="text-sm font-medium text-slate-700">Çizelge revizyonu<select aria-label="PDF çizelge revizyonu" value={selectedExportSchedule?.revisionId ?? ''} onChange={(event) => setExportRevisionId(event.target.value)} className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3">{exportSchedules.map((schedule) => <option key={schedule.revisionId} value={schedule.revisionId}>{schedule.scheduleName} · Revizyon {schedule.revisionNumber} · {revisionStatusLabel(schedule.revisionStatus)}</option>)}</select></label>
+      <label className="text-sm font-medium text-slate-700">Kağıt<select aria-label="PDF kağıt boyutu" value={exportPaper} onChange={(event) => setExportPaper(event.target.value as 'A4' | 'A3')} className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3"><option value="A4">A4 yatay</option><option value="A3">A3 yatay</option></select></label>
+      <label className="text-sm font-medium text-slate-700">Düzen<select aria-label="PDF düzeni" value={exportLayout} onChange={(event) => setExportLayout(event.target.value as 'detail' | 'matrix')} className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3"><option value="detail">Vardiya ayrıntıları</option><option value="matrix">Personel matrisi</option></select></label>
+      <button type="button" onClick={() => void downloadPdf()} disabled={exporting || !selectedExportSchedule} className="min-h-11 rounded-lg bg-teal-800 px-4 font-semibold text-white hover:bg-teal-900 disabled:cursor-wait disabled:opacity-60">{exporting ? 'PDF hazırlanıyor…' : 'PDF indir'}</button>
+      {exportError ? <p role="alert" className="text-sm text-rose-700 sm:col-span-2 xl:col-span-4">{exportError}</p> : null}
+    </section> : null}
+
     <div className="flex flex-wrap items-end justify-between gap-2"><h2 className="text-xl font-semibold capitalize text-slate-950" aria-live="polite">{view === 'week' ? `${localDateLabel(dates[0] ?? activeDate)} – ${localDateLabel(dates.at(-1) ?? activeDate)}` : monthLabel}</h2><p className="text-sm text-slate-600">{filtered.length} vardiya · {loading ? 'Güncelleniyor…' : 'Güncel görünüm'}</p></div>
     {items.length === 0 && !loading ? <EmptyState title="Bu ay için nöbet kaydı yok" description="Seçilen dönem için bir çizelge revizyonunda vardiya bulunmuyor." /> : null}
     {data ? <ScheduleAssignmentEmployeePool role={role} items={items} personnel={data.personnel ?? []} /> : null}
@@ -227,6 +273,9 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
     {view !== 'matrix' ? <ScheduleCalendarMobile date={activeDate} holidays={data?.holidays ?? []} items={byDate.get(activeDate) ?? []} timezone={data?.timezone ?? timezone} onDateChange={(value) => { if (value) changeActiveDate(value); }} onDayMove={moveDay} /> : null}
     {data ? <ScheduleAssignmentEditor workspaceId={workspaceId} role={role} items={items} personnel={data.personnel ?? []} dropIntent={dropIntent}
       onPreviewChange={onAssignmentPreviewChange} onChanged={retry} /> : null}
+    {data ? <ScheduleRevisionHistory workspaceId={workspaceId} role={role} schedules={data.schedules ?? []}
+      unverifiedExternalScheduleIds={uniqueBy(items.filter((item) => item.warningCodes.includes('UNVERIFIED_EXTERNAL')), ({ scheduleId }) => scheduleId).map(({ scheduleId }) => scheduleId)}
+      onExportRevision={(revisionId, scheduleId) => void downloadPdf(revisionId, scheduleId)} exportingRevisionId={exportingRevisionId} onChanged={retry} /> : null}
   </section>;
 }
 

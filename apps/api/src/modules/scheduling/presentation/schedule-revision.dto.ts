@@ -30,6 +30,7 @@ export class TransitionScheduleRevisionDto {
 
 export class PublishScheduleRevisionDto {
   @IsInt() @Min(1) @Max(Number.MAX_SAFE_INTEGER) expectedVersion!: number;
+  @IsUUID('4') idempotencyKey!: string;
 }
 
 @ValidatorConstraint({ name: 'assignmentOperationFields', async: false })
@@ -66,4 +67,19 @@ export class AssignmentCommandDto {
 export class ScheduleRevisionPageDto {
   @Type(() => Number) @IsInt() @Min(1) @Max(1_000_000) page = 1;
   @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize = 20;
+}
+
+@ValidatorConstraint({ name: 'revisionPairDistinct', async: false })
+class RevisionPairDistinctConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown, args: ValidationArguments): boolean {
+    const input = args.object as Partial<CompareScheduleRevisionsDto>;
+    return typeof value === 'string' && typeof input.baseRevisionId === 'string' && value !== input.baseRevisionId;
+  }
+
+  defaultMessage(): string { return 'SCHEDULE_REVISION_COMPARE_PAIR_INVALID'; }
+}
+
+export class CompareScheduleRevisionsDto {
+  @IsUUID() baseRevisionId!: string;
+  @IsUUID() @Validate(RevisionPairDistinctConstraint) targetRevisionId!: string;
 }

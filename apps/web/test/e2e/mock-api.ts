@@ -385,6 +385,55 @@ const server = createServer(async (request, response) => {
   }
   const assignmentMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/schedules\/([^/]+)\/revisions\/([^/]+)\/assignments$/);
   const forkMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/schedules\/([^/]+)\/revisions$/);
+  const revisionCompareMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/schedules\/([^/]+)\/revisions\/compare$/);
+  const revisionListMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/schedules\/([^/]+)\/revisions$/);
+  if ((revisionListMatch && request.method === 'GET') || (revisionCompareMatch && request.method === 'GET')) {
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
+    const session = sessionsByAccess.get(token);
+    if (!session || session.accessExpiresAt.getTime() <= Date.now()) {
+      response.writeHead(401).end(JSON.stringify({ status: 401, code: 'AUTH_REQUIRED' })); return;
+    }
+    const match = revisionCompareMatch ?? revisionListMatch!;
+    const workspace = (workspaces.get(token) ?? []).find((item) => item.id === match[1]);
+    if (!workspace) { response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' })); return; }
+    const rows = (calendarsByWorkspace.get(workspace.id) ?? []).filter((item) => item.scheduleId === match[2]);
+    const revisionRows = new Map<string, MockCalendarItem[]>();
+    for (const row of rows) revisionRows.set(row.revisionId, [...(revisionRows.get(row.revisionId) ?? []), row]);
+    const ordered = [...revisionRows.entries()].map(([id, items]) => ({ id, items })).sort((a, b) => b.items[0]!.revisionNumber - a.items[0]!.revisionNumber);
+    const revisions = ordered.map(({ id, items }, index) => {
+      const current = items[0]!;
+      const parent = ordered[index + 1]?.items ?? [];
+      const parentShiftIds = new Set(parent.map(({ shiftId }) => shiftId));
+      const currentShiftIds = new Set(items.map(({ shiftId }) => shiftId));
+      const summary = {
+        addedShifts: items.filter(({ shiftId }) => !parentShiftIds.has(shiftId)).length,
+        removedShifts: parent.filter(({ shiftId }) => !currentShiftIds.has(shiftId)).length,
+        changedShifts: 0, addedAssignments: 0, removedAssignments: 0, changedAssignments: 0, totalChanges: 0,
+      };
+      summary.totalChanges = summary.addedShifts + summary.removedShifts;
+      const employeeId = sessionsByAccess.get(token)?.accessToken.slice(0, 8) ?? null;
+      return {
+        id, scheduleId: current.scheduleId, revisionNumber: current.revisionNumber,
+        parentRevisionId: ordered[index + 1]?.id ?? null, status: current.revisionStatus,
+        version: current.revisionVersion, startDate: `${current.localDate.slice(0, 7)}-01`,
+        endDate: `${current.localDate.slice(0, 7)}-30`, rulesetVersionId: null,
+        createdBy: employeeId, updatedBy: employeeId, createdAt: '2026-10-29T10:00:00.000Z',
+        updatedAt: '2026-10-29T10:00:00.000Z', publishedAt: current.revisionStatus === 'PUBLISHED' ? '2026-10-29T10:00:00.000Z' : null,
+        snapshotHash: null, generationJobId: null, changeSummary: summary,
+      };
+    });
+    if (revisionCompareMatch) {
+      const baseId = url.searchParams.get('baseRevisionId');
+      const targetId = url.searchParams.get('targetRevisionId');
+      const base = revisions.find((revision) => revision.id === baseId);
+      const target = revisions.find((revision) => revision.id === targetId);
+      if (!base || !target || base.id === target.id) { response.writeHead(404).end(JSON.stringify({ status: 404, code: 'SCHEDULE_REVISION_NOT_FOUND' })); return; }
+      response.writeHead(200).end(JSON.stringify({ baseRevision: base, targetRevision: target, shifts: { added: [], removed: [], changed: [] }, assignments: { added: [], removed: [], changed: [] }, summary: { addedShifts: 0, removedShifts: 0, changedShifts: 0, addedAssignments: 0, removedAssignments: 0, changedAssignments: 0, totalChanges: 0 } })); return;
+    }
+    const page = Math.max(1, Number(url.searchParams.get('page') ?? 1));
+    const pageSize = Math.min(100, Math.max(1, Number(url.searchParams.get('pageSize') ?? 20)));
+    response.writeHead(200).end(JSON.stringify({ items: revisions.slice((page - 1) * pageSize, page * pageSize), pagination: { page, pageSize, totalItems: revisions.length, totalPages: Math.ceil(revisions.length / pageSize) } })); return;
+  }
   if ((assignmentMatch && request.method === 'PATCH') || (forkMatch && request.method === 'POST')) {
     const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
     const session = sessionsByAccess.get(token);
@@ -454,11 +503,27 @@ const server = createServer(async (request, response) => {
     const revisionId = `revision-fork-${randomUUID()}`;
     const shiftMap = new Map<string, string>();
     for (const item of source) shiftMap.set(item.shiftId, `shift-fork-${randomUUID()}`);
+    const nextRevisionNumber = Math.max(0, ...rows.filter((item) => item.scheduleId === scheduleId).map((item) => item.revisionNumber)) + 1;
     rows.push(...source.map((item) => ({ ...structuredClone(item), shiftId: shiftMap.get(item.shiftId)!, revisionId,
-      revisionNumber: item.revisionNumber + 1, revisionStatus: 'DRAFT' as const, revisionVersion: 1 })));
+      revisionNumber: nextRevisionNumber, revisionStatus: 'DRAFT' as const, revisionVersion: 1 })));
     response.writeHead(201).end(JSON.stringify({ id: revisionId, status: 'DRAFT', version: 1 })); return;
   }
   const calendarMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/schedules\/calendar$/);
+  const schedulePdfMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/schedules\/([^/]+)\/revisions\/([^/]+)\/pdf$/);
+  if (schedulePdfMatch && request.method === 'GET') {
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
+    const session = sessionsByAccess.get(token);
+    if (!session || session.accessExpiresAt.getTime() <= Date.now()) { response.writeHead(401).end(JSON.stringify({ status: 401, code: 'AUTH_REQUIRED' })); return; }
+    const workspace = (workspaces.get(token) ?? []).find((item) => item.id === schedulePdfMatch[1]);
+    if (!workspace) { response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' })); return; }
+    if (workspace.role === 'VIEWER') { response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_PERMISSION_DENIED' })); return; }
+    const revision = (calendarsByWorkspace.get(workspace.id) ?? []).find((item) => item.scheduleId === schedulePdfMatch[2] && item.revisionId === schedulePdfMatch[3]);
+    if (!revision) { response.writeHead(404).end(JSON.stringify({ status: 404, code: 'SCHEDULE_REVISION_NOT_FOUND' })); return; }
+    const name = `nobet-cizelgesi-r${revision.revisionNumber}-${url.searchParams.get('paper')?.toLowerCase() ?? 'a4'}-${url.searchParams.get('layout') ?? 'detail'}.pdf`;
+    response.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${name}"` })
+      .end(Buffer.from(`%PDF-1.7\n% synthetic export for ${revision.revisionId}\n`));
+    return;
+  }
   if (calendarMatch && request.method === 'GET') {
     const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
     const session = sessionsByAccess.get(token);
@@ -494,7 +559,17 @@ const server = createServer(async (request, response) => {
     const holidays = (holidaysByWorkspace.get(workspace.id) ?? [])
       .filter((holiday) => holiday.active && holiday.date.startsWith(`${monthKey}-`))
       .map(({ date, name }) => ({ date, name }));
-    response.writeHead(200).end(JSON.stringify({ workspaceId: workspace.id, timezone: workspace.timezone, year, month, personnel, holidays, items }));
+    const schedulesById = new Map<string, MockCalendarItem[]>();
+    for (const item of (calendarsByWorkspace.get(workspace.id) ?? []).filter((row) => {
+      const [itemYear, itemMonth] = row.localDate.split('-').map(Number);
+      return itemYear === year && itemMonth === month;
+    })) schedulesById.set(item.scheduleId, [...(schedulesById.get(item.scheduleId) ?? []), item]);
+    const schedules = [...schedulesById.values()].map((scheduleRows) => [...scheduleRows].sort((a, b) => b.revisionNumber - a.revisionNumber)[0]!).map((item) => ({
+      scheduleId: item.scheduleId, scheduleName: item.scheduleName, departmentId: item.departmentId,
+      departmentName: item.departmentName, revisionId: item.revisionId, revisionNumber: item.revisionNumber,
+      revisionStatus: item.revisionStatus, revisionVersion: item.revisionVersion,
+    }));
+    response.writeHead(200).end(JSON.stringify({ workspaceId: workspace.id, timezone: workspace.timezone, year, month, schedules, personnel, holidays, items }));
     return;
   }
   const leaveMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/leave-requests(?:\/([^/]+)(?:\/(decision))?)?$/);
