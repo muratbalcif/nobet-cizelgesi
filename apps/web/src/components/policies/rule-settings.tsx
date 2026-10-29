@@ -47,7 +47,7 @@ function hours(minutes: number): string {
 }
 
 function snapshotSummary(snapshot: RuleSetSnapshot) {
-  return `${hours(snapshot.minimumRestMinutes)} dinlenme · ${hours(snapshot.maximumWorkMinutesPerRolling7Days)} / kayan 7 gün · ${snapshot.maximumConsecutiveShiftDays} ardışık gün · Hafta sonu ${snapshot.fairnessWeights.weekend} · Gece ${snapshot.fairnessWeights.night} · Tatil ${snapshot.fairnessWeights.holiday ?? 0} · Tercih ${snapshot.fairnessWeights.preference ?? 0}`;
+  return `Kesin koşullar: ${hours(snapshot.minimumRestMinutes)} dinlenme · ${hours(snapshot.maximumWorkMinutesPerRolling7Days)} / kayan 7 gün · en fazla ${snapshot.maximumConsecutiveShiftDays} ardışık çalışma günü. Esnek dağılım ağırlıkları: hafta sonu ${snapshot.fairnessWeights.weekend} · gece ${snapshot.fairnessWeights.night} · resmî tatil ${snapshot.fairnessWeights.holiday ?? 0} · personel tercihi ${snapshot.fairnessWeights.preference ?? 0}.`;
 }
 
 export function RuleSettings({ workspaceId, canManage }: { workspaceId: string; canManage: boolean }) {
@@ -121,7 +121,7 @@ export function RuleSettings({ workspaceId, canManage }: { workspaceId: string; 
     <header>
       <p className="text-sm font-semibold text-teal-800">BİRİM PLANLAMASI</p>
       <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Kural ayarları</h1>
-      <p className="mt-2 max-w-3xl text-slate-600">Üç temel sınırı belirleyin. İsterseniz gelişmiş seçeneklerden nöbet dağılımını ve özel yetkinlikleri düzenleyin.</p>
+      <p className="mt-2 max-w-3xl text-slate-600">Çizelgenin kesin koşullarını ve personel arasındaki nöbet dağılımı tercihlerini ayrı ayrı belirleyin.</p>
     </header>
 
     <aside role="note" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950"><strong>Uygunluk sınırı:</strong> {ruleSettingsDisclaimer}</aside>
@@ -138,38 +138,38 @@ export function RuleSettings({ workspaceId, canManage }: { workspaceId: string; 
         {current ? <p className="rounded-lg bg-slate-50 p-3 text-sm leading-6 text-slate-700">{snapshotSummary(current.snapshot)}</p> : <EmptyState title="Henüz kural sürümü yok" description="Kaydedeceğiniz ilk ayarlar v1 olarak saklanır. Varsayılan mevzuat değeri atanmaz." />}
 
         {canManage ? <form onSubmit={(event) => void save(event)} className="space-y-5 border-t border-slate-100 pt-5">
-          <div className="rounded-xl bg-teal-50 p-4 text-sm text-teal-950"><strong>1. Temel kurallar</strong><p className="mt-1">Bu üç ayar nöbet planı hazırlanırken dikkate alınır. Kurumunuzun onayladığı değerleri girin.</p></div>
+          <div className="rounded-xl bg-teal-50 p-4 text-sm text-teal-950"><strong>1. Zorunlu koşullar</strong><p className="mt-1">Sistem aynı personeli çakışan vardiyalara atamaz; onaylı izin ve uygun olmadığı günleri, gerekli personel sayısını ve eklediğiniz yetkinlik koşullarını kontrol eder. Aşağıdaki çalışma sınırları da kesin kuraldır; ihlal edilirse atama yapılmaz.</p></div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className="text-sm font-medium text-slate-700">İki nöbet arası en az kaç saat dinlenilsin?<input aria-label="Minimum dinlenme (saat)" type="number" inputMode="decimal" min="0" max="72" step="0.25" required value={form.minimumRestHours} onChange={(event) => update('minimumRestHours', event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" /><span className="mt-1 block text-xs font-normal text-slate-500">Örneğin 11 girerseniz iki görev arasında en az 11 saat bırakılır.</span></label>
-            <label className="text-sm font-medium text-slate-700">7 gün içinde en fazla kaç saat çalışılsın?<input aria-label="Azami çalışma / kayan 7 gün (saat)" type="number" inputMode="decimal" min="1" max="168" step="0.25" required value={form.maximumWorkHoursPerRolling7Days} onChange={(event) => update('maximumWorkHoursPerRolling7Days', event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" /><span className="mt-1 block text-xs font-normal text-slate-500">Sabit takvim haftası değil, herhangi bir ardışık 7 gün değerlendirilir.</span></label>
-            <label className="text-sm font-medium text-slate-700">En fazla kaç gün üst üste nöbet tutulsun?<input aria-label="Ardışık nöbet üst sınırı (gün)" type="number" min="1" max="14" step="1" required value={form.maximumConsecutiveShiftDays} onChange={(event) => update('maximumConsecutiveShiftDays', event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" /></label>
+            <label className="text-sm font-medium text-slate-700">Nöbetler arasında en az kaç saat dinlenme olsun?<input aria-label="Minimum dinlenme (saat)" type="number" inputMode="decimal" min="0" max="72" step="0.25" required value={form.minimumRestHours} onChange={(event) => update('minimumRestHours', event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" /><span className="mt-1 block text-xs font-normal text-slate-500">Kurumunuzun çalışan statüsü ve onaylı çalışma politikasına göre belirleyin.</span></label>
+            <label className="text-sm font-medium text-slate-700">Herhangi bir 7 günde en fazla kaç saat çalışılsın?<input aria-label="Azami çalışma / kayan 7 gün (saat)" type="number" inputMode="decimal" min="1" max="168" step="0.25" required value={form.maximumWorkHoursPerRolling7Days} onChange={(event) => update('maximumWorkHoursPerRolling7Days', event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" /><span className="mt-1 block text-xs font-normal text-slate-500">Takvim haftası değil, art arda gelen her 7 günlük aralık kontrol edilir. Sınırı kurumunuzun onaylı çalışma düzenine göre girin.</span></label>
+            <label className="text-sm font-medium text-slate-700">En fazla kaç gün art arda nöbet tutulsun?<input aria-label="Ardışık nöbet üst sınırı (gün)" type="number" min="1" max="14" step="1" required value={form.maximumConsecutiveShiftDays} onChange={(event) => update('maximumConsecutiveShiftDays', event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" /><span className="mt-1 block text-xs font-normal text-slate-500">Bu sınır art arda çalışılan günleri kapsar; art arda gece nöbeti için ayrı bir kural değildir.</span></label>
           </div>
 
-          <details className="group rounded-xl border border-slate-200 bg-slate-50/40 p-4" aria-label="Gelişmiş denge ayarları">
-            <summary className="cursor-pointer text-base font-semibold text-slate-900">2. Nöbet dağılımı öncelikleri (isteğe bağlı) <span className="ml-2 text-xs font-normal text-slate-500">Aç / kapat</span></summary>
-            <fieldset className="mt-4 space-y-3">
-            <legend className="sr-only">Denge ağırlıkları</legend>
-            <p className="text-sm text-slate-600">Bu rakamlar dağılım hedeflerinin göreli önceliğidir. 0: dikkate alma, 100: en yüksek öncelik. Bu değerler zorunlu dinlenme ve çalışma sınırlarını değiştirmez.</p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="text-sm font-medium text-slate-700">Hafta sonu dengesi<input aria-label="Hafta sonu dengesi" type="number" min="0" max="100" step="1" required value={form.weekendWeight} onChange={(event) => update('weekendWeight', event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" /></label>
-              <label className="text-sm font-medium text-slate-700">Gece dengesi<input aria-label="Gece dengesi" type="number" min="0" max="100" step="1" required value={form.nightWeight} onChange={(event) => update('nightWeight', event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" /></label>
-              <label className="text-sm font-medium text-slate-700">Resmî tatil dengesi<input aria-label="Resmî tatil dengesi" type="number" min="0" max="100" step="1" required value={form.holidayWeight} onChange={(event) => update('holidayWeight', event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" /></label>
-              <label className="text-sm font-medium text-slate-700">Personel tercihleri<input aria-label="Personel tercihleri" type="number" min="0" max="100" step="1" required value={form.preferenceWeight} onChange={(event) => update('preferenceWeight', event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" /></label>
-            </div>
-          </fieldset>
-          </details>
-
-          <details className="group rounded-xl border border-slate-200 bg-slate-50/40 p-4" aria-label="Özel yetkinlik koşulları">
-          <summary className="cursor-pointer text-base font-semibold text-slate-900">3. Özel personel koşulları (isteğe bağlı) <span className="ml-2 text-xs font-normal text-slate-500">Aç / kapat</span></summary>
+          <details className="group rounded-xl border border-slate-200 bg-slate-50/40 p-4" aria-label="Kurumun yetkinlik koşulları">
+          <summary className="cursor-pointer text-base font-semibold text-slate-900">Ek personel yetkinlik koşulları (varsa) <span className="ml-2 text-xs font-normal text-slate-500">Aç / kapat</span></summary>
           <fieldset className="mt-4 space-y-3">
             <legend className="sr-only">Gerekli yetkinlik veya birim etiketleri</legend>
-            <p className="text-sm text-slate-600">Buraya personel kaydındaki yetkinlik ya da çalıştığı birim bilgisini yazın. Etiket eşleşmesi belge veya gerçek yetkinlik doğrulaması değildir.</p>
+            <p className="text-sm text-slate-600">Eklediğiniz her yetkinlik veya birim etiketi zorunlu atama koşulu olur. Eşleşen personel yoksa sistem bu koşulu gevşetmez. Etiket eşleşmesi belge ya da klinik yetkinlik doğrulaması değildir.</p>
             {form.requiredQualifications.length ? <ul className="space-y-3">{form.requiredQualifications.map((item, index) => <li key={`${index}-${item.profession}`} className="grid gap-3 sm:grid-cols-[minmax(10rem,0.8fr)_minmax(10rem,1fr)_auto]">
               <label className="text-sm font-medium text-slate-700">Meslek<select aria-label={`Yetkinlik ${index + 1} mesleği`} value={item.profession} onChange={(event) => updateQualification(index, { profession: event.target.value as RuleProfession })} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3">{professions.map((profession) => <option key={profession.value} value={profession.value}>{profession.label}</option>)}</select></label>
               <label className="text-sm font-medium text-slate-700">Yetkinlik veya birim<input aria-label={`Yetkinlik ${index + 1}`} required maxLength={64} value={item.skillCode} onChange={(event) => updateQualification(index, { skillCode: event.target.value })} placeholder="Örn. Yoğun bakım" className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" /></label>
               <button type="button" aria-label={`Yetkinlik ${index + 1} satırını kaldır`} onClick={() => update('requiredQualifications', form.requiredQualifications.filter((_, itemIndex) => itemIndex !== index))} className="min-h-10 self-end rounded-lg border border-slate-300 px-3 text-sm font-medium text-slate-700">Kaldır</button>
-            </li>)}</ul> : <p className="text-sm text-slate-500">Ek özel yetkinlik koşulu yok.</p>}
+            </li>)}</ul> : <p className="text-sm text-slate-500">Ek yetkinlik koşulu tanımlanmadı.</p>}
             <button type="button" onClick={() => update('requiredQualifications', [...form.requiredQualifications, { profession: 'NURSE', skillCode: '' }])} className="min-h-10 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-800">Yetkinlik koşulu ekle</button>
+          </fieldset>
+          </details>
+
+          <details className="group rounded-xl border border-slate-200 bg-slate-50/40 p-4" aria-label="Esnek nöbet dağılım tercihleri">
+            <summary className="cursor-pointer text-base font-semibold text-slate-900">2. Esnek dağılım tercihleri <span className="ml-2 text-xs font-normal text-slate-500">Aç / kapat</span></summary>
+            <fieldset className="mt-4 space-y-3">
+            <legend className="sr-only">Denge ağırlıkları</legend>
+            <p className="text-sm text-slate-600">Bu tercihler, kesin koşullar sağlandıktan sonra sistemin daha dengeli bir çizelge aramasına yardımcı olur. Değer yükseldikçe ilgili konuya daha çok önem verilir. 0: dikkate alınmaz; 100: en yüksek ağırlık. Tercihler kesin koşulları gevşetmez ve tam eşit dağılım garantisi vermez.</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-sm font-medium text-slate-700">Hafta sonu nöbetlerini dengeli dağıtma<input aria-label="Hafta sonu nöbetlerini dengeli dağıtma ağırlığı" type="number" min="0" max="100" step="1" required value={form.weekendWeight} onChange={(event) => update('weekendWeight', event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" /></label>
+              <label className="text-sm font-medium text-slate-700">Gece nöbetlerini dengeli dağıtma<input aria-label="Gece nöbetlerini dengeli dağıtma ağırlığı" type="number" min="0" max="100" step="1" required value={form.nightWeight} onChange={(event) => update('nightWeight', event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" /></label>
+              <label className="text-sm font-medium text-slate-700">Resmî tatil nöbetlerini dengeli dağıtma<input aria-label="Resmî tatil nöbetlerini dengeli dağıtma ağırlığı" type="number" min="0" max="100" step="1" required value={form.holidayWeight} onChange={(event) => update('holidayWeight', event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" /></label>
+              <label className="text-sm font-medium text-slate-700">Personel tercihlerini gözetme<input aria-label="Personel tercihlerini gözetme ağırlığı" type="number" min="0" max="100" step="1" required value={form.preferenceWeight} onChange={(event) => update('preferenceWeight', event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" /></label>
+            </div>
           </fieldset>
           </details>
 

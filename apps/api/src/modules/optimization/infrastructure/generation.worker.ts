@@ -52,8 +52,15 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
     if (!isMessage(message)) throw new Error('GENERATION_QUEUE_PAYLOAD_INVALID');
     const row = await this.db.generationJob.findFirst({ where: { jobId: message.jobId, organizationId: message.tenantId,
       revisionId: message.revisionId, snapshotHash: message.snapshotHash } });
-    if (!row || row.status === 'CANCELLED' || row.status === 'COMPLETED') return;
-    if (row.status !== 'QUEUED') return;
+    if (!row) {
+      this.logger.error(JSON.stringify({ event: 'generation.worker.job_not_found', jobId: message.jobId, errorCode: 'GENERATION_JOB_NOT_FOUND' }));
+      return;
+    }
+    if (row.status === 'CANCELLED' || row.status === 'COMPLETED') return;
+    if (row.status !== 'QUEUED') {
+      this.logger.warn(JSON.stringify({ event: 'generation.worker.job_skipped', jobId: row.jobId, status: row.status, errorCode: 'GENERATION_JOB_NOT_QUEUED' }));
+      return;
+    }
     const started = await this.db.generationJob.updateMany({
       where: { jobId: row.jobId, organizationId: row.organizationId, snapshotHash: row.snapshotHash, status: 'QUEUED', attempts: { lt: row.maxAttempts },
         revision: { is: { scheduleId: row.scheduleId, organizationId: row.organizationId, status: 'GENERATING', version: row.sourceRevisionVersion + 1 } } },
@@ -61,8 +68,15 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
     });
     if (started.count !== 1) {
       await this.markStaleOrExhausted(row);
+      const latest = await this.db.generationJob.findFirst({ where: { jobId: row.jobId, organizationId: row.organizationId },
+        include: { revision: { select: { status: true, version: true } } } });
+      this.logger.error(JSON.stringify({ event: 'generation.worker.start_rejected', jobId: row.jobId,
+        observedStatus: latest?.status ?? 'MISSING', revisionStatus: latest?.revision.status ?? 'MISSING',
+        revisionVersion: latest?.revision.version ?? null, expectedRevisionVersion: row.sourceRevisionVersion + 1,
+        errorCode: latest?.errorCode ?? 'GENERATION_START_PRECONDITION_FAILED' }));
       return;
     }
+    this.logger.log(JSON.stringify({ event: 'generation.worker.started', jobId: row.jobId, attempt: row.attempts + 1, timeoutSeconds: row.timeoutSeconds }));
     const attempt = row.attempts + 1;
     try {
       const input = await this.snapshots.getForWorker(row.jobId, row.snapshotHash);
@@ -80,6 +94,7 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       const code = safeErrorCode(error);
       const retry = await this.failAttempt(row, attempt, code);
+      this.logger.warn(JSON.stringify({ event: 'generation.worker.attempt_failed', jobId: row.jobId, attempt, retry, errorCode: code }));
       if (retry) throw new Error(code);
     }
   }

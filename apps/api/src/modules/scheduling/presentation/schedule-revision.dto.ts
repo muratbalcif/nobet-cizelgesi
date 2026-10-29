@@ -68,6 +68,19 @@ export class AssignmentCommandDto {
   @IsOptional() @IsUUID() sourceAssignmentShiftId?: string;
 }
 
+export class ClearRevisionAssignmentsDto {
+  @IsInt() @Min(1) @Max(Number.MAX_SAFE_INTEGER) expectedVersion!: number;
+}
+
+export class ClearRevisionShiftsDto {
+  @IsInt() @Min(1) @Max(Number.MAX_SAFE_INTEGER) expectedVersion!: number;
+}
+
+export class ClearScheduleCalendarDto {
+  @Type(() => Number) @IsInt() @Min(2000) @Max(2100) year!: number;
+  @Type(() => Number) @IsInt() @Min(1) @Max(12) month!: number;
+}
+
 export class ScheduleRevisionPageDto {
   @Type(() => Number) @IsInt() @Min(1) @Max(1_000_000) page = 1;
   @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize = 20;

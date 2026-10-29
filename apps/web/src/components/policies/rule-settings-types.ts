@@ -36,7 +36,7 @@ export interface RuleSettingsForm {
   requiredQualifications: RequiredQualification[];
 }
 
-export const ruleSettingsDisclaimer = 'Bu değerler birimin kendi planlama politikalarıdır; yürürlükteki mevzuat veya sağlık düzenlemelerine uygunluğu otomatik olarak garanti etmez. Yetkinlik ve birim etiketleri planlama koşuludur; belge ya da klinik yetkinlik doğrulaması değildir.';
+export const ruleSettingsDisclaimer = 'Dinlenme, çalışma ve ardışık gün sınırları çizelgede kesin koşul olarak uygulanır. Kurum ve çalışan statüsü profili seçilmediği için bu değerleri kurumunuzun onayladığı politikaya göre belirleyin; mevzuata uygunluk otomatik garanti edilmez. Yetkinlik ve birim etiketleri planlama koşuludur; belge ya da klinik yetkinlik doğrulaması değildir.';
 
 export function emptyRuleSettingsForm(): RuleSettingsForm {
   return {

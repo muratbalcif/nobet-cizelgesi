@@ -6,6 +6,9 @@ import { ScheduleRevisionService } from '../application/schedule-revision.servic
 import {
   CreateScheduleDto,
   AssignmentCommandDto,
+  ClearRevisionAssignmentsDto,
+  ClearScheduleCalendarDto,
+  ClearRevisionShiftsDto,
   CompareScheduleRevisionsDto,
   ForkScheduleRevisionDto,
   PublishScheduleRevisionDto,
@@ -23,6 +26,13 @@ export class ScheduleRevisionsController {
   @WorkspacePermission('schedule:edit')
   createSchedule(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string, @Body() body: CreateScheduleDto, @Req() request: RequestContext) {
     return this.revisions.createSchedule(actor, workspaceId, body, request);
+  }
+
+  @Patch('schedules/calendar/clear')
+  @WorkspacePermission('schedule:edit')
+  clearCalendarMonth(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string,
+    @Body() body: ClearScheduleCalendarDto, @Req() request: RequestContext) {
+    return this.revisions.clearMonthShifts(actor, workspaceId, body.year, body.month, request);
   }
 
   @Post('schedules/:scheduleId/revisions/:revisionId/prepare-shifts')
@@ -71,6 +81,22 @@ export class ScheduleRevisionsController {
     @Param('scheduleId', ParseUUIDPipe) scheduleId: string, @Param('revisionId', ParseUUIDPipe) revisionId: string,
     @Body() body: AssignmentCommandDto, @Req() request: RequestContext) {
     return this.revisions.changeAssignments(actor, workspaceId, scheduleId, revisionId, body, request);
+  }
+
+  @Patch('schedules/:scheduleId/revisions/:revisionId/assignments/clear')
+  @WorkspacePermission('schedule:edit')
+  clearRevisionAssignments(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string,
+    @Param('scheduleId', ParseUUIDPipe) scheduleId: string, @Param('revisionId', ParseUUIDPipe) revisionId: string,
+    @Body() body: ClearRevisionAssignmentsDto, @Req() request: RequestContext) {
+    return this.revisions.clearRevisionAssignments(actor, workspaceId, scheduleId, revisionId, body.expectedVersion, request);
+  }
+
+  @Patch('schedules/:scheduleId/revisions/:revisionId/shifts/clear')
+  @WorkspacePermission('schedule:edit')
+  clearRevisionShifts(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string,
+    @Param('scheduleId', ParseUUIDPipe) scheduleId: string, @Param('revisionId', ParseUUIDPipe) revisionId: string,
+    @Body() body: ClearRevisionShiftsDto, @Req() request: RequestContext) {
+    return this.revisions.clearRevisionShifts(actor, workspaceId, scheduleId, revisionId, body.expectedVersion, request);
   }
 
   @Post('schedules/:scheduleId/revisions/:revisionId/transitions')

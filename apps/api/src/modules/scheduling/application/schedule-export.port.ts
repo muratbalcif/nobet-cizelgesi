@@ -14,6 +14,8 @@ export interface ScheduleExportSnapshot {
   readonly revisionVersion: number;
   readonly workspace: { readonly name: string; readonly unitName: string; readonly timezone: string };
   readonly schedule: { readonly name: string; readonly startDate: string; readonly endDate: string; readonly departmentName: string };
+  /** Active staff in the scheduled department; included so zero-duty staff are visible in reports. */
+  readonly personnel?: readonly { readonly id: string; readonly fullName: string; readonly profession: string }[];
   readonly revision: { readonly revisionNumber: number; readonly status: string; readonly createdAt: string; readonly publishedAt: string | null; readonly rulesetVersionId: string | null; readonly generationJobId: string | null; readonly snapshotHash: string | null };
   readonly shifts: readonly {
     readonly id: string;

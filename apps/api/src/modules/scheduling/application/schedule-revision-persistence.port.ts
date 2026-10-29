@@ -31,6 +31,9 @@ export interface ScheduleRevisionPersistence {
   transitionRevision(organizationId: string, scheduleId: string, revisionId: string, expectedVersion: number, status: ScheduleRevisionStatus, audit: ScheduleRevisionAuditContext): Promise<unknown>;
   publishRevision(organizationId: string, scheduleId: string, revisionId: string, expectedVersion: number, idempotencyKey: string, audit: ScheduleRevisionAuditContext): Promise<unknown>;
   changeAssignments(organizationId: string, scheduleId: string, revisionId: string, command: ScheduleAssignmentCommand, audit: ScheduleRevisionAuditContext): Promise<unknown>;
+  clearRevisionAssignments(organizationId: string, scheduleId: string, revisionId: string, expectedVersion: number, audit: ScheduleRevisionAuditContext): Promise<unknown>;
+  clearRevisionShifts(organizationId: string, scheduleId: string, revisionId: string, expectedVersion: number, audit: ScheduleRevisionAuditContext): Promise<unknown>;
+  clearMonthShifts(organizationId: string, year: number, month: number, audit: ScheduleRevisionAuditContext): Promise<unknown>;
 }
 
 export const SCHEDULE_REVISION_PERSISTENCE = 'SCHEDULE_REVISION_PERSISTENCE';

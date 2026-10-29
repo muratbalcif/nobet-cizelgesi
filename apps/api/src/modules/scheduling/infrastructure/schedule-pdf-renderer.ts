@@ -43,8 +43,12 @@ export function formatShiftTime(shift: Pick<ScheduleExportSnapshot['shifts'][num
   return `${startDate} ${formatTime(start)}–${formatTime(end)}${dayOffset > 0 ? ` (+${dayOffset} gün)` : ''}`;
 }
 
-export function employeeDutyCounts(shifts: ScheduleExportSnapshot['shifts']): Array<{ employeeId: string; fullName: string; count: number }> {
+export function employeeDutyCounts(
+  shifts: ScheduleExportSnapshot['shifts'],
+  personnel: NonNullable<ScheduleExportSnapshot['personnel']> = [],
+): Array<{ employeeId: string; fullName: string; count: number }> {
   const counts = new Map<string, { employeeId: string; fullName: string; count: number }>();
+  for (const employee of personnel) counts.set(employee.id, { employeeId: employee.id, fullName: employee.fullName, count: 0 });
   for (const shift of shifts) for (const employee of shift.assignments) {
     const current = counts.get(employee.employeeId) ?? { employeeId: employee.employeeId, fullName: employee.fullName, count: 0 };
     current.count++;
@@ -99,12 +103,12 @@ function renderDetail(doc: PDFKit.PDFDocument, snapshot: ScheduleExportSnapshot,
   }
   doc.moveDown(0.5).fontSize(9).fillColor(ink).text(`Toplam atama: ${snapshot.shifts.reduce((sum, shift) => sum + shift.assignments.length, 0)} · Boş kadro: ${snapshot.shifts.reduce((sum, shift) => sum + Math.max(0, shift.requiredCount - shift.assignments.length), 0)}`);
   doc.moveDown(0.3).fontSize(8).fillColor(muted).text('Personel başına nöbet sayısı:');
-  doc.text(employeeDutyCounts(snapshot.shifts).map(({ fullName, count }) => `${fullName}: ${count}`).join(' · ') || 'Atanmış personel bulunmuyor.');
+  doc.text(employeeDutyCounts(snapshot.shifts, snapshot.personnel).map(({ fullName, count }) => `${fullName}: ${count}`).join(' · ') || 'Birim personeli bulunmuyor.');
 }
 
 function renderMatrix(doc: PDFKit.PDFDocument, snapshot: ScheduleExportSnapshot, paper: 'A4' | 'A3'): void {
   const days = [...new Set(snapshot.shifts.map(({ localDate }) => localDate))].sort();
-  const employees = employeeDutyCounts(snapshot.shifts);
+  const employees = employeeDutyCounts(snapshot.shifts, snapshot.personnel);
   const daysPerPage = paper === 'A3' ? 14 : 7;
   for (let offset = 0; offset < Math.max(days.length, 1); offset += daysPerPage) {
     if (offset > 0) doc.addPage();
@@ -114,14 +118,14 @@ function renderMatrix(doc: PDFKit.PDFDocument, snapshot: ScheduleExportSnapshot,
     const nameWidth = paper === 'A3' ? 125 : 115;
     const dayWidth = (available - nameWidth) / Math.max(1, pageDays.length);
     const widths = [nameWidth, ...pageDays.map(() => dayWidth)];
-    drawTableHeader(doc, doc.page.margins.left, widths, ['Personel', ...pageDays.map((date) => date.slice(8, 10) + '.' + date.slice(5, 7))]);
+    drawTableHeader(doc, doc.page.margins.left, widths, ['Personel / nöbet sayısı', ...pageDays.map((date) => date.slice(8, 10) + '.' + date.slice(5, 7))]);
     for (const employee of employees) {
-      const cells = [employee.fullName, ...pageDays.map((date) => snapshot.shifts.filter((shift) => shift.localDate === date && shift.assignments.some((assignment) => assignment.employeeId === employee.employeeId)).map((shift) => `${shift.shiftName} ${formatCompactTime(shift, snapshot.workspace.timezone)}`).join('\n') || '—')];
+      const cells = [`${employee.fullName}\nToplam: ${employee.count} nöbet`, ...pageDays.map((date) => snapshot.shifts.filter((shift) => shift.localDate === date && shift.assignments.some((assignment) => assignment.employeeId === employee.employeeId)).map((shift) => `${shift.shiftName} ${formatCompactTime(shift, snapshot.workspace.timezone)}`).join('\n') || '—')];
       doc.font('noto').fontSize(6.5);
       const rowHeight = Math.max(paper === 'A3' ? 34 : 42, ...cells.map((cell, index) => doc.heightOfString(cell, { width: widths[index] - 8 }) + 8));
       if (doc.y + rowHeight > doc.page.height - doc.page.margins.bottom) {
         doc.addPage(); drawHeader(doc, snapshot, { paper, layout: 'matrix' });
-        drawTableHeader(doc, doc.page.margins.left, widths, ['Personel', ...pageDays.map((date) => date.slice(8, 10) + '.' + date.slice(5, 7))]);
+        drawTableHeader(doc, doc.page.margins.left, widths, ['Personel / nöbet sayısı', ...pageDays.map((date) => date.slice(8, 10) + '.' + date.slice(5, 7))]);
       }
       drawTableRow(doc, doc.page.margins.left, widths, cells, rowHeight, true);
     }

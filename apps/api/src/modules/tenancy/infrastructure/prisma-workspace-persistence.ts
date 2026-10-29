@@ -120,7 +120,7 @@ export class PrismaWorkspacePersistence implements WorkspacePersistence {
       this.db.department.count({ where: { organizationId } }),
       this.db.employee.count({ where: { organizationId } }),
       this.db.shiftType.count({ where: { organizationId } }),
-      this.db.ruleConfiguration.count({ where: { organizationId } }),
+      this.db.ruleSetVersion.count({ where: { organizationId } }),
     ]);
 
     return {

@@ -36,7 +36,9 @@ export async function renderScheduleXlsx(snapshot: ScheduleExportSnapshot): Prom
     }
   }
 
-  const employeeCounts = new Map<string, { fullName: string; profession: string; total: number; day: number; night: number }>();
+  const employeeCounts = new Map<string, { fullName: string; profession: string; total: number; day: number; night: number }>(
+    (snapshot.personnel ?? []).map((employee) => [employee.id, { fullName: employee.fullName, profession: employee.profession, total: 0, day: 0, night: 0 }]),
+  );
   for (const shift of orderedShifts) for (const assignment of shift.assignments) {
     const row = employeeCounts.get(assignment.employeeId) ?? { fullName: assignment.fullName, profession: assignment.profession, total: 0, day: 0, night: 0 };
     row.total++;
@@ -46,7 +48,7 @@ export async function renderScheduleXlsx(snapshot: ScheduleExportSnapshot): Prom
   for (const employee of [...employeeCounts.values()].sort((left, right) => left.fullName.localeCompare(right.fullName, 'tr'))) {
     totals.addRow([safeSpreadsheetText(employee.fullName), safeSpreadsheetText(professionLabel(employee.profession)), employee.total, employee.day, employee.night]);
   }
-  if (!employeeCounts.size) totals.addRow(['Atanmış personel bulunmuyor.', '', 0, 0, 0]);
+  if (!employeeCounts.size) totals.addRow(['Birim personeli bulunmuyor.', '', 0, 0, 0]);
 
   temporary.addRow(['Bilgi', 'Geçici kayıtlar bir vardiya ataması anlamına gelmez.', '', '', '', 'Kaynak birim onayı veya diğer birimin çizelgesi otomatik doğrulanmaz.']);
   temporary.mergeCells('B6:E6');

@@ -58,7 +58,7 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
   const [year, setYear] = useState(Number(today.slice(0, 4)));
   const [month, setMonth] = useState(Number(today.slice(5, 7)));
   const [activeDate, setActiveDate] = useState(today);
-  const [view, setView] = useState<'month' | 'week' | 'matrix'>('month');
+  const [view, setView] = useState<'month' | 'week' | 'matrix'>('matrix');
   const [employeeId, setEmployeeId] = useState('');
   const [shiftTypeId, setShiftTypeId] = useState('');
   const [data, setData] = useState<ScheduleCalendarResponse>();
@@ -73,6 +73,10 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
   const [exportError, setExportError] = useState('');
   const [dropIntent, setDropIntent] = useState<{ shiftId: string; employeeId: string; sourceShiftId: string | null } | null>(null);
   const [preview, setPreview] = useState<{ shiftId: string; label: string } | null>(null);
+  const [clearMonthConfirm, setClearMonthConfirm] = useState(false);
+  const [clearMonthBusy, setClearMonthBusy] = useState(false);
+  const [clearMonthError, setClearMonthError] = useState('');
+  const [clearMonthMessage, setClearMonthMessage] = useState('');
 
   const monthDates = useMemo(() => calendarMonthDates(year, month, timezone), [year, month, timezone]);
   const dates = useMemo(() => view === 'week' ? calendarWeekDates(activeDate) : monthDates, [view, monthDates, activeDate]);
@@ -137,6 +141,19 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
     ...(data?.personnel ?? []).map(({ id, fullName }) => ({ id, name: fullName })),
     ...items.flatMap(({ assignments }) => assignments.map((assignment) => ({ id: assignment.employeeId, name: assignment.fullName }))),
   ], ({ id }) => id), [data?.personnel, items]);
+  const monthDutyCounts = useMemo(() => {
+    const monthPrefix = `${year}-${String(month).padStart(2, '0')}-`;
+    const counts = new Map(employees.map((person) => [person.id, { ...person, count: 0 }]));
+    for (const item of items) {
+      if (!item.localDate.startsWith(monthPrefix)) continue;
+      for (const assignment of item.assignments) {
+        const current = counts.get(assignment.employeeId) ?? { id: assignment.employeeId, name: assignment.fullName, count: 0 };
+        current.count++;
+        counts.set(assignment.employeeId, current);
+      }
+    }
+    return [...counts.values()].sort((left, right) => left.name.localeCompare(right.name, 'tr'));
+  }, [employees, items, year, month]);
   const shiftTypes = useMemo(() => uniqueBy(items.map(({ shiftTypeId: id, shiftTypeName: name }) => ({ id, name })), ({ id }) => id), [items]);
   const monthLabel = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(year, month - 1, 1)));
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
@@ -146,6 +163,7 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
     changeActiveDate(next.toISOString().slice(0, 10));
   }, [activeDate, changeActiveDate]);
   const canEdit = role === 'OWNER' || role === 'SCHEDULER';
+  const hasClearableShifts = items.some((item) => ['DRAFT', 'READY', 'GENERATING'].includes(item.revisionStatus));
   const exportSchedules = data?.schedules ?? [];
   const selectedExportSchedule = exportSchedules.find(({ revisionId }) => revisionId === exportRevisionId) ?? exportSchedules[0];
   const downloadExport = useCallback(async (format: 'pdf' | 'xlsx', revisionId?: string, scheduleId?: string) => {
@@ -197,6 +215,28 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
     setPreview(shiftId ? { shiftId, label: label ?? '' } : null);
   }, []);
 
+  async function clearSelectedMonth() {
+    if (!clearMonthConfirm || !canEdit || clearMonthBusy) return;
+    setClearMonthBusy(true); setClearMonthError(''); setClearMonthMessage('');
+    try {
+      const result = await webApi<{
+        shiftsRemoved: number; assignmentsRemoved: number; generationJobsCancelled: number;
+        publishedPreserved: number; archivedPreserved: number;
+      }>(`/workspaces/${workspaceId}/schedules/calendar/clear`, {
+        method: 'PATCH', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ year, month }),
+      });
+      setClearMonthConfirm(false);
+      setClearMonthMessage(`${result.shiftsRemoved} vardiya ve ${result.assignmentsRemoved} atama temizlendi. Yayımlanmış çizelgeler korunuyor${result.generationJobsCancelled ? ` · ${result.generationJobsCancelled} üretim işi iptal edildi` : ''}.`);
+      retry();
+    } catch (cause) {
+      setClearMonthConfirm(false);
+      setClearMonthError(cause instanceof ApiProblemError
+        ? `Tüm vardiyalar temizlenemedi (${cause.code}).${cause.correlationId ? ` Destek kodu: ${cause.correlationId}` : ''}`
+        : 'Tüm vardiyalar temizlenemedi. Çizelge değişmedi; güncel veriyi yeniden yükleyin.');
+    } finally { setClearMonthBusy(false); }
+  }
+
   if (loading && !data) return <LoadingState label="Nöbet çizelgesi yükleniyor" />;
   if (error && !data) return <ErrorState message="Nöbet çizelgesi alınamadı. Bağlantıyı kontrol edip yeniden deneyin." correlationId={error.correlationId} onRetry={retry} />;
 
@@ -219,6 +259,15 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
 
     <ScheduleGenerationPanel workspaceId={workspaceId} year={year} month={month} canGenerate={canEdit} onGenerated={retry} />
 
+    {canEdit && hasClearableShifts ? <section aria-label="Seçili ayın vardiyalarını temizle" className="space-y-3 rounded-xl border border-rose-200 bg-white p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold text-slate-950">Seçili ayda tekrar eden vardiyalar mı var?</h2><p className="mt-1 text-sm text-slate-700">“Tümünü temizle”, bu ayın yayımlanmamış tüm çizelgelerindeki vardiya ve atamaları kaldırır. Yayımlanmış ve arşivlenmiş çizelgeler ile eski revizyonlar korunur.</p></div>
+        <button type="button" disabled={clearMonthBusy || loading} onClick={() => { setClearMonthConfirm(true); setClearMonthError(''); setClearMonthMessage(''); }} className="min-h-10 rounded-lg border border-rose-500 px-4 font-semibold text-rose-900 hover:bg-rose-50 disabled:opacity-50">Tümünü temizle</button>
+      </div>
+      {clearMonthConfirm ? <div className="rounded-lg border border-rose-300 bg-rose-50 p-3" role="alertdialog" aria-label="Tüm ay vardiyalarını temizle" aria-modal="false"><p className="font-semibold text-rose-950">{monthLabel} dönemindeki yayımlanmamış vardiyalar kaldırılacak.</p><p className="mt-1 text-sm text-rose-900">Bu işlem aynı dönemdeki yinelenen çizelge kartlarını da takvimden kaldırır. Yayımlanmış ve arşivlenmiş çizelgelere dokunulmaz.</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={clearMonthBusy} onClick={() => void clearSelectedMonth()} className="min-h-10 rounded-lg bg-rose-900 px-4 font-semibold text-white disabled:opacity-50">{clearMonthBusy ? 'Temizleniyor…' : 'Evet, tümünü temizle'}</button><button type="button" disabled={clearMonthBusy} onClick={() => setClearMonthConfirm(false)} className="min-h-10 rounded-lg border border-slate-400 px-4 font-semibold text-slate-800">Vazgeç</button></div></div> : null}
+      {clearMonthError ? <p role="alert" className="text-sm font-medium text-rose-800">{clearMonthError}</p> : null}
+      {clearMonthMessage ? <p role="status" className="text-sm font-medium text-emerald-800">{clearMonthMessage}</p> : null}
+    </section> : null}
+
     <section aria-label="Çizelge filtreleri" className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_auto] xl:items-end">
       <label className="text-sm font-medium text-slate-700">Personel filtresi<select aria-label="Personel filtresi" value={employeeId} onChange={(event) => setEmployeeId(event.target.value)} className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3"><option value="">Tüm personel</option>{employees.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       <label className="text-sm font-medium text-slate-700">Vardiya filtresi<select aria-label="Vardiya filtresi" value={shiftTypeId} onChange={(event) => setShiftTypeId(event.target.value)} className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3"><option value="">Tüm vardiyalar</option>{shiftTypes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
@@ -227,6 +276,11 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
         <button type="button" aria-label="Haftalık görünüm" aria-pressed={view === 'week'} onClick={() => setView('week')} className={`min-h-11 flex-1 rounded-lg border px-3 text-sm font-semibold xl:flex-none ${view === 'week' ? 'border-teal-800 bg-teal-800 text-white' : 'border-slate-300 bg-white text-slate-800'}`}>Hafta</button>
         <button type="button" aria-label="Personel matrisi" aria-pressed={view === 'matrix'} onClick={() => setView('matrix')} className={`min-h-11 flex-1 rounded-lg border px-3 text-sm font-semibold xl:flex-none ${view === 'matrix' ? 'border-teal-800 bg-teal-800 text-white' : 'border-slate-300 bg-white text-slate-800'}`}>Personel matrisi</button>
       </div>
+    </section>
+
+    <section aria-label="Personel nöbet sayıları" className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+      <div><h2 className="font-semibold text-slate-950">Personel nöbet sayıları</h2><p className="mt-1 text-sm text-slate-600">{monthLabel} dönemindeki çizelge atamalarına göre; her vardiya ataması bir nöbet sayılır.</p></div>
+      {monthDutyCounts.length ? <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{monthDutyCounts.map((person) => <li key={person.id} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2"><span className="min-w-0 truncate text-sm font-medium text-slate-800">{person.name}</span><span className="shrink-0 rounded-full bg-teal-100 px-2.5 py-1 text-sm font-semibold tabular-nums text-teal-950">{person.count} nöbet</span></li>)}</ul> : <p className="text-sm text-slate-600">Personel listesi bulunmuyor.</p>}
     </section>
 
     {canEdit && exportSchedules.length > 0 ? <section aria-label="PDF ve Excel dışa aktarma" className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 xl:grid-cols-[minmax(14rem,1fr)_8rem_12rem_auto_auto] xl:items-end">
@@ -242,7 +296,7 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
     {items.length === 0 && !loading ? <EmptyState title="Bu ay için nöbet kaydı yok" description="Seçilen dönem için bir çizelge revizyonunda vardiya bulunmuyor." /> : null}
     {data ? <ScheduleAssignmentEmployeePool role={role} items={items} personnel={data.personnel ?? []} /> : null}
 
-    {view === 'matrix' && data ? <SchedulePersonnelMatrix dates={matrixDates} selectedDate={activeDate} personnel={data.personnel ?? []} holidays={data.holidays ?? []} items={filtered} timezone={data.timezone ?? timezone} onDateChange={(value) => changeActiveDate(value)} onDayMove={moveDay} /> : null}
+    {view === 'matrix' && data ? <SchedulePersonnelMatrix dates={matrixDates} selectedDate={activeDate} personnel={data.personnel ?? []} holidays={data.holidays ?? []} items={filtered} countItems={items} timezone={data.timezone ?? timezone} onDateChange={(value) => changeActiveDate(value)} onDayMove={moveDay} /> : null}
 
     {view !== 'matrix' && items.length > 0 ? <section role="grid" aria-rowcount={Math.ceil(dates.length / 7) + 1} aria-colcount={7} aria-label={view === 'month' ? 'Aylık nöbet görünümü' : 'Haftalık nöbet görünümü'} onKeyDown={(event) => {
       const target = event.target;

@@ -12,6 +12,16 @@ export interface CalendarSolverProjection {
   readonly warningCodes: readonly string[];
 }
 
+/** The revision version advances for generation, READY validation, and publication. */
+export function solverProjectionVersionMatches(
+  sourceRevisionVersion: number,
+  revisionVersion: number,
+  revisionStatus: 'DRAFT' | 'GENERATING' | 'READY' | 'PUBLISHED' | 'ARCHIVED',
+): boolean {
+  const offset = revisionStatus === 'GENERATING' ? 1 : revisionStatus === 'READY' ? 2 : revisionStatus === 'PUBLISHED' ? 3 : 0;
+  return offset > 0 && sourceRevisionVersion + offset === revisionVersion;
+}
+
 /** A broad UTC query window; local dates are filtered after converting with the workspace IANA timezone. */
 export function monthSearchWindow(year: number, month: number): { from: Date; until: Date } {
   if (!Number.isInteger(year) || year < 2000 || year > 2100 || !Number.isInteger(month) || month < 1 || month > 12) {

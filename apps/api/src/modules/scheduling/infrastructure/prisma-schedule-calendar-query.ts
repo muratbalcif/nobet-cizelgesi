@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../shared/database/prisma.service';
-import { monthSearchWindow, localCalendarDate, verifiedSolverAssignments } from '../domain/schedule-calendar';
+import { monthSearchWindow, localCalendarDate, solverProjectionVersionMatches, verifiedSolverAssignments } from '../domain/schedule-calendar';
 import { ScheduleCalendarQuery, ScheduleCalendarSchedule } from '../application/schedule-calendar-query.port';
 
 const unverifiedExternalWarning = 'UNVERIFIED_EXTERNAL';
@@ -76,7 +76,9 @@ export class PrismaScheduleCalendarQuery implements ScheduleCalendarQuery {
         rulesetVersionId: revision.rulesetVersionId,
       });
       const latestJob = revision.generationJobs[0];
-      const solver = latestJob?.status === 'COMPLETED' && latestJob.sourceRevisionVersion === revision.version && revision.rulesetVersionId
+      const solver = latestJob?.status === 'COMPLETED'
+        && solverProjectionVersionMatches(latestJob.sourceRevisionVersion, revision.version, revision.status)
+        && revision.rulesetVersionId
         ? verifiedSolverAssignments(latestJob.result, {
           jobId: latestJob.jobId,
           tenantId: organizationId,
