@@ -301,8 +301,23 @@ test('generation stores an encrypted tenant snapshot that stays immutable after 
   assert.equal(completedWorkerJob.json.correlationId, workerCorrelationId);
   assert.equal((await prisma.generationJob.findUniqueOrThrow({ where: { jobId: workerCreated.json.jobId } })).correlationId, workerCorrelationId);
   assert.ok(['OPTIMAL', 'FEASIBLE'].includes(completedWorkerJob.json.result.status));
+  assert.equal(completedWorkerJob.json.result.independentValidation.valid, true);
   assert.equal(completedWorkerJob.json.progress, 100);
-  assert.equal((await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: workerRevision.id } })).status, 'GENERATING', 'solver completion alone must not mark a revision ready');
+  const workerRevisionAfterValidation = await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: workerRevision.id } });
+  assert.equal(workerRevisionAfterValidation.status, 'GENERATING', 'solver completion alone must not mark a revision ready');
+  const validJobResult = (await prisma.generationJob.findUniqueOrThrow({ where: { jobId: workerCreated.json.jobId } })).result;
+  await prisma.generationJob.update({ where: { jobId: workerCreated.json.jobId }, data: { result: { ...validJobResult, independentValidation: null } } });
+  const readyWithoutValidation = await request(`/workspaces/${workspace.id}/schedules/${workerSchedule.json.id}/revisions/${workerRevision.id}/transitions`, 'POST', token,
+    { expectedVersion: workerRevisionAfterValidation.version, status: 'READY' });
+  assert.equal(readyWithoutValidation.status, 409);
+  assert.match(readyWithoutValidation.json.code, /SCHEDULE_SOLVER_RESULT_NOT_VALIDATED/u);
+  const publishWithoutValidation = await request(`/workspaces/${workspace.id}/schedules/${workerSchedule.json.id}/revisions/${workerRevision.id}/publish`, 'POST', token,
+    { expectedVersion: workerRevisionAfterValidation.version });
+  assert.equal(publishWithoutValidation.status, 409);
+  await prisma.generationJob.update({ where: { jobId: workerCreated.json.jobId }, data: { result: validJobResult } });
+  const readyWithValidation = await request(`/workspaces/${workspace.id}/schedules/${workerSchedule.json.id}/revisions/${workerRevision.id}/transitions`, 'POST', token,
+    { expectedVersion: workerRevisionAfterValidation.version, status: 'READY' });
+  assert.equal(readyWithValidation.status, 201, JSON.stringify(readyWithValidation.json));
 
   const sleeperScript = resolve(__dirname, 'fixtures/solver-sleeper.py');
   process.env.SOLVER_SCRIPT_PATH = sleeperScript;

@@ -165,6 +165,14 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
       ]);
       if (!schedule) throw new NotFoundException('SCHEDULE_NOT_FOUND');
       if (!current) throw new NotFoundException('SCHEDULE_REVISION_NOT_FOUND');
+      if (status === 'READY' || status === 'PUBLISHED') {
+        const latestJob = await tx.generationJob.findFirst({ where: { organizationId, scheduleId, revisionId },
+          orderBy: { createdAt: 'desc' }, select: { jobId: true, snapshotHash: true, result: true, status: true } });
+        if (latestJob && (latestJob.status !== 'COMPLETED'
+          || !hasIndependentValidation(latestJob.result, latestJob.jobId, organizationId, scheduleId, revisionId, latestJob.snapshotHash))) {
+          throw new ConflictException('SCHEDULE_SOLVER_RESULT_NOT_VALIDATED');
+        }
+      }
       let next: ScheduleRevisionState;
       try { next = transitionRevision(this.toState(current), expectedVersion, status); }
       catch (error) { this.mapDomainError(error); }
@@ -263,4 +271,15 @@ function date(value: string): Date {
 
 function isoDate(value: Date): string {
   return value.toISOString().slice(0, 10);
+}
+
+function hasIndependentValidation(value: Prisma.JsonValue | null, jobId: string, tenantId: string, scheduleId: string, revisionId: string, snapshotHash: string): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const result = value as Prisma.JsonObject;
+  const attestation = result.independentValidation;
+  if (!attestation || typeof attestation !== 'object' || Array.isArray(attestation)) return false;
+  const proof = attestation as Prisma.JsonObject;
+  return proof.valid === true && proof.validatorVersion === '1'
+    && result.jobId === jobId && result.tenantId === tenantId && result.scheduleId === scheduleId
+    && result.revisionId === revisionId && result.snapshotHash === snapshotHash;
 }
