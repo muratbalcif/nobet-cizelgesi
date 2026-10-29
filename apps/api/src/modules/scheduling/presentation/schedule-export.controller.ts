@@ -115,8 +115,7 @@ export class ScheduleExportController {
     const result = await this.xlsxExports.export(actor, workspaceId, scheduleId, revisionId, request);
     response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     response.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
-    response.setHeader('Cache-Control', 'private, no-store');
-    response.setHeader('X-Content-Type-Options', 'nosniff');
+    this.setSensitiveHeaders(response);
     response.send(result.buffer);
   }
 }
