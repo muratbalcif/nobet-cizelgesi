@@ -12,7 +12,10 @@
     "test:unit": "node --test test/*-domain.test.cjs test/schedule-export-renderer.test.cjs test/schedule-xlsx-renderer.test.cjs test/generation-outbox-publisher.test.cjs test/audit-outbox-writer.test.cjs test/solver-contract-v1.test.cjs test/solver-contract-v2.test.cjs test/solver-worker-contract.test.cjs test/schedule-aggregate.test.cjs test/schedule-revision-api-domain.test.cjs",
     "test:integration": "node --test --test-concurrency=1 test/*.integration.test.cjs",
     "test:solver-e2e": "node --test --test-concurrency=1 test/solver-e2e.integration.test.cjs",
-    "test:solver-snapshot": "node --test --test-concurrency=1 test/solver-input-snapshot.integration.test.cjs"
+    "test:solver-snapshot": "node --test --test-concurrency=1 test/solver-input-snapshot.integration.test.cjs",
+    "prebuild": "prisma generate --schema prisma/schema.prisma",
+    "pretypecheck": "prisma generate --schema prisma/schema.prisma",
+    "predev": "prisma generate --schema prisma/schema.prisma"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.0",
