@@ -20,6 +20,10 @@ test('need rules validate count, profession, weekday scope and normalized skill 
   assert.throws(() => validateNeedRule({ dayType: 'WEEKDAY', requiredCount: 1, profession: 'NURSE', requiredSkillCode: 'unsupported skill!' }), /SHIFT_SKILL_CODE_INVALID/);
 });
 
+test('need rules accept human-readable qualification and unit labels', () => {
+  assert.doesNotThrow(() => validateNeedRule({ dayType: 'WEEKDAY', requiredCount: 1, profession: 'NURSE', requiredSkillCode: 'Yoğun bakım' }));
+});
+
 test('daily projection uses specific weekday rules instead of generic rules and holiday rules instead of regular rules', () => {
   const rules = [
     { id: 'weekday-general', dayType: 'WEEKDAY', weekday: null, shiftTypeId: 'day', requiredCount: 4, profession: 'NURSE', requiredSkillCode: null, active: true },

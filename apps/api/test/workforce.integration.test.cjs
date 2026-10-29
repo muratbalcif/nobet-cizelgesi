@@ -120,20 +120,23 @@ test('workforce CRUD, filters, pagination, audit and workspace RBAC preserve ten
   });
   assert.equal(forgedTenant.status, 400);
   assert.equal((await request(route, 'POST', ownerToken, { fullName: '  ', profession: 'NURSE' })).status, 400);
-  assert.equal((await request(`${route}?skillCode=ICU%20RN`, 'GET', ownerToken)).status, 400);
+  assert.equal((await request(`${route}?skillCode=ICU%20RN`, 'GET', ownerToken)).status, 200);
   const foreignDepartment = await request(route, 'POST', ownerToken, {
     fullName: 'Foreign Department', profession: 'NURSE', departmentId: departmentB.id,
   });
   assert.equal(foreignDepartment.status, 400);
 
   const created = await request(route, 'POST', ownerToken, {
-    fullName: 'Ada A', profession: 'NURSE', skills: ['acls', 'icu'], fte: 0.8, departmentId: departmentA.id,
+    fullName: 'Ada A', profession: 'NURSE', skills: ['acls', 'Yoğun bakım'], fte: 0.8, departmentId: departmentA.id,
   });
   assert.equal(created.status, 201);
   const adaId = created.json.id;
   assert.equal(created.json.fte, '0.80');
-  assert.deepEqual(created.json.skills, ['ACLS', 'ICU']);
+  assert.deepEqual(created.json.skills, ['ACLS', 'YOĞUN BAKIM']);
   assert.equal(created.json.department.id, departmentA.id);
+  const byReadableLabel = await request(`${route}?skillCode=${encodeURIComponent('yoğun bakım')}`, 'GET', ownerToken);
+  assert.equal(byReadableLabel.status, 200);
+  assert.deepEqual(byReadableLabel.json.items.map((item) => item.fullName), ['Ada A']);
 
   for (const fullName of ['Banu B', 'Derya D']) {
     const result = await request(route, 'POST', ownerToken, {

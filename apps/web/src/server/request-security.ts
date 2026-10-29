@@ -108,6 +108,14 @@ export function workspaceApiPath(segments: string[], method: string): string | n
     && segments[2] === 'temporary-staffing' && segments[3] === 'people' && ['GET', 'POST'].includes(method)) {
     return `/workspaces/${segments[1]}/temporary-staffing/people`;
   }
+  if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'rule-set' && method === 'GET') {
+    return `/workspaces/${segments[1]}/rule-set`;
+  }
+  if (segments.length === 4 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'rule-set' && segments[3] === 'versions' && ['GET', 'POST'].includes(method)) {
+    return `/workspaces/${segments[1]}/rule-set/versions`;
+  }
   if (segments.length === 6 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
     && segments[2] === 'temporary-staffing' && segments[3] === 'people' && WORKSPACE_ID.test(segments[4] ?? '')
     && segments[5] === 'requests' && method === 'POST') {

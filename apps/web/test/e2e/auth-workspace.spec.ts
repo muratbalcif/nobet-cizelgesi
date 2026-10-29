@@ -118,19 +118,23 @@ test('owner manages workspace personnel with search, filters, paging and soft de
   await expect(page.getByText('Test Hemşire 11')).toBeVisible();
   await page.getByRole('button', { name: 'Önceki' }).click();
   await page.getByLabel('Meslek').selectOption('NURSE');
-  await page.getByLabel('Yetkinlik kodu').fill('ACLS');
+  await page.getByLabel('Yetkinlik veya birim').fill('ACLS');
   await page.getByLabel('Durum').selectOption('');
+  await page.getByRole('button', { name: 'Filtreleri uygula' }).click();
+  await page.getByLabel('Yetkinlik veya birim').fill('');
   await page.getByRole('button', { name: 'Filtreleri uygula' }).click();
 
   await page.getByRole('button', { name: 'Personel ekle' }).click();
   const form = page.getByRole('dialog');
   await form.getByLabel('Ad soyad').fill('Deniz Test');
   await form.getByLabel('Meslek').selectOption('NURSE');
-  await form.getByLabel('Yetkinlik kodları').fill('acls, bls');
-  await form.getByLabel('FTE').fill('0.8');
+  await expect(form.getByText(/FTE, tam zamanlı eşdeğeridir/)).toBeVisible();
+  await form.getByLabel('Yetkinlikler / çalıştığı birimler').fill('yoğun bakım');
+  await form.getByLabel('Çalışma oranı (FTE)').fill('0,04');
   await form.getByRole('button', { name: 'Personeli kaydet' }).click();
   await expect(page.getByText('Deniz Test')).toBeVisible();
-  await expect(page.getByText('ACLS, BLS')).toBeVisible();
+  await expect(page.getByText('Yoğun Bakım')).toBeVisible();
+  await expect(page.getByText('0,04')).toBeVisible();
 
   const deniz = page.getByRole('row').filter({ hasText: 'Deniz Test' });
   await deniz.getByRole('button', { name: 'Düzenle' }).click();

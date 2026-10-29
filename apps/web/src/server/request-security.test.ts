@@ -118,6 +118,21 @@ test('temporary staffing proxy forwards only scoped person and request routes', 
   assert.equal(workspaceApiPath(['workspaces', workspace, 'temporary-staffing', 'people', 'export'], 'GET'), null);
 });
 
+test('policy proxy forwards only current/history reads and append-version POST for a valid workspace', () => {
+  const workspace = '9f3ea773-ade3-492a-9b1f-930c74683840';
+  const version = '43f6c639-3df6-477b-9f58-4e4fd61c53cf';
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'rule-set'], 'GET'), `/workspaces/${workspace}/rule-set`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'rule-set', 'versions'], 'GET'), `/workspaces/${workspace}/rule-set/versions`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'rule-set', 'versions'], 'POST'), `/workspaces/${workspace}/rule-set/versions`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'rule-set'], 'POST'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'rule-set', 'versions'], 'PATCH'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'rule-set', 'versions', version], 'GET'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'rule-set', 'versions', version], 'DELETE'), null);
+  assert.equal(workspaceApiPath(['workspaces', 'not-a-uuid', 'rule-set'], 'GET'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'rule-set', 'versions', 'export'], 'POST'), null);
+  assert.equal(workspaceApiPath(['workspaces', '..', 'rule-set', 'versions'], 'POST'), null);
+});
+
 test('proxy forwards content metadata but never browser authorization or cookie headers', () => {
   const headers = filteredApiHeaders(new Headers({
     accept: 'application/json',

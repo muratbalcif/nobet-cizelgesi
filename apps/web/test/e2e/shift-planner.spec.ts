@@ -34,7 +34,7 @@ test('manager defines shift types and weekday/weekend/holiday staffing needs', a
   await page.getByLabel('Haftanın günü').selectOption('');
   await page.getByLabel('Meslek').selectOption('NURSE');
   await page.getByLabel('Gerekli kişi sayısı').fill('4');
-  await page.getByLabel('Yetkinlik kodu (isteğe bağlı)').fill('ACLS');
+  await page.getByLabel('Gerekli yetkinlik veya birim (isteğe bağlı)').fill('ACLS');
   await page.getByRole('button', { name: 'İhtiyaç kuralı ekle' }).click();
   await expect(page.getByText('Hafta içi · Genel · 4 kişi')).toBeVisible();
 
@@ -42,14 +42,14 @@ test('manager defines shift types and weekday/weekend/holiday staffing needs', a
   await page.getByLabel('Haftanın günü').selectOption('');
   await page.getByLabel('Meslek').selectOption('DOCTOR');
   await page.getByLabel('Gerekli kişi sayısı').fill('2');
-  await page.getByLabel('Yetkinlik kodu (isteğe bağlı)').fill('ICU');
+  await page.getByLabel('Gerekli yetkinlik veya birim (isteğe bağlı)').fill('Yoğun bakım');
   await page.getByRole('button', { name: 'İhtiyaç kuralı ekle' }).click();
   await expect(page.getByText('Hafta sonu · Genel · 2 kişi')).toBeVisible();
 
   await page.getByLabel('Gün türü').selectOption('HOLIDAY');
   await page.getByLabel('Meslek').selectOption('NURSE');
   await page.getByLabel('Gerekli kişi sayısı').fill('8');
-  await page.getByLabel('Yetkinlik kodu (isteğe bağlı)').fill('');
+  await page.getByLabel('Gerekli yetkinlik veya birim (isteğe bağlı)').fill('');
   await page.getByRole('button', { name: 'İhtiyaç kuralı ekle' }).click();
   await expect(page.getByText('Tatil · Genel · 8 kişi')).toBeVisible();
 

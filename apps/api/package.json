@@ -9,7 +9,7 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "typecheck": "tsc --noEmit --project tsconfig.json",
-    "test:unit": "node --test test/*-domain.test.cjs",
+    "test:unit": "node --test test/*-domain.test.cjs test/solver-contract-v1.test.cjs",
     "test:integration": "node --test --test-concurrency=1 test/*.integration.test.cjs"
   },
   "dependencies": {
@@ -17,6 +17,8 @@
     "@nestjs/core": "^10.4.0",
     "@nestjs/platform-express": "^10.4.0",
     "@prisma/client": "^6.0.0",
+    "ajv": "^8.12.0",
+    "ajv-formats": "^3.0.1",
     "busboy": "^1.6.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",

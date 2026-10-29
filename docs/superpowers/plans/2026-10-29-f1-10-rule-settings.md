@@ -1,6 +1,6 @@
 # F1-10 — Versioned rule settings implementation plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:executing-plans` to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:executing-plans` to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Let workspace managers configure validated planning rules and save each configuration as a new immutable `RuleSetVersion` with visible history.
 
@@ -44,10 +44,10 @@
 - `validateRuleSetSnapshot(input: unknown): RuleSetSnapshot` validates exact fields/ranges and returns normalized data.
 - `canonicalRuleSetSnapshot(snapshot): string` emits stable JSON; `checksumRuleSetSnapshot(snapshot): string` returns SHA-256 hex.
 
-- [ ] **Step 1: Write failing tests** for each minimum/maximum boundary, invalid types and unknown fields, malformed profession/skill code, duplicate qualifications, normalization, canonical ordering, and checksum stability/difference.
-- [ ] **Step 2: Run** `npx --yes -p node@22 -c 'node --test apps/api/test/rule-set-domain.test.cjs'`; verify failures are caused by the absent policy.
-- [ ] **Step 3: Implement** pure TypeScript validation/canonicalization with no NestJS, Prisma, HTTP, or filesystem imports.
-- [ ] **Step 4: Run** the same focused test and `npm run build --workspace @nobet/api` under Node 22.
+- [x] **Step 1: Write failing tests** for each minimum/maximum boundary, invalid types and unknown fields, malformed profession/skill code, duplicate qualifications, normalization, canonical ordering, and checksum stability/difference.
+- [x] **Step 2: Run** `npx --yes -p node@22 -c 'node --test apps/api/test/rule-set-domain.test.cjs'`; verify failures are caused by the absent policy.
+- [x] **Step 3: Implement** pure TypeScript validation/canonicalization with no NestJS, Prisma, HTTP, or filesystem imports.
+- [x] **Step 4: Run** the same focused test and `npm run build --workspace @nobet/api` under Node 22.
 
 ### Task 2: Additive versioned policy schema and migration
 
@@ -61,11 +61,11 @@
 - `RuleSetVersion`: UUID id, organizationId, ruleSetId, positive version, schemaVersion 1, SHA-256 checksum, JSON snapshot, createdBy, createdAt; unique `[ruleSetId, version]` and composite `[id, organizationId]`.
 - The composite FK `[ruleSetId, organizationId] -> RuleSet[id, organizationId]` prevents cross-tenant links. Keep the existing `RuleConfiguration` model and relation untouched.
 
-- [ ] **Step 1: Write failing migration-contract tests** for tables, indexes, positive version/checksum constraints, composite tenant FK, and absence of destructive SQL.
-- [ ] **Step 2: Run** `npx --yes -p node@22 -c 'node --test apps/api/test/rule-set-migration.test.cjs'`; verify expected failures.
-- [ ] **Step 3: Add** Prisma models and an additive SQL migration only. Add CHECK constraints for version > 0, schemaVersion = 1, and checksum format; never drop or rewrite legacy policy data.
-- [ ] **Step 4: Run** Prisma validate and migration-contract test. Generate Prisma client.
-- [ ] **Step 5: Apply with** `prisma migrate deploy`; verify migration status is current and `prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel apps/api/prisma/schema.prisma --exit-code` reports no drift.
+- [x] **Step 1: Write failing migration-contract tests** for tables, indexes, positive version/checksum constraints, composite tenant FK, and absence of destructive SQL.
+- [x] **Step 2: Run** `npx --yes -p node@22 -c 'node --test apps/api/test/rule-set-migration.test.cjs'`; verify expected failures.
+- [x] **Step 3: Add** Prisma models and an additive SQL migration only. Add CHECK constraints for version > 0, schemaVersion = 1, and checksum format; never drop or rewrite legacy policy data.
+- [x] **Step 4: Run** Prisma validate and migration-contract test. Generate Prisma client.
+- [x] **Step 5: Apply with** `prisma migrate deploy`; verify migration status is current and `prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel apps/api/prisma/schema.prisma --exit-code` reports no drift.
 
 ### Task 3: Policies application/API, tenant RBAC, append-only history, and PostgreSQL tests
 
@@ -86,13 +86,13 @@
 - `POST /workspaces/:workspaceId/rule-set/versions` validates and appends the next version; it never updates/deletes a prior version.
 - Read routes use `schedule:read`; save uses `schedule:edit` through the central guard.
 
-- [ ] **Step 1: Write failing API/domain tests** for strict DTO validation, permissions, no update/delete surface, and unknown fields.
-- [ ] **Step 2: Run** `node --test apps/api/test/rule-set-api-domain.test.cjs` and confirm expected failures.
-- [ ] **Step 3: Write PostgreSQL integration tests before adapter implementation** for initial version 1, sequential saves, old snapshot retention, checksum verification, viewer write denial, no membership/foreign workspace denial, foreign IDs not found, and same-tenant isolation.
-- [ ] **Step 4: Implement** application port/service and controller with the DTO policy; derive actor only from `CurrentActor` and workspace access only from `@WorkspacePermission`.
-- [ ] **Step 5: Implement** Prisma persistence using the org advisory transaction lock, tenant-scoped queries, one RuleSet per organization, atomic version/pointer/audit/outbox writes, and no personal details in event payloads.
-- [ ] **Step 6: Add rollback integration test** by injecting audit/outbox failure, then assert no RuleSet or version was persisted and existing versions remain unchanged.
-- [ ] **Step 7: Run** API build, focused domain/API/migration tests, and the complete PostgreSQL integration suite.
+- [x] **Step 1: Write failing API/domain tests** for strict DTO validation, permissions, no update/delete surface, and unknown fields.
+- [x] **Step 2: Run** `node --test apps/api/test/rule-set-api-domain.test.cjs` and confirm expected failures.
+- [x] **Step 3: Write PostgreSQL integration tests before adapter implementation** for initial version 1, sequential saves, old snapshot retention, checksum verification, viewer write denial, no membership/foreign workspace denial, foreign IDs not found, and same-tenant isolation.
+- [x] **Step 4: Implement** application port/service and controller with the DTO policy; derive actor only from `CurrentActor` and workspace access only from `@WorkspacePermission`.
+- [x] **Step 5: Implement** Prisma persistence using the org advisory transaction lock, tenant-scoped queries, one RuleSet per organization, atomic version/pointer/audit/outbox writes, and no personal details in event payloads.
+- [x] **Step 6: Add rollback integration test** by injecting audit/outbox failure, then assert no RuleSet or version was persisted and existing versions remain unchanged.
+- [x] **Step 7: Run** API build, focused domain/API/migration tests, and the complete PostgreSQL integration suite.
 
 ### Task 4: Protected rules screen, request allowlist, and web unit tests
 
@@ -113,12 +113,12 @@
 - Hour-based inputs convert to integer minutes; skill requirements have add/remove controls and reuse the API profession/skill code contract.
 - Loading, API error/retry, empty form/history, and mutation error/saving states use existing conventions.
 
-- [ ] **Step 1: Write failing web unit tests** for minute conversion, boundary feedback, canonical display, version history, skill code normalization, and persistent legal/qualification disclaimer wording.
-- [ ] **Step 2: Extend request-security tests** for accepted GET current/history and POST versions, while rejecting extra segments, malformed IDs, other methods, and arbitrary nested paths.
-- [ ] **Step 3: Run focused unit tests** and confirm failures before implementation.
-- [ ] **Step 4: Implement** API types/helpers, allowlist, protected page, and responsive form/history UI using only real production API data.
-- [ ] **Step 5: Add** navigation link `Kural ayarları`; preserve the existing shift planning and legacy dashboard rule count behavior.
-- [ ] **Step 6: Run** web typecheck/build/unit suite and API proxy security tests.
+- [x] **Step 1: Write failing web unit tests** for minute conversion, boundary feedback, canonical display, version history, skill code normalization, and persistent legal/qualification disclaimer wording.
+- [x] **Step 2: Extend request-security tests** for accepted GET current/history and POST versions, while rejecting extra segments, malformed IDs, other methods, and arbitrary nested paths.
+- [x] **Step 3: Run focused unit tests** and confirm failures before implementation.
+- [x] **Step 4: Implement** API types/helpers, allowlist, protected page, and responsive form/history UI using only real production API data.
+- [x] **Step 5: Add** navigation link `Kural ayarları`; preserve the existing shift planning and legacy dashboard rule count behavior.
+- [x] **Step 6: Run** web typecheck/build/unit suite and API proxy security tests.
 
 ### Task 5: Playwright coverage, full verification, and review
 
@@ -128,9 +128,9 @@
 - Create: `.superpowers/sdd/2026-10-29-f1-10-rule-settings/verify.sh`
 - Modify: `.superpowers/sdd/2026-10-29-f1-10-rule-settings/progress.md`
 
-- [ ] **Step 1: Add failing E2E scenarios** for manager saving version one, editing values and saving version two while version one remains in history, viewer read-only controls, disclaimer visibility, and foreign same-label workspace isolation.
-- [ ] **Step 2: Run focused Playwright tests** and confirm failure against missing mocks/routes.
-- [ ] **Step 3: Add isolated versioned test-only mock API state** and make focused E2E pass; production continues to call real API only.
-- [ ] **Step 4: Run full verification under Node 22**: root architecture/type/build/unit/web/E2E checks; API PostgreSQL integrations; Prisma validate/status/diff on port 55434; `git diff --check`; destructive-migration scan.
-- [ ] **Step 5: Self-review** migration additive safety, no legacy data rewrite, checksum/order stability, concurrency, all tenant predicates, guard permissions, immutable history, audit/outbox transaction, UI legal disclaimer, and unrelated working-tree preservation; record exact results.
-- [ ] **Step 6: Report** changed files, command results, and limitations. Do not commit, stage unrelated files, or claim an unverified result.
+- [x] **Step 1: Add failing E2E scenarios** for manager saving version one, editing values and saving version two while version one remains in history, viewer read-only controls, disclaimer visibility, and foreign same-label workspace isolation.
+- [x] **Step 2: Run focused Playwright tests** and confirm failure against missing mocks/routes.
+- [x] **Step 3: Add isolated versioned test-only mock API state** and make focused E2E pass; production continues to call real API only.
+- [x] **Step 4: Run full verification under Node 22**: root architecture/type/build/unit/web/E2E checks; API PostgreSQL integrations; Prisma validate/status/diff on port 55434; `git diff --check`; destructive-migration scan.
+- [x] **Step 5: Self-review** migration additive safety, no legacy data rewrite, checksum/order stability, concurrency, all tenant predicates, guard permissions, immutable history, audit/outbox transaction, UI legal disclaimer, and unrelated working-tree preservation; record exact results.
+- [x] **Step 6: Report** changed files, command results, and limitations. Do not commit, stage unrelated files, or claim an unverified result.

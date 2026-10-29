@@ -64,7 +64,7 @@ export class CreateShiftNeedRuleDto {
   @IsOptional()
   @IsString()
   @Length(1, 64)
-  @Matches(/^[A-Za-z0-9][A-Za-z0-9:_-]*$/)
+  @Matches(/^[\p{L}\p{N}][\p{L}\p{N} .,:/_&()+-]*$/u)
   requiredSkillCode?: string;
 }
 

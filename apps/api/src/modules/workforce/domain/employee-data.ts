@@ -1,4 +1,5 @@
-const SKILL_CODE_PATTERN = /^[A-Z0-9][A-Z0-9:_-]{0,63}$/;
+import { normalizeSkillLabels } from '../../../shared/domain/skill-label';
+export { normalizeSkillLabels } from '../../../shared/domain/skill-label';
 
 export interface EmployeePage {
   page: number;
@@ -6,12 +7,8 @@ export interface EmployeePage {
   skip: number;
 }
 
-export function normalizeSkillCodes(values: readonly string[]): string[] {
-  const normalized = values.map((value) => value.trim().toUpperCase());
-  if (normalized.some((value) => !SKILL_CODE_PATTERN.test(value))) {
-    throw new Error('INVALID_SKILL_CODE');
-  }
-  return [...new Set(normalized)].sort((left, right) => left.localeCompare(right, 'en'));
+export function normalizeSkillLabelsForEmployee(values: readonly string[]): string[] {
+  return normalizeSkillLabels(values);
 }
 
 export function assertValidFte(value: number): void {

@@ -1,21 +1,22 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  normalizeSkillCodes,
+  normalizeSkillLabels,
   assertValidFte,
   parseEmployeePage,
 } = require('../dist/modules/workforce/domain/employee-data');
 
-test('skill codes normalize, deduplicate, and sort deterministically', () => {
-  assert.deepEqual(normalizeSkillCodes(['  acls ', 'BLS', 'ACLS', 'triage-level-2']), [
+test('skill labels normalize, deduplicate, and sort deterministically', () => {
+  assert.deepEqual(normalizeSkillLabels(['  acls ', 'BLS', 'ACLS', 'triage-level-2']), [
     'ACLS', 'BLS', 'TRIAGE-LEVEL-2',
   ]);
+  assert.deepEqual(normalizeSkillLabels([' Yoğun   bakım ', 'acil servis']), ['ACİL SERVİS', 'YOĞUN BAKIM']);
 });
 
-test('skill codes reject values outside the allowed format', () => {
-  assert.throws(() => normalizeSkillCodes(['ACLS', 'ICU RN']), /INVALID_SKILL_CODE/);
-  assert.throws(() => normalizeSkillCodes(['']), /INVALID_SKILL_CODE/);
-  assert.throws(() => normalizeSkillCodes(['a'.repeat(65)]), /INVALID_SKILL_CODE/);
+test('skill labels reject empty, overlong, and unsafe values', () => {
+  assert.throws(() => normalizeSkillLabels(['']), /INVALID_SKILL_LABEL/);
+  assert.throws(() => normalizeSkillLabels(['a'.repeat(65)]), /INVALID_SKILL_LABEL/);
+  assert.throws(() => normalizeSkillLabels(['ICU<script>']), /INVALID_SKILL_LABEL/);
 });
 
 test('FTE accepts the configured inclusive range with two decimal places', () => {

@@ -6,7 +6,11 @@
   "required": [
     "schemaVersion",
     "jobId",
+    "tenantId",
+    "scheduleId",
+    "revisionId",
     "snapshotHash",
+    "rulesetVersionId",
     "solverVersion",
     "status",
     "assignments",
@@ -22,7 +26,19 @@
     "jobId": {
       "type": "string"
     },
+    "tenantId": {
+      "type": "string"
+    },
+    "scheduleId": {
+      "type": "string"
+    },
+    "revisionId": {
+      "type": "string"
+    },
     "snapshotHash": {
+      "type": "string"
+    },
+    "rulesetVersionId": {
       "type": "string"
     },
     "solverVersion": {
@@ -36,13 +52,15 @@
         "UNKNOWN",
         "CANCELLED",
         "INVALID_INPUT",
-        "ENGINE_ERROR"
+        "ENGINE_ERROR",
+        "CANCELLED"
       ]
     },
     "assignments": {
       "type": "array",
       "items": {
         "type": "object",
+        "additionalProperties": false,
         "additionalProperties": false,
         "required": [
           "employeeId",

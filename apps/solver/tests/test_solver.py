@@ -44,6 +44,8 @@ class SolverContractTests(unittest.TestCase):
     def test_staffing_coverage_and_minimum_rest(self):
         result = solve(base())
         self.assertIn(result["status"], {"OPTIMAL", "FEASIBLE"})
+        for key in ("jobId", "tenantId", "scheduleId", "revisionId", "snapshotHash", "rulesetVersionId"):
+            self.assertEqual(result[key], base()[key])
         self.assertEqual(len(result["assignments"]), 2)
         self.assertEqual(set(a["employeeId"] for a in result["assignments"]), {"nurse-1", "nurse-2"})
 

@@ -10,9 +10,10 @@ import sys
 import time
 from datetime import datetime, timezone
 from typing import Any
+from solver_contract import validate_input_v1, validate_output_v1
 
 VERSION = "ortools-cpsat-v1"
-STATUSES = {"OPTIMAL", "FEASIBLE", "INFEASIBLE", "UNKNOWN", "INVALID_INPUT", "ENGINE_ERROR"}
+STATUSES = {"OPTIMAL", "FEASIBLE", "INFEASIBLE", "UNKNOWN", "CANCELLED", "INVALID_INPUT", "ENGINE_ERROR"}
 
 
 def parse_instant(value: str) -> datetime:
@@ -30,30 +31,29 @@ def overlaps(start_a: datetime, end_a: datetime, start_b: datetime, end_b: datet
 
 def response(data: dict, status: str, assignments: list | None = None, diagnostics: list | None = None,
              objective: dict | None = None, runtime_ms: int = 0) -> dict:
-    return {
+    result = {
         "schemaVersion": "1.0", "jobId": data.get("jobId", ""),
-        "snapshotHash": data.get("snapshotHash", ""),
+        "tenantId": data.get("tenantId", ""), "scheduleId": data.get("scheduleId", ""),
+        "revisionId": data.get("revisionId", ""), "snapshotHash": data.get("snapshotHash", ""),
+        "rulesetVersionId": data.get("rulesetVersionId", ""),
         "solverVersion": VERSION, "status": status,
         "assignments": assignments or [],
         "objective": objective or {"value": 0, "components": {}},
         "diagnostics": diagnostics or [], "runtimeMs": runtime_ms, "seed": data.get("seed", 0),
     }
+    return validate_output_v1(result)
 
 
 def _validate(data: dict) -> tuple[list, list, dict, dict, int, int]:
-    if not isinstance(data, dict) or data.get("schemaVersion") != "1.0":
-        raise ValueError("UNSUPPORTED_SCHEMA_VERSION")
-    for key in ("jobId", "tenantId", "scheduleId", "revisionId", "snapshotHash", "rulesetVersionId"):
-        if not isinstance(data.get(key), str) or not data[key].strip():
-            raise ValueError("MISSING_" + key.upper())
+    data = validate_input_v1(data)
     if not isinstance(data.get("employees"), list) or not isinstance(data.get("shifts"), list):
         raise ValueError("EMPLOYEES_AND_SHIFTS_REQUIRED")
     if not isinstance(data.get("approvedAbsences", []), list):
         raise ValueError("ABSENCES_REQUIRED")
     if not isinstance(data.get("lockedAssignments", []), list):
         raise ValueError("LOCKED_ASSIGNMENTS_REQUIRED")
-    seed = data.get("seed", 42)
-    limit = data.get("timeLimitSeconds", 30)
+    seed = data["seed"]
+    limit = data["timeLimitSeconds"]
     if type(seed) is not int or seed < 0 or seed > 2147483647:
         raise ValueError("INVALID_SEED")
     if type(limit) is not int or limit < 1 or limit > 300:
