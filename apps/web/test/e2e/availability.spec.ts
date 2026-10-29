@@ -16,6 +16,10 @@ test('manager creates and approves leave, adds unavailable days, and sees overla
   await page.getByRole('link', { name: 'İzin ve uygunluk' }).click();
 
   await expect(page.getByRole('heading', { name: 'İzin ve uygunluk' })).toBeVisible();
+  await page.getByRole('button', { name: /2.*için kayıt ekle/ }).first().click();
+  await expect(page.getByRole('dialog', { name: 'İzin veya mazeret ekle' })).toBeVisible();
+  await expect(page.getByLabel('Başlangıç tarihi')).toHaveValue(monthDate(2));
+  await expect(page.getByLabel('Bitiş tarihi')).toHaveValue(monthDate(2));
   await page.getByLabel('Personel').selectOption({ label: 'Test Hemşire 01' });
   await page.getByLabel('Kayıt türü').selectOption('LEAVE');
   await page.getByLabel('Başlangıç tarihi').fill(monthDate(2));
@@ -25,17 +29,20 @@ test('manager creates and approves leave, adds unavailable days, and sees overla
   await page.getByRole('button', { name: 'İzni onayla' }).click();
   await expect(page.getByText('Onaylandı', { exact: true })).toBeVisible();
 
-  await page.getByLabel('Başlangıç tarihi').fill(monthDate(2));
-  await page.getByLabel('Bitiş tarihi').fill(monthDate(2));
+  await page.getByRole('button', { name: /2.*için kayıt ekle/ }).first().click();
+  await page.getByLabel('Personel').selectOption({ label: 'Test Hemşire 01' });
   await page.getByRole('button', { name: 'Kaydı ekle' }).click();
-  await expect(page.locator('p[role="alert"]')).toContainText('aynı personelin başka bir izin kaydı var');
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('aynı personelin başka bir izin kaydı var');
 
+  await page.getByRole('button', { name: 'Pencereyi kapat' }).click();
+  await page.getByRole('button', { name: /5.*için kayıt ekle/ }).first().click();
   await page.getByLabel('Kayıt türü').selectOption('UNAVAILABLE');
   await page.getByLabel('Başlangıç tarihi').fill(monthDate(5));
   await page.getByLabel('Bitiş tarihi').fill(monthDate(5));
   await page.getByRole('button', { name: 'Kaydı ekle' }).click();
   await expect(page.getByText('Nöbet tutamaz')).toBeVisible();
 
+  await page.getByRole('button', { name: /7.*için kayıt ekle/ }).first().click();
   await page.getByLabel('Kayıt türü').selectOption('PREFERENCE');
   await page.getByLabel('Vardiya tercihi').selectOption('NIGHT');
   await page.getByLabel('Tercih ağırlığı (1–5)').selectOption('4');
@@ -62,6 +69,7 @@ test('viewer can review the calendar but cannot create or decide records', async
   await page.getByLabel('Çalışma alanı').selectOption(secondWorkspace.body.id);
   await page.getByRole('link', { name: 'İzin ve uygunluk' }).click();
   await expect(page.getByText('Salt okunur görünüm.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Kaydı ekle' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /için kayıt ekle/ })).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'İzni onayla' })).toHaveCount(0);
 });
