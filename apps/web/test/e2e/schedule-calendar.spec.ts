@@ -1,0 +1,78 @@
+import { expect, test } from '@playwright/test';
+
+async function loginAndCreateWorkspace(page: import('@playwright/test').Page, email: string, unit = 'Acil Servis') {
+  await page.goto('/login');
+  await page.getByLabel('E-posta').fill(email);
+  await page.getByLabel('Parola').fill('Password123!');
+  await page.getByRole('button', { name: 'Giriş yap' }).click();
+  await expect(page).toHaveURL(/\/app$/);
+  await page.getByLabel('Hastane adı').fill('Sentetik Hastane');
+  await page.getByLabel('Birim adı').fill(unit);
+  await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
+  await expect(page.getByRole('heading', { name: unit })).toBeVisible();
+}
+
+test('calendar filters revisions, highlights capacity and external verification, and switches views', async ({ page }) => {
+  await loginAndCreateWorkspace(page, 'calendar-view@example.test');
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Nöbet çizelgesi', exact: true })).toBeVisible();
+  await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  await expect(page.getByRole('heading', { name: 'Kasım 2026' })).toBeVisible();
+  await expect(page.getByTitle('Test Hemşire 01, Hemşire')).toBeVisible();
+  await expect(page.getByText('Açık kadro: 1')).toBeVisible();
+  await expect(page.getByText('Taslak', { exact: true })).toBeVisible();
+  await expect(page.getByText('UNVERIFIED_EXTERNAL', { exact: true })).toBeVisible();
+  await expect(page.getByText('Europe/Istanbul')).toBeVisible();
+
+  await page.getByRole('button', { name: '2 Kasım Pazartesi seç' }).click();
+  await page.getByRole('button', { name: 'Haftalık görünüm' }).click();
+  await expect(page.getByRole('grid', { name: 'Haftalık nöbet görünümü' })).toBeVisible();
+  await expect(page.getByRole('article').filter({ hasText: 'Gündüz vardiyası' })).toBeVisible();
+  await page.getByRole('button', { name: 'Sonraki hafta' }).click();
+  await expect(page.getByRole('article')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Önceki hafta' }).click();
+  await expect(page.getByRole('article').filter({ hasText: 'Gündüz vardiyası' })).toBeVisible();
+  await page.getByRole('button', { name: 'Aylık görünüm' }).click();
+  await page.getByLabel('Personel filtresi').selectOption({ label: 'Test Hemşire 02' });
+  await expect(page.getByRole('article').filter({ hasText: 'Test Hemşire 02' })).toBeVisible();
+  await expect(page.getByRole('article').filter({ hasText: 'Test Hemşire 01' })).toHaveCount(0);
+  await page.getByLabel('Vardiya filtresi').selectOption({ label: 'Gece vardiyası' });
+  await expect(page.getByRole('article').filter({ hasText: 'Gece vardiyası' })).toBeVisible();
+  await expect(page.getByRole('article').filter({ hasText: 'Gündüz vardiyası' })).toHaveCount(0);
+});
+
+test('calendar handles empty and failed API states with retry', async ({ page }) => {
+  await loginAndCreateWorkspace(page, 'calendar-empty@example.test', 'Boş Birim');
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await expect(page.getByText('Bu ay için nöbet kaydı yok')).toBeVisible();
+
+  await page.context().clearCookies();
+  await loginAndCreateWorkspace(page, 'calendar-loading@example.test', 'Yavaş Birim');
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await expect(page.getByText('Nöbet çizelgesi yükleniyor')).toBeVisible();
+  await expect(page.getByText('Bu ay için nöbet kaydı yok')).toBeVisible();
+
+  await page.context().clearCookies();
+  await loginAndCreateWorkspace(page, 'calendar-error@example.test', 'API Hatası Birimi');
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await expect(page.getByText('Nöbet çizelgesi alınamadı. Bağlantıyı kontrol edip yeniden deneyin.')).toBeVisible();
+  await page.getByRole('button', { name: 'Yeniden dene' }).click();
+  await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  await expect(page.getByTitle('Test Hemşire 01, Hemşire')).toBeVisible();
+});
+
+test('calendar tenant switch replaces rows and remains usable on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await loginAndCreateWorkspace(page, 'calendar-tenant@example.test', 'İlk Birim');
+  const second = await page.evaluate(async () => fetch('/api/backend/workspaces', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ hospitalName: 'İkinci Hastane', unitName: 'İkinci Birim' }),
+  }).then((response) => response.json() as Promise<{ id: string }>));
+  await page.reload();
+  await page.getByLabel('Çalışma alanı').selectOption(second.id);
+  await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  await expect(page.getByTitle('İkinci Birim Personel 01, Hemşire')).toBeVisible();
+  await expect(page.getByTitle('Test Hemşire 01, Hemşire')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});

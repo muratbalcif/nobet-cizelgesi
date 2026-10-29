@@ -22,6 +22,7 @@ function ProtectedShell({ children }: { children: React.ReactNode }) {
         <Link href="/app" className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Genel bakış</Link>
         <Link href="/app/personel" className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Personel</Link>
         <Link href="/app/izinler" className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">İzin ve uygunluk</Link>
+        <Link href="/app/cizelge" className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Nöbet çizelgesi</Link>
         <Link href="/app/vardiyalar" className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Vardiya planı</Link>
         <Link href="/app/gecici-personel" className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Geçici personel</Link>
         <Link href="/app/kurallar" className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Kural ayarları</Link>

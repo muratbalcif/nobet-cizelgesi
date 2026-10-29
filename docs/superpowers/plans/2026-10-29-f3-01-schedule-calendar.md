@@ -99,11 +99,11 @@
 - Page resolves active workspace and role from `SessionProvider`; renders `ScheduleCalendar` with workspace ID/timezone and read-only capability.
 - Component GETs `/workspaces/${workspaceId}/schedules/calendar?year=${year}&month=${month}` through `webApi`; filters loaded month in the client; aborts obsolete workspace/month requests.
 
-- [ ] **Step 1: Extend mock API with deterministic synthetic calendar fixture** containing multiple revision statuses, shifts on different days, a capacity gap, a temporary unverified warning and two isolated workspaces.
-- [ ] **Step 2: Write failing Playwright tests** for real app route flow: month/year selection, month/week toggle, employee and shift filtering, revision and gap badges, `UNVERIFIED_EXTERNAL` warning, empty/error/loading/retry, narrow viewport and foreign workspace isolation.
-- [ ] **Step 3: Run the focused Playwright spec and verify expected failures** because route and screen are absent.
-- [ ] **Step 4: Implement responsive read-only calendar UI** with previous/next and month/year controls, monthly/weekly grids, accessible filter labels, daily shift cards, open-seat warning, status badges, loading/empty/error states and prominent unverified warning.
-- [ ] **Step 5: Run the focused Playwright spec and verify pass.**
+- [x] **Step 1: Extend mock API with deterministic synthetic calendar fixture** containing multiple revision statuses, shifts on different days, a capacity gap, a temporary unverified warning and two isolated workspaces.
+- [x] **Step 2: Write failing Playwright tests** for real app route flow: month/year selection, month/week toggle, employee and shift filtering, revision and gap badges, `UNVERIFIED_EXTERNAL` warning, empty/error/loading/retry, narrow viewport and foreign workspace isolation.
+- [x] **Step 3: Run the focused Playwright spec and verify expected failures** because route and screen are absent.
+- [x] **Step 4: Implement responsive read-only calendar UI** with previous/next and month/year controls, monthly/weekly grids, accessible filter labels, daily shift cards, open-seat warning, status badges, loading/empty/error states and prominent unverified warning.
+- [x] **Step 5: Run the focused Playwright spec and verify pass.**
 - [ ] **Step 6: Commit the calendar page and E2E coverage.**
 
 ### Task 5: Full verification and handoff
