@@ -12,12 +12,16 @@
     "revisionId",
     "snapshotHash",
     "rulesetVersionId",
+    "timezone",
     "employees",
     "shifts",
     "approvedAbsences",
+    "unavailablePeriods",
     "lockedAssignments",
     "seed",
-    "timeLimitSeconds"
+    "timeLimitSeconds",
+    "minimumRestMinutes",
+    "maximumWorkMinutesPerRolling7Days"
   ],
   "properties": {
     "schemaVersion": {
@@ -64,6 +68,11 @@
     "minimumRestMinutes": {
       "type": "integer",
       "minimum": 0,
+      "maximum": 10080
+    },
+    "maximumWorkMinutesPerRolling7Days": {
+      "type": "integer",
+      "minimum": 60,
       "maximum": 10080
     },
     "employees": {
@@ -158,6 +167,19 @@
             "format": "date-time",
             "pattern": "Z$"
           }
+        }
+      }
+    },
+    "unavailablePeriods": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["employeeId", "startsAt", "endsAt"],
+        "additionalProperties": false,
+        "properties": {
+          "employeeId": { "type": "string", "minLength": 1 },
+          "startsAt": { "type": "string", "format": "date-time", "pattern": "Z$" },
+          "endsAt": { "type": "string", "format": "date-time", "pattern": "Z$" }
         }
       }
     },

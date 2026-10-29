@@ -10,6 +10,7 @@
   "seed": 42,
   "timeLimitSeconds": 10,
   "minimumRestMinutes": 660,
+  "maximumWorkMinutesPerRolling7Days": 2880,
   "employees": [
     {
       "id": "nurse-a",
@@ -43,5 +44,6 @@
     }
   ],
   "approvedAbsences": [],
+  "unavailablePeriods": [],
   "lockedAssignments": []
 }

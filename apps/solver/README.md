@@ -18,15 +18,16 @@ Only use synthetic staff IDs. The worker does not read employee names. For real 
 ## Supported V1 (initial subset)
 - Required staffing count exactly per shift.
 - Eligibility flag and required skill.
-- Approved unavailability exclusion.
+- Approved leave and unavailable-period exclusion.
 - No overlapping shifts or configured minimum rest between scheduled shifts.
+- Configured maximum work minutes in any rolling seven-day window.
 - Locked assignments.
 - Simplest soft objective: minimize difference between maximum and minimum assigned shift counts.
 
 ## Explicitly not implemented
 - API job/queue integration, immutable snapshot storage or cancellation.
 - Fairness by FTE, night/weekend/holiday burden, history, preferences.
-- Existing published shifts outside the request horizon, maximum hours, consecutive-shift rules.
+- Existing published shifts outside the request horizon and consecutive-shift rules.
 - Temporary external staff validation and linked cross-workspace verification.
 - Actual institution-specific legal policy enforcement, recovery or observability.
 - Output independent server-side validation.

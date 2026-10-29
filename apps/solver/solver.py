@@ -8,8 +8,9 @@ from __future__ import annotations
 import json
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from solver_contract import validate_input_v1, validate_output_v1
 
 VERSION = "ortools-cpsat-v1"
@@ -44,12 +45,22 @@ def response(data: dict, status: str, assignments: list | None = None, diagnosti
     return validate_output_v1(result)
 
 
-def _validate(data: dict) -> tuple[list, list, dict, dict, int, int]:
+def _validate(data: dict) -> tuple[list, list, dict, dict, int, int, dict, dict, int]:
     data = validate_input_v1(data)
+    timezone_name = data.get("timezone")
+    if timezone_name is not None:
+        if not isinstance(timezone_name, str) or not timezone_name:
+            raise ValueError("INVALID_TIMEZONE")
+        try:
+            ZoneInfo(timezone_name)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError("INVALID_TIMEZONE") from None
     if not isinstance(data.get("employees"), list) or not isinstance(data.get("shifts"), list):
         raise ValueError("EMPLOYEES_AND_SHIFTS_REQUIRED")
     if not isinstance(data.get("approvedAbsences", []), list):
         raise ValueError("ABSENCES_REQUIRED")
+    if not isinstance(data.get("unavailablePeriods", []), list):
+        raise ValueError("UNAVAILABLE_PERIODS_REQUIRED")
     if not isinstance(data.get("lockedAssignments", []), list):
         raise ValueError("LOCKED_ASSIGNMENTS_REQUIRED")
     seed = data["seed"]
@@ -81,37 +92,47 @@ def _validate(data: dict) -> tuple[list, list, dict, dict, int, int]:
         if end <= begin:
             raise ValueError("INVALID_SHIFT_INTERVAL")
         count = s.get("requiredCount")
-        if type(count) is not int or count < 0 or count > len(employees):
+        if type(count) is not int or count < 0:
             raise ValueError("INVALID_REQUIRED_COUNT")
         skill = s.get("skillCode")
         if skill is not None and not isinstance(skill, str):
             raise ValueError("INVALID_SKILL_CODE")
         windows[s["id"]] = (begin, end)
-    absences = {}
-    for a in data.get("approvedAbsences", []):
-        if not isinstance(a, dict) or a.get("employeeId") not in people:
-            raise ValueError("UNKNOWN_ABSENCE_EMPLOYEE")
-        begin, end = parse_instant(a.get("startsAt")), parse_instant(a.get("endsAt"))
-        if end <= begin:
-            raise ValueError("INVALID_ABSENCE_INTERVAL")
-        absences.setdefault(a["employeeId"], []).append((begin, end))
+    absences = _validate_period_records(data.get("approvedAbsences", []), people, "UNKNOWN_ABSENCE_EMPLOYEE", "INVALID_ABSENCE_INTERVAL")
+    unavailable = _validate_period_records(data.get("unavailablePeriods", []), people, "UNKNOWN_UNAVAILABLE_EMPLOYEE", "INVALID_UNAVAILABLE_INTERVAL")
+    maximum_work = data["maximumWorkMinutesPerRolling7Days"]
+    if type(maximum_work) is not int or maximum_work < 60 or maximum_work > 7 * 24 * 60:
+        raise ValueError("INVALID_MAXIMUM_WORK")
+    seen_locked = set()
     for locked in data.get("lockedAssignments", []):
         if not isinstance(locked, dict) or locked.get("employeeId") not in people or locked.get("shiftId") not in windows:
             raise ValueError("INVALID_LOCKED_ASSIGNMENT")
-    return employees, shifts, people, windows, seed, limit
+        pair = (locked["employeeId"], locked["shiftId"])
+        if pair in seen_locked:
+            raise ValueError("DUPLICATE_LOCKED_ASSIGNMENT")
+        seen_locked.add(pair)
+    return employees, shifts, people, windows, seed, limit, absences, unavailable, maximum_work
+
+
+def _validate_period_records(periods: list, people: dict, employee_error: str, interval_error: str) -> dict:
+    result = {}
+    for period in periods:
+        if not isinstance(period, dict) or period.get("employeeId") not in people:
+            raise ValueError(employee_error)
+        begin, end = parse_instant(period.get("startsAt")), parse_instant(period.get("endsAt"))
+        if end <= begin:
+            raise ValueError(interval_error)
+        result.setdefault(period["employeeId"], []).append((begin, end))
+    return result
 
 
 def solve(data: dict) -> dict:
     started = time.monotonic()
     try:
-        employees, shifts, people, windows, seed, limit = _validate(data)
+        employees, shifts, people, windows, seed, limit, absences, unavailable, maximum_work = _validate(data)
         from ortools.sat.python import cp_model
 
         model = cp_model.CpModel()
-        absences = {}
-        for a in data.get("approvedAbsences", []):
-            absences.setdefault(a["employeeId"], []).append(
-                (parse_instant(a["startsAt"]), parse_instant(a["endsAt"])))
         locked = {(a["employeeId"], a["shiftId"]) for a in data.get("lockedAssignments", [])}
         variables = {}
         for p in employees:
@@ -121,6 +142,7 @@ def solve(data: dict) -> dict:
                 eligible = p.get("eligible", True) is True
                 eligible = eligible and (not shift.get("skillCode") or shift["skillCode"] in p.get("skillCodes", []))
                 eligible = eligible and not any(overlaps(begin, end, a, b) for a, b in absences.get(p["id"], []))
+                eligible = eligible and not any(overlaps(begin, end, a, b) for a, b in unavailable.get(p["id"], []))
                 if key in locked and not eligible:
                     return response(data, "INFEASIBLE", diagnostics=[{"code": "LOCKED_ASSIGNMENT_INELIGIBLE", "employeeId": p["id"], "shiftId": shift["id"]}])
                 v = model.NewBoolVar("d_" + str(len(variables)))
@@ -133,7 +155,7 @@ def solve(data: dict) -> dict:
         for shift in shifts:
             model.Add(sum(variables[p["id"], shift["id"]] for p in employees) == shift["requiredCount"])
 
-        min_rest = data.get("minimumRestMinutes", 0)
+        min_rest = data["minimumRestMinutes"]
         if type(min_rest) is not int or min_rest < 0 or min_rest > 7 * 24 * 60:
             raise ValueError("INVALID_MINIMUM_REST")
         for p in employees:
@@ -144,6 +166,8 @@ def solve(data: dict) -> dict:
                     gap_seconds = (ra - lb).total_seconds() if lb <= ra else (la - rb).total_seconds() if rb <= la else -1
                     if gap_seconds < min_rest * 60:
                         model.Add(variables[p["id"], left["id"]] + variables[p["id"], right["id"]] <= 1)
+
+        _add_rolling_work_limits(model, employees, shifts, windows, variables, maximum_work)
 
         # First objective: balance number of assigned shifts among eligible personnel.
         # Advanced FTE/night/weekend/historical fairness belongs to SOLVER-003.
@@ -174,6 +198,25 @@ def solve(data: dict) -> dict:
     except Exception:
         # No employee names, secrets or raw snapshots in public diagnostics.
         return response(data if isinstance(data, dict) else {}, "ENGINE_ERROR", diagnostics=[{"code": "ENGINE_ERROR"}], runtime_ms=int((time.monotonic() - started) * 1000))
+
+
+def _add_rolling_work_limits(model: Any, employees: list, shifts: list, windows: dict, variables: dict, maximum_minutes: int) -> None:
+    week = timedelta(days=7)
+    candidate_starts = {instant for interval in windows.values() for instant in (interval[0], interval[1] - week)}
+    maximum_microseconds = maximum_minutes * 60 * 1_000_000
+    for employee in employees:
+        for window_start in candidate_starts:
+            window_end = window_start + week
+            weighted_assignments = []
+            for shift in shifts:
+                shift_start, shift_end = windows[shift["id"]]
+                overlap_start, overlap_end = max(shift_start, window_start), min(shift_end, window_end)
+                if overlap_start < overlap_end:
+                    duration = overlap_end - overlap_start
+                    microseconds = (duration.days * 86_400 + duration.seconds) * 1_000_000 + duration.microseconds
+                    weighted_assignments.append(variables[employee["id"], shift["id"]] * microseconds)
+            if weighted_assignments:
+                model.Add(sum(weighted_assignments) <= maximum_microseconds)
 
 
 def main() -> int:

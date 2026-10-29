@@ -8,9 +8,11 @@
       "revisionId": "revision-synthetic-001",
       "snapshotHash": "sha256:synthetic-snapshot-001",
       "rulesetVersionId": "ruleset-version-synthetic-001",
+      "timezone": "Europe/Istanbul",
       "seed": 42,
       "timeLimitSeconds": 10,
       "minimumRestMinutes": 600,
+      "maximumWorkMinutesPerRolling7Days": 2880,
       "employees": [
         { "id": "employee-synthetic-001", "skillCodes": ["RN"], "eligible": true }
       ],
@@ -18,6 +20,7 @@
         { "id": "shift-synthetic-001", "startsAt": "2026-11-01T08:00:00Z", "endsAt": "2026-11-01T16:00:00Z", "requiredCount": 1, "skillCode": "RN" }
       ],
       "approvedAbsences": [],
+      "unavailablePeriods": [],
       "lockedAssignments": []
     },
     "output": {
@@ -53,11 +56,15 @@
         "revisionId": "revision-synthetic-001",
         "snapshotHash": "sha256:synthetic-snapshot-001",
         "rulesetVersionId": "ruleset-version-synthetic-001",
+        "timezone": "Europe/Istanbul",
         "seed": 42,
         "timeLimitSeconds": 10,
+        "minimumRestMinutes": 600,
+        "maximumWorkMinutesPerRolling7Days": 2880,
         "employees": [],
         "shifts": [],
         "approvedAbsences": [],
+        "unavailablePeriods": [],
         "lockedAssignments": []
       }
     },
