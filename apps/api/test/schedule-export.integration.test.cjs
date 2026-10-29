@@ -2,7 +2,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { Test } = require('@nestjs/testing');
 const { randomUUID } = require('node:crypto');
-const { PrismaClient } = require('@prisma/client');
+const { PrismaClient, Prisma } = require('@prisma/client');
 const { AppModule } = require('../dist/app.module');
 const { IDENTITY_EMAIL_SENDER } = require('../dist/modules/identity/application/identity-email-sender.port');
 const { configureApi } = require('../dist/shared/http/configure-api');
@@ -122,6 +122,36 @@ test('schedule PDF export enforces workspace permission, stays pinned to revisio
   });
   assert.equal(xlsxAuditPublished.payload.fileSha256, createHash('sha256').update(publishedXlsx.body).digest('hex'));
 
+
+  // Simulate an in-flight publication holding the same exclusive advisory lock
+  // as real publishRevision. The published GET must wait for commit, then reject
+  // the now-stale revision. No partial response or stale byte stream is allowed.
+  let unlockPublication;
+  let publicationLocked;
+  const lockAcquired = new Promise(resolve => { publicationLocked = resolve; });
+  const publicationReleased = new Promise(resolve => { unlockPublication = resolve; });
+  const publication = prisma.$transaction(async tx => {
+    const lockKey = `${workspaceId}:${scheduleId}`;
+    await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0)) IS NULL AS locked`);
+    await tx.schedule.update({where:{id:scheduleId},data:{currentPublishedRevisionId:null}});
+    publicationLocked();
+    await publicationReleased;
+  }, {maxWait:5000,timeout:10000});
+  await lockAcquired;
+  const readDuringPublish = request(publishedPdfPath,'GET',owner.token);
+  const early = await Promise.race([
+    readDuringPublish.then(()=> 'RESPONDED'),
+    new Promise(resolve=>setTimeout(()=>resolve('BLOCKED'),120)),
+  ]);
+  assert.equal(early,'BLOCKED','published download must not observe uncommitted publication');
+  unlockPublication();
+  await publication;
+  const staleRead=await readDuringPublish;
+  assert.equal(staleRead.response.status,404,'stale published revision must be unavailable after commit');
+  assert.equal((await request(publishedPath,'GET',owner.token)).response.status,404);
+  await prisma.schedule.update({where:{id:scheduleId},data:{currentPublishedRevisionId:revisionId}});
+  assert.equal((await request(publishedPdfPath,'GET',owner.token)).response.status,200);
+
   await prisma.scheduleRevision.create({ data: {
     organizationId: workspaceId, scheduleId, revisionNumber: 2, parentRevisionId: revisionId,
     status: 'DRAFT', startDate: new Date('2026-11-01T00:00:00Z'), endDate: new Date('2026-11-30T00:00:00Z'),
@@ -168,6 +198,27 @@ test('schedule PDF export enforces workspace permission, stays pinned to revisio
   await prisma.workspaceMembership.create({ data: { userId: viewerUser.id, organizationId: workspaceId, role: 'VIEWER' } });
   assert.equal((await request(path, 'GET', viewer.token)).response.status, 403);
   assert.equal((await request(xlsxPath, 'GET', viewer.token)).response.status, 403);
+  const scheduler = await verifiedLogin('schedule-export-scheduler');
+  const schedulerUser = await prisma.user.findUniqueOrThrow({where:{email:scheduler.email},select:{id:true}});
+  await prisma.workspaceMembership.create({data:{userId:schedulerUser.id,organizationId:workspaceId,role:'SCHEDULER'}});
+  assert.equal((await request(publishedPath,'GET',scheduler.token)).response.status,200);
+  const schedulerPdf = await request(publishedPdfPath,'GET',scheduler.token);
+  assert.equal(schedulerPdf.response.status,200);
+  assert.match(schedulerPdf.response.headers.get('cache-control'),/no-store/);
+  assert.equal((await request(publishedXlsxPath,'GET',scheduler.token)).response.status,200);
+  assert.equal((await request(publishedXlsxPath,'GET',viewer.token)).response.status,403);
+  await prisma.workspaceMembership.update({
+    where:{userId_organizationId:{userId:schedulerUser.id,organizationId:workspaceId}},
+    data:{active:false},
+  });
+  assert.equal((await request(publishedPdfPath,'GET',scheduler.token)).response.status,403,
+    'revoked workspace membership must immediately lose export permission');
+  await prisma.workspaceMembership.update({
+    where:{userId_organizationId:{userId:schedulerUser.id,organizationId:workspaceId}},
+    data:{active:true},
+  });
+  assert.equal((await request(publishedXlsxPath,'GET',scheduler.token)).response.status,200);
+
   assert.equal((await request(publishedPdfPath, 'GET', viewer.token)).response.status, 403);
   assert.equal((await request(publishedPath, 'GET', viewer.token)).response.status, 200);
 
@@ -182,5 +233,7 @@ test('schedule PDF export enforces workspace permission, stays pinned to revisio
   assert.equal(foreignXlsx.response.status, 404);
   assert.equal((await request(`/workspaces/${foreignWorkspace.body.id}/schedules/${scheduleId}/revisions/${revisionId}/published`, 'GET', foreignOwner.token)).response.status, 404);
   assert.equal((await request(`/workspaces/${foreignWorkspace.body.id}/schedules/${scheduleId}/revisions/${revisionId}/published/pdf`, 'GET', foreignOwner.token)).response.status, 404);
+  assert.equal((await request(`/workspaces/${foreignWorkspace.body.id}/schedules/${scheduleId}/revisions/${revisionId}/published/xlsx`, 'GET', foreignOwner.token)).response.status, 404);
+
 
 });

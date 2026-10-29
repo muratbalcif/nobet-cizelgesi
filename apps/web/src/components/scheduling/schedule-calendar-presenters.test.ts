@@ -6,7 +6,7 @@ import {
   shiftPeriodLabel,
   unverifiedWarningLabel,
 } from './schedule-calendar-presenters';
-import { ScheduleCalendarItem, ScheduleCalendarPersonnel } from './schedule-calendar-types';
+import { normalizeCalendarResponse, ScheduleCalendarItem, ScheduleCalendarPersonnel } from './schedule-calendar-types';
 
 const personnel: ScheduleCalendarPersonnel[] = [
   { id: 'employee-1', fullName: 'Ayşe Hemşire', active: true },
@@ -53,4 +53,16 @@ test('personnel matrix groups every daily assignment by employee and keeps unass
 test('night and unverified external status have explicit labels', () => {
   assert.equal(shiftPeriodLabel('NIGHT'), 'Gece vardiyası');
   assert.equal(unverifiedWarningLabel('UNVERIFIED_EXTERNAL'), 'Doğrulanmamış dış görevlendirme');
+});
+
+test('calendar renders empty month even when older API omits schedules', () => {
+  const response = normalizeCalendarResponse({
+    workspaceId:'11111111-1111-4111-8111-111111111111',
+    timezone:'Europe/Istanbul',year:2026,month:10,items:[],holidays:[],personnel:[],
+  } as Parameters<typeof normalizeCalendarResponse>[0]);
+  assert.deepEqual(response.schedules, []);
+  assert.deepEqual(response.items, []);
+});
+test('calendar fails explicitly for malformed primary data instead of crashing in flatMap', () => {
+  assert.throws(()=>normalizeCalendarResponse({items:null,year:2026,month:10,timezone:'Europe/Istanbul'} as unknown as Parameters<typeof normalizeCalendarResponse>[0]),/SCHEDULE_CALENDAR_RESPONSE_INVALID/);
 });
