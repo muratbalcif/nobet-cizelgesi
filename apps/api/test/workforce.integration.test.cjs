@@ -182,10 +182,13 @@ test('workforce CRUD, filters, pagination, audit and workspace RBAC preserve ten
   const schedule = await prisma.schedule.create({
     data: { organizationId: workspaceA, departmentId: departmentA.id, name: 'Test', startDate: new Date('2026-11-01'), endDate: new Date('2026-11-30'), status: 'DRAFT' },
   });
-  const shift = await prisma.shiftInstance.create({
-    data: { organizationId: workspaceA, scheduleId: schedule.id, shiftTypeId: shiftType.id, startsAt: new Date('2026-11-01T08:00:00Z'), endsAt: new Date('2026-11-01T16:00:00Z'), requiredCount: 1 },
+  const revision = await prisma.scheduleRevision.create({
+    data: { organizationId: workspaceA, scheduleId: schedule.id, revisionNumber: 1, status: 'DRAFT', startDate: new Date('2026-11-01'), endDate: new Date('2026-11-30') },
   });
-  await prisma.assignment.create({ data: { organizationId: workspaceA, shiftId: shift.id, employeeId: adaId } });
+  const shift = await prisma.shiftInstance.create({
+    data: { organizationId: workspaceA, scheduleId: schedule.id, revisionId: revision.id, shiftTypeId: shiftType.id, startsAt: new Date('2026-11-01T08:00:00Z'), endsAt: new Date('2026-11-01T16:00:00Z'), requiredCount: 1 },
+  });
+  await prisma.assignment.create({ data: { organizationId: workspaceA, revisionId: revision.id, shiftId: shift.id, employeeId: adaId } });
   await prisma.leaveRequest.create({
     data: { organizationId: workspaceA, employeeId: adaId, startsAt: new Date('2026-11-02T00:00:00Z'), endsAt: new Date('2026-11-03T00:00:00Z'), status: 'REQUESTED' },
   });

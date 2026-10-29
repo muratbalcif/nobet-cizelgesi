@@ -114,10 +114,13 @@ test('dashboard returns current workspace metrics only and rejects cross-tenant 
   const schedule = await prisma.schedule.create({
     data: { organizationId: a.workspaceId, departmentId: deptA.id, name: 'Emergency roster', startDate: tomorrow, endDate: nextWeek, status: 'READY' },
   });
-  const shift = await prisma.shiftInstance.create({
-    data: { organizationId: a.workspaceId, scheduleId: schedule.id, shiftTypeId: shiftType.id, startsAt: tomorrow, endsAt: new Date(tomorrow.getTime() + 8 * 3_600_000), requiredCount: 2 },
+  const revision = await prisma.scheduleRevision.create({
+    data: { organizationId: a.workspaceId, scheduleId: schedule.id, revisionNumber: 1, status: 'READY', startDate: tomorrow, endDate: nextWeek },
   });
-  await prisma.assignment.create({ data: { organizationId: a.workspaceId, shiftId: shift.id, employeeId: activeA.id } });
+  const shift = await prisma.shiftInstance.create({
+    data: { organizationId: a.workspaceId, scheduleId: schedule.id, revisionId: revision.id, shiftTypeId: shiftType.id, startsAt: tomorrow, endsAt: new Date(tomorrow.getTime() + 8 * 3_600_000), requiredCount: 2 },
+  });
+  await prisma.assignment.create({ data: { organizationId: a.workspaceId, revisionId: revision.id, shiftId: shift.id, employeeId: activeA.id } });
 
   const deptB = await prisma.department.create({ data: { organizationId: b.workspaceId, name: 'Emergency' } });
   await prisma.employee.create({

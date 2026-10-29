@@ -23,6 +23,14 @@ enum ScheduleStatus {
   ARCHIVED
 }
 
+enum ScheduleRevisionStatus {
+  DRAFT
+  GENERATING
+  READY
+  PUBLISHED
+  ARCHIVED
+}
+
 enum LeaveStatus {
   REQUESTED
   APPROVED
@@ -168,24 +176,25 @@ model WorkspaceMembership {
 }
 
 model Organization {
-  id                     String                  @id @default(uuid())
-  name                   String
-  unitName               String                  @default("Main Unit")
-  timezone               String                  @default("Europe/Istanbul")
-  createdAt              DateTime                @default(now())
-  departments            Department[]
-  employees              Employee[]
-  schedules              Schedule[]
-  shiftTypes             ShiftType[]
-  rules                  RuleConfiguration[]
-  memberships            WorkspaceMembership[]
-  employeeImportReceipts EmployeeImportReceipt[]
-  availabilities         Availability[]
-  shiftNeedRules         ShiftNeedRule[]
-  holidays               WorkspaceHoliday[]
-  externalPeople         ExternalPerson[]
+  id                        String                     @id @default(uuid())
+  name                      String
+  unitName                  String                     @default("Main Unit")
+  timezone                  String                     @default("Europe/Istanbul")
+  createdAt                 DateTime                   @default(now())
+  departments               Department[]
+  employees                 Employee[]
+  schedules                 Schedule[]
+  scheduleRevisions         ScheduleRevision[]
+  shiftTypes                ShiftType[]
+  rules                     RuleConfiguration[]
+  memberships               WorkspaceMembership[]
+  employeeImportReceipts    EmployeeImportReceipt[]
+  availabilities            Availability[]
+  shiftNeedRules            ShiftNeedRule[]
+  holidays                  WorkspaceHoliday[]
+  externalPeople            ExternalPerson[]
   temporaryStaffingRequests TemporaryStaffingRequest[]
-  ruleSet                 RuleSet?
+  ruleSet                   RuleSet?
 }
 
 model AuditEvent {
@@ -288,12 +297,12 @@ model EmployeeSkill {
 }
 
 model ExternalPerson {
-  id             String                    @id @default(uuid())
+  id             String                     @id @default(uuid())
   organizationId String
   displayName    String
-  createdAt      DateTime                  @default(now())
-  updatedAt      DateTime                  @updatedAt
-  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime                   @default(now())
+  updatedAt      DateTime                   @updatedAt
+  organization   Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   requests       TemporaryStaffingRequest[]
 
   @@unique([id, organizationId])
@@ -409,49 +418,88 @@ model WorkspaceHoliday {
 }
 
 model Schedule {
-  id             String          @id @default(uuid())
-  organizationId String
-  departmentId   String
-  name           String
-  startDate      DateTime        @db.Date
-  endDate        DateTime        @db.Date
-  status         ScheduleStatus  @default(DRAFT)
-  version        Int             @default(1)
-  organization   Organization    @relation(fields: [organizationId], references: [id])
-  department     Department      @relation(fields: [departmentId, organizationId], references: [id, organizationId])
-  shifts         ShiftInstance[]
+  id                         String             @id @default(uuid())
+  organizationId             String
+  departmentId               String
+  name                       String
+  startDate                  DateTime           @db.Date
+  endDate                    DateTime           @db.Date
+  status                     ScheduleStatus     @default(DRAFT)
+  version                    Int                @default(1)
+  currentPublishedRevisionId String?
+  organization               Organization       @relation(fields: [organizationId], references: [id])
+  department                 Department         @relation(fields: [departmentId, organizationId], references: [id, organizationId])
+  shifts                     ShiftInstance[]
+  revisions                  ScheduleRevision[] @relation("ScheduleToRevision")
+  currentPublishedRevision   ScheduleRevision?  @relation("ScheduleCurrentRevision", fields: [currentPublishedRevisionId, organizationId], references: [id, organizationId], onDelete: SetNull)
 
   @@unique([id, organizationId])
+  @@unique([currentPublishedRevisionId, organizationId])
+}
+
+model ScheduleRevision {
+  id                 String                 @id @default(uuid())
+  organizationId     String
+  scheduleId         String
+  revisionNumber     Int
+  status             ScheduleRevisionStatus @default(DRAFT)
+  version            Int                    @default(1)
+  startDate          DateTime               @db.Date
+  endDate            DateTime               @db.Date
+  parentRevisionId   String?
+  rulesetVersionId   String?
+  publishedAt        DateTime?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  organization       Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  schedule           Schedule               @relation("ScheduleToRevision", fields: [scheduleId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  parentRevision     ScheduleRevision?      @relation("ScheduleRevisionLineage", fields: [parentRevisionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  childRevisions     ScheduleRevision[]     @relation("ScheduleRevisionLineage")
+  currentForSchedule Schedule?              @relation("ScheduleCurrentRevision")
+  ruleSetVersion     RuleSetVersion?        @relation(fields: [rulesetVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  shifts             ShiftInstance[]
+  assignments        Assignment[]
+
+  @@unique([id, organizationId])
+  @@unique([scheduleId, revisionNumber])
+  @@index([organizationId, scheduleId, status])
 }
 
 model ShiftInstance {
-  id                String       @id @default(uuid())
+  id                String           @id @default(uuid())
   organizationId    String
   scheduleId        String
+  revisionId        String
   shiftTypeId       String
   startsAt          DateTime
   endsAt            DateTime
   requiredCount     Int
   requiredSkillCode String?
-  schedule          Schedule     @relation(fields: [scheduleId, organizationId], references: [id, organizationId])
-  shiftType         ShiftType    @relation(fields: [shiftTypeId, organizationId], references: [id, organizationId])
+  schedule          Schedule         @relation(fields: [scheduleId, organizationId], references: [id, organizationId])
+  revision          ScheduleRevision @relation(fields: [revisionId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  shiftType         ShiftType        @relation(fields: [shiftTypeId, organizationId], references: [id, organizationId])
   assignments       Assignment[]
 
   @@unique([id, organizationId])
+  @@unique([id, revisionId, organizationId])
+  @@index([organizationId, revisionId, startsAt])
   @@index([organizationId, startsAt])
 }
 
 model Assignment {
   id             String           @id @default(uuid())
   organizationId String
+  revisionId     String
   shiftId        String
   employeeId     String
   source         AssignmentSource @default(GENERATED)
-  shift          ShiftInstance    @relation(fields: [shiftId, organizationId], references: [id, organizationId])
+  revision       ScheduleRevision @relation(fields: [revisionId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  shift          ShiftInstance    @relation(fields: [shiftId, revisionId, organizationId], references: [id, revisionId, organizationId], onDelete: Cascade)
   employee       Employee         @relation(fields: [employeeId, organizationId], references: [id, organizationId])
 
   @@unique([shiftId, employeeId])
   @@index([organizationId, employeeId])
+  @@index([organizationId, revisionId])
 }
 
 model RuleConfiguration {
@@ -467,28 +515,29 @@ model RuleConfiguration {
 }
 
 model RuleSet {
-  id             String            @id @default(uuid())
-  organizationId String            @unique
-  currentVersion Int               @default(0)
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
-  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  id             String           @id @default(uuid())
+  organizationId String           @unique
+  currentVersion Int              @default(0)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   versions       RuleSetVersion[]
 
   @@unique([id, organizationId])
 }
 
 model RuleSetVersion {
-  id             String   @id @default(uuid())
-  organizationId String
-  ruleSetId      String
-  version        Int
-  schemaVersion  Int      @default(1)
-  checksum       String   @db.Char(64)
-  snapshot       Json
-  createdBy      String
-  createdAt      DateTime @default(now())
-  ruleSet        RuleSet  @relation(fields: [ruleSetId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  id                String             @id @default(uuid())
+  organizationId    String
+  ruleSetId         String
+  version           Int
+  schemaVersion     Int                @default(1)
+  checksum          String             @db.Char(64)
+  snapshot          Json
+  createdBy         String
+  createdAt         DateTime           @default(now())
+  ruleSet           RuleSet            @relation(fields: [ruleSetId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  scheduleRevisions ScheduleRevision[]
 
   @@unique([ruleSetId, version], map: "RuleSetVersion_ruleSetId_version_key")
   @@unique([id, organizationId], map: "RuleSetVersion_id_organizationId_key")
