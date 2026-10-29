@@ -1,7 +1,6 @@
 import Ajv2020 from 'ajv/dist/2020';
 import addFormats from 'ajv-formats';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 
 export interface SolverIdentityV1 {
   readonly schemaVersion: '1.0';
@@ -13,9 +12,8 @@ export interface SolverIdentityV1 {
   readonly rulesetVersionId: string;
 }
 
-const contractsPath = resolve(__dirname, '../../../../../../packages/contracts');
-const inputSchema = JSON.parse(readFileSync(resolve(contractsPath, 'solver-input-v1.schema.json'), 'utf8')) as object;
-const outputSchema = JSON.parse(readFileSync(resolve(contractsPath, 'solver-output-v1.schema.json'), 'utf8')) as object;
+const inputSchema = JSON.parse(readFileSync(require.resolve('@nobet/contracts/solver-input-v1.schema.json'), 'utf8')) as object;
+const outputSchema = JSON.parse(readFileSync(require.resolve('@nobet/contracts/solver-output-v1.schema.json'), 'utf8')) as object;
 const ajv = new Ajv2020({ allErrors: true, strict: true });
 addFormats(ajv);
 const inputValidator = ajv.compile(inputSchema);

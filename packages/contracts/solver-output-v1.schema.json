@@ -52,15 +52,13 @@
         "UNKNOWN",
         "CANCELLED",
         "INVALID_INPUT",
-        "ENGINE_ERROR",
-        "CANCELLED"
+        "ENGINE_ERROR"
       ]
     },
     "assignments": {
       "type": "array",
       "items": {
         "type": "object",
-        "additionalProperties": false,
         "additionalProperties": false,
         "required": [
           "employeeId",
@@ -98,6 +96,7 @@
       "type": "array",
       "items": {
         "type": "object",
+        "additionalProperties": false,
         "required": [
           "code"
         ],

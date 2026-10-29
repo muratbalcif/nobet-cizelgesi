@@ -21,7 +21,9 @@ NestJS owns validated authoritative input snapshot; worker (Python/OR-Tools CP-S
 ## Response V1
 ```json
 {
-  "schemaVersion":"1.0","jobId":"job-uuid","snapshotHash":"sha256:...",
+  "schemaVersion":"1.0","jobId":"job-uuid","tenantId":"org-uuid",
+  "scheduleId":"schedule-uuid","revisionId":"rev-uuid",
+  "snapshotHash":"sha256:...","rulesetVersionId":"rules-v7",
   "solverVersion":"ortools-cpsat-v1","status":"FEASIBLE",
   "assignments":[{"employeeId":"e1","shiftId":"s1"}],
   "objective":{"value":0,"components":{}},

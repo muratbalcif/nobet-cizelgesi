@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -32,6 +34,18 @@ class SharedSolverContractFixtureTests(unittest.TestCase):
             output = {**self.vectors["valid"]["output"], item["field"]: item["value"]}
             with self.assertRaisesRegex(ValueError, item["errorCode"]):
                 validate_output_v1(output, self.vectors["valid"]["input"])
+
+    def test_solver_cli_echoes_and_validates_the_complete_identity_envelope(self):
+        solver = Path(__file__).resolve().parents[1] / "solver.py"
+        request = self.vectors["valid"]["input"]
+        result = subprocess.run(
+            [sys.executable, str(solver)], input=json.dumps(request), text=True,
+            capture_output=True, check=False, timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        response = json.loads(result.stdout)
+        self.assertIn(response["status"], {"OPTIMAL", "FEASIBLE"})
+        self.assertEqual(validate_output_v1(response, request)["tenantId"], request["tenantId"])
 
 
 if __name__ == "__main__":

@@ -1,6 +1,8 @@
 # Nöbet Çizelgesi — Solver V1 (draft integration)
 Python CP-SAT worker; it has **no database credentials** and is not a network server. Consumes one JSON request on stdin, writes one JSON result to stdout.
 
+The JSON Schemas under `packages/contracts` are the protocol source of truth. Python validates input and output at runtime; the TypeScript API uses the same schemas. Both sides require the version and job/tenant/schedule/revision/hash/ruleset identity envelope. Output identity must match the input; mismatched snapshot hashes and RuleSet versions are rejected with stable error codes. Shared synthetic vectors live in `packages/contracts/fixtures/solver-v1-vectors.json`.
+
 ## Install and test
 ```bash
 cd apps/solver

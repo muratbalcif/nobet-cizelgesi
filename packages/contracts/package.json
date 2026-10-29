@@ -1,0 +1,14 @@
+{
+  "name": "@nobet/contracts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Shared JSON Schema contracts for the Nöbet Çizelgesi solver protocol.",
+  "files": [
+    "solver-input-v1.schema.json",
+    "solver-output-v1.schema.json"
+  ],
+  "exports": {
+    "./solver-input-v1.schema.json": "./solver-input-v1.schema.json",
+    "./solver-output-v1.schema.json": "./solver-output-v1.schema.json"
+  }
+}

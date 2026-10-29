@@ -113,13 +113,13 @@
           },
           "startsAt": {
             "type": "string",
-            "format": "date-time"
-          ,"pattern": "Z$"
+            "format": "date-time",
+            "pattern": "Z$"
           },
           "endsAt": {
             "type": "string",
-            "format": "date-time"
-          ,"pattern": "Z$"
+            "format": "date-time",
+            "pattern": "Z$"
           },
           "requiredCount": {
             "type": "integer",
@@ -150,13 +150,13 @@
           },
           "startsAt": {
             "type": "string",
-            "format": "date-time"
-          ,"pattern": "Z$"
+            "format": "date-time",
+            "pattern": "Z$"
           },
           "endsAt": {
             "type": "string",
-            "format": "date-time"
-          ,"pattern": "Z$"
+            "format": "date-time",
+            "pattern": "Z$"
           }
         }
       }
