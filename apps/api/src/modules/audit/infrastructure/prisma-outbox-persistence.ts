@@ -7,15 +7,19 @@ import { ClaimedOutboxEvent, OutboxPersistence } from '../application/outbox-pub
 export class PrismaOutboxPersistence implements OutboxPersistence {
   constructor(private readonly db: PrismaService) {}
 
-  async claimBatch(now: Date, leaseUntil: Date, limit: number): Promise<ClaimedOutboxEvent[]> {
+  async claimBatch(now: Date, leaseUntil: Date, limit: number, eventTypePattern?: string, aggregateId?: string): Promise<ClaimedOutboxEvent[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('OUTBOX_BATCH_SIZE_INVALID');
     const lockToken = randomUUID();
+    const eventPattern = eventTypePattern ?? null;
+    const scopedAggregateId = aggregateId ?? null;
     return this.db.$transaction(async (tx) => tx.$queryRaw<ClaimedOutboxEvent[]>`
       WITH candidates AS (
         SELECT "id"
         FROM "OutboxEvent"
-        WHERE ("status" = 'PENDING'::"OutboxEventStatus" AND "availableAt" <= ${now})
-           OR ("status" = 'PROCESSING'::"OutboxEventStatus" AND "lockedUntil" <= ${now})
+        WHERE (${eventPattern}::text IS NULL OR "eventType" LIKE ${eventPattern})
+          AND (${scopedAggregateId}::text IS NULL OR "aggregateId" = ${scopedAggregateId})
+          AND (("status" = 'PENDING'::"OutboxEventStatus" AND "availableAt" <= ${now})
+           OR ("status" = 'PROCESSING'::"OutboxEventStatus" AND "lockedUntil" <= ${now}))
         ORDER BY "availableAt", "createdAt"
         LIMIT ${limit}
         FOR UPDATE SKIP LOCKED

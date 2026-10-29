@@ -9,13 +9,23 @@ const { configureApi } = require('../dist/shared/http/configure-api');
 const { checksumRuleSetSnapshot } = require('../dist/modules/policies/domain/rule-set-policy');
 const { AUDIT_OUTBOX_WRITER } = require('../dist/modules/audit/application/audit-outbox.port');
 const { PrismaAuditOutboxWriter } = require('../dist/modules/audit/infrastructure/prisma-audit-outbox-writer');
+const { Queue } = require('bullmq');
+const { redisConnection } = require('../dist/modules/optimization/infrastructure/bullmq-generation-queue');
+const { GENERATION_QUEUE_NAME } = require('../dist/modules/optimization/application/generation-queue.port');
+const { OUTBOX_PUBLISHER } = require('../dist/modules/audit/application/outbox-publisher.port');
+const { GenerationWorker } = require('../dist/modules/optimization/infrastructure/generation.worker');
+const { AuthRateLimitGuard } = require('../dist/shared/security/auth-rate-limit.guard');
+const { hashRateLimitSubject } = require('../dist/modules/identity/domain/auth-rate-limit');
 
 const prisma = new PrismaClient();
 const generatedEmails = [];
 const testEmails = new Set();
+const testQueueIds = new Set();
+let testIpSubjectHashes = [];
 let failSnapshotAudit = false;
 let app;
 let base;
+let queue;
 const workerToken = 'synthetic-worker-token-which-is-at-least-32-chars';
 const encryptionKey = Buffer.alloc(32, 37).toString('base64');
 const policy = {
@@ -60,8 +70,14 @@ before(async () => {
   process.env.SOLVER_SNAPSHOT_ENCRYPTION_KEY_ID = 'test-v1';
   process.env.SOLVER_SNAPSHOT_RETENTION_DAYS = '2';
   process.env.SOLVER_WORKER_TOKEN = workerToken;
+  process.env.GENERATION_WORKER_ENABLED = 'false';
+  process.env.REDIS_URL ??= 'redis://localhost:56379';
+  process.env.AUTH_RATE_LIMIT_SECRET = `${randomUUID()}${randomUUID()}`;
+  testIpSubjectHashes = ['127.0.0.1', '::ffff:127.0.0.1', '::1', 'unknown'].map((ip) => hashRateLimitSubject(`ip:${ip}`));
+  await prisma.authRateLimitBucket.deleteMany({ where: { subjectHash: { in: testIpSubjectHashes } } });
   const testingModule = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(IDENTITY_EMAIL_SENDER).useValue(emailSender)
+    .overrideGuard(AuthRateLimitGuard).useValue({ canActivate: () => true })
     .overrideProvider(AUDIT_OUTBOX_WRITER).useValue({
       async append(tx, record) {
         if (failSnapshotAudit && record.action === 'schedule.solver.snapshot.created') throw new Error('Synthetic audit failure');
@@ -71,6 +87,7 @@ before(async () => {
     })
     .compile();
   app = testingModule.createNestApplication();
+  queue = new Queue(GENERATION_QUEUE_NAME, { connection: redisConnection() });
   app.setGlobalPrefix('v1');
   configureApi(app);
   await app.listen(0, '127.0.0.1');
@@ -79,6 +96,13 @@ before(async () => {
 
 after(async () => {
   if (app) await app.close();
+  if (queue) {
+    for (const id of testQueueIds) {
+      const queued = await queue.getJob(id);
+      if (queued && await queued.getState() !== 'active') await queued.remove().catch(() => undefined);
+    }
+    await queue.close();
+  }
   const users = testEmails.size ? await prisma.user.findMany({ where: { email: { in: [...testEmails] } }, select: { id: true } }) : [];
   const userIds = users.map(({ id }) => id);
   const workspaceIds = userIds.length ? (await prisma.workspaceMembership.findMany({ where: { userId: { in: userIds } }, select: { organizationId: true } })).map(({ organizationId }) => organizationId) : [];
@@ -104,6 +128,7 @@ after(async () => {
     await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
   }
   if (userIds.length) await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  if (testIpSubjectHashes.length) await prisma.authRateLimitBucket.deleteMany({ where: { subjectHash: { in: testIpSubjectHashes } } });
   await prisma.$disconnect();
 });
 
@@ -140,16 +165,24 @@ test('generation stores an encrypted tenant snapshot that stays immutable after 
   await prisma.assignment.create({ data: { organizationId: workspace.id, revisionId: historyRevision.id, shiftId: historyShift.id, employeeId: employee.id, source: 'GENERATED' } });
 
   failSnapshotAudit = true;
-  const rolledBack = await request(`/workspaces/${workspace.id}/schedules/${scheduleId}/revisions/${revisionId}/solver-snapshots`, 'POST', token, { expectedVersion: 1 });
+  const idempotencyKey = randomUUID();
+  const rolledBack = await request(`/workspaces/${workspace.id}/schedules/${scheduleId}/revisions/${revisionId}/solver-snapshots`, 'POST', token, { expectedVersion: 1, idempotencyKey });
   failSnapshotAudit = false;
   assert.equal(rolledBack.status, 500);
   assert.equal(await prisma.solverInputSnapshot.count({ where: { organizationId: workspace.id } }), 0);
+  assert.equal(await prisma.generationJob.count({ where: { organizationId: workspace.id } }), 0);
+  assert.equal(await prisma.outboxEvent.count({ where: { organizationId: workspace.id, eventType: 'generation.job.queued' } }), 0);
   const draftAfterRollback = await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: revisionId } });
   assert.equal(draftAfterRollback.status, 'DRAFT');
   assert.equal(draftAfterRollback.version, 1);
 
-  const created = await request(`/workspaces/${workspace.id}/schedules/${scheduleId}/revisions/${revisionId}/solver-snapshots`, 'POST', token, { expectedVersion: 1 });
+  const created = await request(`/workspaces/${workspace.id}/schedules/${scheduleId}/revisions/${revisionId}/solver-snapshots`, 'POST', token, { expectedVersion: 1, idempotencyKey });
   assert.equal(created.status, 201, JSON.stringify(created.json));
+  assert.equal(created.json.status, 'QUEUED');
+  const replayed = await request(`/workspaces/${workspace.id}/schedules/${scheduleId}/revisions/${revisionId}/solver-snapshots`, 'POST', token, { expectedVersion: 1, idempotencyKey });
+  assert.equal(replayed.status, 201);
+  assert.equal(replayed.json.jobId, created.json.jobId);
+  testQueueIds.add(created.json.jobId);
   assert.match(created.json.snapshotHash, /^sha256:[a-f0-9]{64}$/u);
   const row = await prisma.solverInputSnapshot.findUniqueOrThrow({ where: { jobId: created.json.jobId } });
   assert.ok(!row.ciphertext.includes('Synthetic Person Do Not Persist'));
@@ -172,7 +205,26 @@ test('generation stores an encrypted tenant snapshot that stays immutable after 
   assert.equal(read.json.historicalWorkload[0].nightMinutes, 720);
   assert.equal(JSON.stringify(read.json).includes('PERSONAL'), false);
   assert.equal((await prisma.schedule.findUniqueOrThrow({ where: { id: scheduleId } })).status, 'GENERATING');
-  assert.equal(await prisma.outboxEvent.count({ where: { organizationId: workspace.id, eventType: 'solver.snapshot.created', aggregateId: revisionId } }), 1);
+  assert.equal(await prisma.outboxEvent.count({ where: { organizationId: workspace.id, eventType: 'generation.job.queued', aggregateId: revisionId } }), 1);
+  const queueEvent = { eventId: randomUUID(), organizationId: workspace.id, aggregateType: 'GenerationJob', aggregateId: created.json.jobId,
+    eventType: 'generation.job.queued', correlationId: 'synthetic-correlation', requestId: 'synthetic-request', attempts: 0,
+    payload: { jobId: created.json.jobId, deliveryId: created.json.jobId, tenantId: workspace.id, scheduleId, revisionId,
+      snapshotHash: created.json.snapshotHash, rulesetVersionId: rulesetVersion.id } };
+  const relayed = await app.get('OUTBOX_PROCESSOR').runBatch(100, 'generation.job.%');
+  assert.ok(relayed.claimed >= 1);
+  assert.ok(relayed.delivered >= 1);
+  assert.equal((await prisma.outboxEvent.findFirstOrThrow({ where: { organizationId: workspace.id, aggregateId: revisionId, eventType: 'generation.job.queued' } })).status, 'DELIVERED');
+  await app.get(OUTBOX_PUBLISHER).publish(queueEvent);
+  await app.get(OUTBOX_PUBLISHER).publish(queueEvent);
+  const bullJob = await queue.getJob(created.json.jobId);
+  assert.ok(bullJob);
+  assert.deepEqual(bullJob.data, queueEvent.payload);
+  assert.equal(JSON.stringify(bullJob.data).includes('Synthetic Person Do Not Persist'), false);
+  const jobPath = `/workspaces/${workspace.id}/schedules/${scheduleId}/revisions/${revisionId}/generation-jobs/${created.json.jobId}`;
+  const status = await request(jobPath, 'GET', token);
+  assert.equal(status.status, 200);
+  assert.deepEqual({ status: status.json.status, attempts: status.json.attempts, progress: status.json.progress, snapshotHash: status.json.snapshotHash },
+    { status: 'QUEUED', attempts: 0, progress: 0, snapshotHash: created.json.snapshotHash });
   const immutableRead = JSON.stringify(read.json);
 
   await prisma.employeeSkill.updateMany({ where: { employeeId: employee.id }, data: { code: 'UPDATED_AFTER_SNAPSHOT' } });
@@ -184,26 +236,107 @@ test('generation stores an encrypted tenant snapshot that stays immutable after 
   assert.equal(wrongHash.status, 404);
   const wrongToken = await request(`/internal/solver-snapshots/${created.json.jobId}/read`, 'POST', undefined, { snapshotHash: created.json.snapshotHash }, { Authorization: 'Bearer invalid' });
   assert.equal(wrongToken.status, 401);
-  const otherWorkspace = await request(`/workspaces/${randomUUID()}/schedules/${scheduleId}/revisions/${revisionId}/solver-snapshots`, 'POST', token, { expectedVersion: 1 });
+  const otherWorkspace = await request(`/workspaces/${randomUUID()}/schedules/${scheduleId}/revisions/${revisionId}/solver-snapshots`, 'POST', token, { expectedVersion: 1, idempotencyKey: randomUUID() });
   assert.equal(otherWorkspace.status, 403);
   const foreign = await createOwner();
   const foreignWorkspace = await request('/workspaces', 'POST', foreign.token, { hospitalName: 'Synthetic Other Hospital', unitName: 'Emergency' });
   assert.equal(foreignWorkspace.status, 201);
-  const foreignRead = await request(`/workspaces/${foreignWorkspace.json.id}/schedules/${scheduleId}/revisions/${revisionId}/solver-snapshots`, 'POST', foreign.token, { expectedVersion: 1 });
+  const foreignRead = await request(`/workspaces/${foreignWorkspace.json.id}/schedules/${scheduleId}/revisions/${revisionId}/generation-jobs/${created.json.jobId}`, 'GET', foreign.token);
   assert.equal(foreignRead.status, 404);
   assert.equal(await prisma.solverInputSnapshot.count({ where: { organizationId: workspace.id } }), 1);
   const viewer = await createOwner();
   const viewerUser = await prisma.user.findUniqueOrThrow({ where: { email: viewer.email }, select: { id: true } });
   await prisma.workspaceMembership.create({ data: { organizationId: workspace.id, userId: viewerUser.id, role: 'VIEWER' } });
-  const viewerDenied = await request(`/workspaces/${workspace.id}/schedules/${scheduleId}/revisions/${revisionId}/solver-snapshots`, 'POST', viewer.token, { expectedVersion: 2 });
+  const viewerDenied = await request(`/workspaces/${workspace.id}/schedules/${scheduleId}/revisions/${revisionId}/generation-jobs/${created.json.jobId}/cancel`, 'POST', viewer.token);
   assert.equal(viewerDenied.status, 403);
+
+  await prisma.generationJob.update({ where: { jobId: created.json.jobId }, data: { status: 'FAILED', attempts: 1, errorCode: 'SOLVER_PROCESS_FAILED' } });
+  const retried = await request(`${jobPath}/retry`, 'POST', token);
+  assert.equal(retried.status, 201, JSON.stringify(retried.json));
+  assert.equal(retried.json.status, 'QUEUED');
+  const cancelled = await request(`${jobPath}/cancel`, 'POST', token);
+  assert.equal(cancelled.status, 201, JSON.stringify(cancelled.json));
+  assert.equal(cancelled.json.status, 'CANCELLED');
+  assert.equal((await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: revisionId } })).status, 'DRAFT', 'cancelling must release the revision for a new generation attempt');
+  const retryCancelled = await request(`${jobPath}/retry`, 'POST', token);
+  assert.equal(retryCancelled.status, 409);
+
+  const workerDates = nextWeekdayDates(3);
+  const workerSchedule = await request(`/workspaces/${workspace.id}/schedules`, 'POST', token, {
+    departmentId: department.id, name: 'Synthetic worker schedule', startDate: workerDates.start, endDate: workerDates.end,
+  });
+  assert.equal(workerSchedule.status, 201);
+  const workerRevision = workerSchedule.json.revisions[0];
+  await prisma.scheduleRevision.update({ where: { id: workerRevision.id }, data: { rulesetVersionId: rulesetVersion.id } });
+  const duplicateKeyAcrossRevision = await request(`/workspaces/${workspace.id}/schedules/${workerSchedule.json.id}/revisions/${workerRevision.id}/solver-snapshots`, 'POST', token, {
+    expectedVersion: 1, idempotencyKey,
+  });
+  assert.equal(duplicateKeyAcrossRevision.status, 409);
+  const workerCreated = await request(`/workspaces/${workspace.id}/schedules/${workerSchedule.json.id}/revisions/${workerRevision.id}/solver-snapshots`, 'POST', token, {
+    expectedVersion: 1, idempotencyKey: randomUUID(),
+  });
+  assert.equal(workerCreated.status, 201, JSON.stringify(workerCreated.json));
+  testQueueIds.add(workerCreated.json.jobId);
+  const workerPayload = { jobId: workerCreated.json.jobId, deliveryId: workerCreated.json.jobId, tenantId: workspace.id,
+    scheduleId: workerSchedule.json.id, revisionId: workerRevision.id, snapshotHash: workerCreated.json.snapshotHash };
+  await app.get(OUTBOX_PUBLISHER).publish({ ...queueEvent, eventId: randomUUID(), aggregateId: workerCreated.json.jobId, payload: workerPayload });
+  process.env.GENERATION_WORKER_ENABLED = 'true';
+  const generationWorker = app.get(GenerationWorker);
+  generationWorker.onModuleInit();
+  let workerStatus = 'QUEUED';
+  const workerStatusPath = `/workspaces/${workspace.id}/schedules/${workerSchedule.json.id}/revisions/${workerRevision.id}/generation-jobs/${workerCreated.json.jobId}`;
+  for (let i = 0; i < 100 && workerStatus === 'QUEUED'; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    workerStatus = (await request(workerStatusPath, 'GET', token)).json.status;
+  }
+  for (let i = 0; i < 100 && workerStatus === 'RUNNING'; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    workerStatus = (await request(workerStatusPath, 'GET', token)).json.status;
+  }
+  const completedWorkerJob = await request(workerStatusPath, 'GET', token);
+  assert.equal(workerStatus, 'COMPLETED', JSON.stringify(completedWorkerJob.json));
+  assert.ok(['OPTIMAL', 'FEASIBLE'].includes(completedWorkerJob.json.result.status));
+  assert.equal(completedWorkerJob.json.progress, 100);
+  assert.equal((await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: workerRevision.id } })).status, 'GENERATING', 'solver completion alone must not mark a revision ready');
+
+  const staleSchedule = await request(`/workspaces/${workspace.id}/schedules`, 'POST', token, {
+    departmentId: department.id, name: 'Synthetic stale worker schedule', startDate: workerDates.start, endDate: workerDates.end,
+  });
+  assert.equal(staleSchedule.status, 201);
+  const staleRevision = staleSchedule.json.revisions[0];
+  await prisma.scheduleRevision.update({ where: { id: staleRevision.id }, data: { rulesetVersionId: rulesetVersion.id } });
+  const staleWorkerJob = await request(`/workspaces/${workspace.id}/schedules/${staleSchedule.json.id}/revisions/${staleRevision.id}/solver-snapshots`, 'POST', token, {
+    expectedVersion: 1, idempotencyKey: randomUUID(),
+  });
+  assert.equal(staleWorkerJob.status, 201, JSON.stringify(staleWorkerJob.json));
+  testQueueIds.add(staleWorkerJob.json.jobId);
+  const newerRevisionVersion = 3;
+  await prisma.scheduleRevision.update({ where: { id: staleRevision.id }, data: { status: 'DRAFT', version: newerRevisionVersion } });
+  await prisma.schedule.update({ where: { id: staleSchedule.json.id }, data: { status: 'DRAFT', version: { increment: 1 } } });
+  const staleWorkerPayload = { jobId: staleWorkerJob.json.jobId, deliveryId: staleWorkerJob.json.jobId, tenantId: workspace.id,
+    scheduleId: staleSchedule.json.id, revisionId: staleRevision.id, snapshotHash: staleWorkerJob.json.snapshotHash };
+  await app.get(OUTBOX_PUBLISHER).publish({ ...queueEvent, eventId: randomUUID(), aggregateId: staleWorkerJob.json.jobId, payload: staleWorkerPayload });
+  const staleWorkerPath = `/workspaces/${workspace.id}/schedules/${staleSchedule.json.id}/revisions/${staleRevision.id}/generation-jobs/${staleWorkerJob.json.jobId}`;
+  let staleWorkerStatus = 'QUEUED';
+  for (let i = 0; i < 100 && staleWorkerStatus === 'QUEUED'; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    staleWorkerStatus = (await request(staleWorkerPath, 'GET', token)).json.status;
+  }
+  assert.equal(staleWorkerStatus, 'FAILED');
+  assert.equal((await request(staleWorkerPath, 'GET', token)).json.errorCode, 'STALE_REVISION');
+  const unchangedNewerRevision = await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: staleRevision.id } });
+  assert.equal(unchangedNewerRevision.status, 'DRAFT');
+  assert.equal(unchangedNewerRevision.version, newerRevisionVersion);
+  await generationWorker.onModuleDestroy();
+  process.env.GENERATION_WORKER_ENABLED = 'false';
 
   await assert.rejects(
     prisma.solverInputSnapshot.update({ where: { jobId: created.json.jobId }, data: { expiresAt: new Date(Date.now() - 60_000) } }),
     /SOLVER_INPUT_SNAPSHOT_IMMUTABLE/u,
   );
   const snapshotStore = app.get('SOLVER_SNAPSHOT_STORE');
-  assert.equal(await snapshotStore.deleteExpired(new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)), 1);
+  assert.equal(await snapshotStore.deleteExpired(new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)), 3);
+  assert.equal(await prisma.generationJob.count({ where: { organizationId: workspace.id } }), 3, 'job history must outlive encrypted snapshot retention');
   const expiredRead = await request(`/internal/solver-snapshots/${created.json.jobId}/read`, 'POST', undefined, { snapshotHash: created.json.snapshotHash }, { Authorization: `Bearer ${workerToken}` });
   assert.equal(expiredRead.status, 404);
 });
@@ -214,10 +347,10 @@ test('stale revision version and published revision cannot create snapshots', as
   const user = await prisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } });
   const department = await prisma.department.create({ data: { organizationId: workspace.id, name: 'Emergency' }, select: { id: true } });
   const schedule = await prisma.schedule.create({ data: { organizationId: workspace.id, departmentId: department.id, name: 'Stale test', startDate: new Date('2026-11-02T00:00:00.000Z'), endDate: new Date('2026-11-02T00:00:00.000Z'), revisions: { create: { revisionNumber: 1, status: 'DRAFT', version: 2, startDate: new Date('2026-11-02T00:00:00.000Z'), endDate: new Date('2026-11-02T00:00:00.000Z') } } }, include: { revisions: true } });
-  const stale = await request(`/workspaces/${workspace.id}/schedules/${schedule.id}/revisions/${schedule.revisions[0].id}/solver-snapshots`, 'POST', token, { expectedVersion: 1 });
+  const stale = await request(`/workspaces/${workspace.id}/schedules/${schedule.id}/revisions/${schedule.revisions[0].id}/solver-snapshots`, 'POST', token, { expectedVersion: 1, idempotencyKey: randomUUID() });
   assert.equal(stale.status, 409);
   await prisma.scheduleRevision.update({ where: { id: schedule.revisions[0].id }, data: { status: 'PUBLISHED', publishedAt: new Date() } });
-  const published = await request(`/workspaces/${workspace.id}/schedules/${schedule.id}/revisions/${schedule.revisions[0].id}/solver-snapshots`, 'POST', token, { expectedVersion: 2 });
+  const published = await request(`/workspaces/${workspace.id}/schedules/${schedule.id}/revisions/${schedule.revisions[0].id}/solver-snapshots`, 'POST', token, { expectedVersion: 2, idempotencyKey: randomUUID() });
   assert.equal(published.status, 409);
   assert.equal(await prisma.solverInputSnapshot.count({ where: { organizationId: workspace.id } }), 0);
   assert.ok(user.id);

@@ -17,6 +17,7 @@ export class PrismaAuditOutboxWriter implements AuditOutboxWriter {
         correlationId: record.correlationId,
         requestId: record.requestId,
         payload: record.payload,
+        ...(record.availableAt ? { availableAt: record.availableAt } : {}),
       },
     });
     await tx.outboxEvent.create({
@@ -46,6 +47,7 @@ export class PrismaAuditOutboxWriter implements AuditOutboxWriter {
       correlationId: record.correlationId,
       requestId: record.requestId,
       payload: record.payload,
+      ...(record.availableAt ? { availableAt: record.availableAt } : {}),
     })) });
     await tx.outboxEvent.createMany({ data: records.map((record) => ({
       eventId: record.eventId,

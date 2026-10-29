@@ -8,7 +8,7 @@ export interface SnapshotAuditContext {
 }
 
 export interface SolverSnapshotStore {
-  create(tenantId: string, scheduleId: string, revisionId: string, expectedVersion: number, audit: SnapshotAuditContext): Promise<{ jobId: string; snapshotHash: string; expiresAt: Date }>;
+  create(tenantId: string, scheduleId: string, revisionId: string, expectedVersion: number, idempotencyKey: string, audit: SnapshotAuditContext): Promise<{ jobId: string; snapshotHash: string; expiresAt: Date; status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED' }>;
   getForWorker(jobId: string, snapshotHash: string): Promise<SolverInputV2>;
   deleteExpired(now: Date): Promise<number>;
 }

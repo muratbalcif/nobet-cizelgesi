@@ -26,7 +26,7 @@ export class SolverSnapshotsController {
     @Body() body: CreateSolverSnapshotDto,
     @Req() request: RequestContext,
   ) {
-    return this.createSnapshot.create(actor, workspaceId, scheduleId, revisionId, body.expectedVersion, request);
+    return this.createSnapshot.create(actor, workspaceId, scheduleId, revisionId, body.expectedVersion, body.idempotencyKey, request);
   }
 
   @Post('internal/solver-snapshots/:jobId/read')

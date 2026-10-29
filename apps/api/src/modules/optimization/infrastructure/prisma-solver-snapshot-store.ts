@@ -13,7 +13,7 @@ import { decryptSnapshot, encryptSnapshot, parseSnapshotEncryptionKey, snapshotR
 export class PrismaSolverSnapshotStore implements SolverSnapshotStore {
   constructor(private readonly db: PrismaService, @Inject(AUDIT_OUTBOX_WRITER) private readonly auditOutbox: AuditOutboxWriter) {}
 
-  async create(tenantId: string, scheduleId: string, revisionId: string, expectedVersion: number, audit: SnapshotAuditContext) {
+  async create(tenantId: string, scheduleId: string, revisionId: string, expectedVersion: number, idempotencyKey: string, audit: SnapshotAuditContext) {
     const now = new Date();
     const key = parseSnapshotEncryptionKey(process.env.SOLVER_SNAPSHOT_ENCRYPTION_KEY);
     const keyId = process.env.SOLVER_SNAPSHOT_ENCRYPTION_KEY_ID ?? 'local-v1';
@@ -21,6 +21,13 @@ export class PrismaSolverSnapshotStore implements SolverSnapshotStore {
     const expiresAt = snapshotRetentionExpiry(now, process.env.SOLVER_SNAPSHOT_RETENTION_DAYS);
 
     return this.db.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${tenantId}:generation:${idempotencyKey}`}, 0)) IS NULL AS locked`);
+      const existing = await tx.generationJob.findUnique({ where: { organizationId_idempotencyKey: { organizationId: tenantId, idempotencyKey } } });
+      if (existing) {
+        if (existing.scheduleId !== scheduleId || existing.revisionId !== revisionId) throw new ConflictException('GENERATION_IDEMPOTENCY_KEY_REUSED');
+        const existingSnapshot = await tx.solverInputSnapshot.findFirst({ where: { jobId: existing.jobId, organizationId: tenantId }, select: { expiresAt: true } });
+        return { jobId: existing.jobId, snapshotHash: existing.snapshotHash, expiresAt: existingSnapshot?.expiresAt ?? expiresAt, status: existing.status };
+      }
       await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${tenantId}:${scheduleId}`}, 0)) IS NULL AS locked`);
       const schedule = await tx.schedule.findFirst({ where: { id: scheduleId, organizationId: tenantId }, select: { departmentId: true, startDate: true, endDate: true } });
       const revision = await tx.scheduleRevision.findFirst({ where: { id: revisionId, scheduleId, organizationId: tenantId }, include: { shifts: { include: { shiftType: true, assignments: true }, orderBy: { startsAt: 'asc' } } } });
@@ -122,6 +129,8 @@ export class PrismaSolverSnapshotStore implements SolverSnapshotStore {
         encryptionKeyId: encrypted.encryptionKeyId, nonce: encrypted.nonce, authenticationTag: encrypted.authenticationTag,
         ciphertext: encrypted.ciphertext, expiresAt,
       } });
+      const maxAttempts = parseBoundedInteger(process.env.GENERATION_JOB_MAX_ATTEMPTS ?? '3', 1, 10, 'GENERATION_JOB_MAX_ATTEMPTS_INVALID');
+      const timeoutSeconds = parseBoundedInteger(process.env.GENERATION_JOB_TIMEOUT_SECONDS ?? '300', 1, 3600, 'GENERATION_JOB_TIMEOUT_INVALID');
       const changed = await tx.scheduleRevision.updateMany({
         where: { id: revisionId, scheduleId, organizationId: tenantId, status: 'DRAFT', version: expectedVersion },
         data: { status: 'GENERATING', version: { increment: 1 } },
@@ -131,13 +140,17 @@ export class PrismaSolverSnapshotStore implements SolverSnapshotStore {
         where: { id_organizationId: { id: scheduleId, organizationId: tenantId } },
         data: { status: 'GENERATING', version: { increment: 1 } },
       });
+      await tx.generationJob.create({ data: {
+        jobId: snapshot.jobId, organizationId: tenantId, scheduleId, revisionId, sourceRevisionVersion: expectedVersion,
+        createdBy: audit.actorId, snapshotHash: snapshot.snapshotHash, idempotencyKey, maxAttempts, timeoutSeconds,
+      } });
       await this.auditOutbox.append(tx, {
         eventId: audit.eventId, actorId: audit.actorId, organizationId: tenantId,
-        action: 'schedule.solver.snapshot.created', eventType: 'solver.snapshot.created', aggregateType: 'ScheduleRevision', aggregateId: revisionId,
+        action: 'schedule.solver.snapshot.created', eventType: 'generation.job.queued', aggregateType: 'ScheduleRevision', aggregateId: revisionId,
         correlationId: audit.correlationId, requestId: audit.requestId,
-        payload: { jobId: snapshot.jobId, scheduleId, revisionId, snapshotHash: snapshot.snapshotHash, rulesetVersionId: rulesetRow.id },
+        payload: { jobId: snapshot.jobId, deliveryId: snapshot.jobId, tenantId, scheduleId, revisionId, snapshotHash: snapshot.snapshotHash, rulesetVersionId: rulesetRow.id },
       });
-      return { jobId: snapshot.jobId, snapshotHash: snapshot.snapshotHash, expiresAt: snapshot.expiresAt };
+      return { jobId: snapshot.jobId, snapshotHash: snapshot.snapshotHash, expiresAt: snapshot.expiresAt, status: 'QUEUED' as const };
     }, { maxWait: 5_000, timeout: 20_000, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 

@@ -8,7 +8,7 @@ import { SnapshotAuditContext, SolverSnapshotStore, SOLVER_SNAPSHOT_STORE } from
 export class CreateSolverSnapshotService {
   constructor(@Inject(SOLVER_SNAPSHOT_STORE) private readonly store: SolverSnapshotStore) {}
 
-  create(actor: ActorContext, tenantId: string, scheduleId: string, revisionId: string, expectedVersion: number, request: RequestContext) {
+  create(actor: ActorContext, tenantId: string, scheduleId: string, revisionId: string, expectedVersion: number, idempotencyKey: string, request: RequestContext) {
     if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
     const audit: SnapshotAuditContext = {
       actorId: actor.userId,
@@ -16,6 +16,6 @@ export class CreateSolverSnapshotService {
       requestId: request.requestId,
       eventId: randomUUID(),
     };
-    return this.store.create(tenantId, scheduleId, revisionId, expectedVersion, audit);
+    return this.store.create(tenantId, scheduleId, revisionId, expectedVersion, idempotencyKey, audit);
   }
 }

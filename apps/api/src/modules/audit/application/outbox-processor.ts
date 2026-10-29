@@ -17,9 +17,9 @@ export class OutboxProcessor {
     @Inject(OUTBOX_PUBLISHER) private readonly publisher: OutboxPublisher,
   ) {}
 
-  async runBatch(limit = 25): Promise<{ claimed: number; delivered: number; retried: number; deadLettered: number }> {
+  async runBatch(limit = 25, eventTypePattern?: string, aggregateId?: string): Promise<{ claimed: number; delivered: number; retried: number; deadLettered: number }> {
     const now = new Date();
-    const events = await this.persistence.claimBatch(now, new Date(now.getTime() + LEASE_MS), limit);
+    const events = await this.persistence.claimBatch(now, new Date(now.getTime() + LEASE_MS), limit, eventTypePattern, aggregateId);
     const result = { claimed: events.length, delivered: 0, retried: 0, deadLettered: 0 };
     for (const event of events) {
       try {

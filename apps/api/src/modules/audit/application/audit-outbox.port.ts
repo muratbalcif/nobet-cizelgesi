@@ -9,6 +9,7 @@ export interface AuditOutboxRecord {
   readonly correlationId: string;
   readonly requestId: string;
   readonly payload: Readonly<Record<string, string>>;
+  readonly availableAt?: Date;
 }
 
 /** Appended by the owning context's persistence adapter using its transaction. */

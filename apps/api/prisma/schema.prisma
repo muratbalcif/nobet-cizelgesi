@@ -96,6 +96,14 @@ enum OutboxEventStatus {
   DEAD_LETTER
 }
 
+enum GenerationJobStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
 model User {
   id              String                @id @default(uuid())
   email           String                @unique
@@ -195,6 +203,7 @@ model Organization {
   externalPeople            ExternalPerson[]
   temporaryStaffingRequests TemporaryStaffingRequest[]
   solverInputSnapshots      SolverInputSnapshot[]
+  generationJobs            GenerationJob[]
   ruleSet                   RuleSet?
 }
 
@@ -461,6 +470,7 @@ model ScheduleRevision {
   shifts               ShiftInstance[]
   assignments          Assignment[]
   solverInputSnapshots SolverInputSnapshot[]
+  generationJobs       GenerationJob[]
 
   @@unique([id, organizationId])
   @@unique([id, scheduleId, organizationId])
@@ -571,6 +581,36 @@ model SolverInputSnapshot {
   @@unique([jobId, organizationId])
   @@index([organizationId, revisionId, createdAt])
   @@index([expiresAt])
+}
+
+model GenerationJob {
+  jobId                 String             @id @default(uuid())
+  organizationId        String
+  scheduleId            String
+  revisionId            String
+  createdBy             String
+  sourceRevisionVersion Int
+  snapshotHash          String             @db.Char(71)
+  status                GenerationJobStatus @default(QUEUED)
+  progress              Int                @default(0)
+  attempts              Int                @default(0)
+  maxAttempts           Int                @default(3)
+  timeoutSeconds        Int                @default(300)
+  idempotencyKey        String             @db.VarChar(128)
+  errorCode             String?            @db.VarChar(64)
+  result                Json?
+  createdAt             DateTime           @default(now())
+  startedAt             DateTime?
+  completedAt           DateTime?
+  cancelledAt           DateTime?
+  updatedAt             DateTime           @updatedAt
+  organization          Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  revision              ScheduleRevision   @relation(fields: [scheduleId, revisionId, organizationId], references: [scheduleId, id, organizationId], onDelete: Cascade)
+
+  @@unique([jobId, organizationId])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, revisionId, createdAt])
+  @@index([status, createdAt])
 }
 
 model AuthThrottle {
