@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import { ActorContext } from '../../tenancy/application/actor-context';
 import { CurrentActor, WorkspacePermission } from '../../tenancy/presentation/access.decorators';
 import { RequestContext } from '../../../shared/http/request-context';
@@ -7,6 +7,7 @@ import {
   CreateScheduleDto,
   ForkScheduleRevisionDto,
   PublishScheduleRevisionDto,
+  ScheduleRevisionPageDto,
   TransitionScheduleRevisionDto,
   UpdateScheduleRevisionDto,
 } from './schedule-revision.dto';
@@ -25,6 +26,13 @@ export class ScheduleRevisionsController {
   @WorkspacePermission('schedule:read')
   getSchedule(@Param('workspaceId') workspaceId: string, @Param('scheduleId', ParseUUIDPipe) scheduleId: string) {
     return this.revisions.getSchedule(workspaceId, scheduleId);
+  }
+
+  @Get('schedules/:scheduleId/revisions')
+  @WorkspacePermission('schedule:read')
+  listRevisions(@Param('workspaceId') workspaceId: string, @Param('scheduleId', ParseUUIDPipe) scheduleId: string,
+    @Query() query: ScheduleRevisionPageDto) {
+    return this.revisions.listRevisions(workspaceId, scheduleId, query.page, query.pageSize);
   }
 
   @Post('schedules/:scheduleId/revisions')

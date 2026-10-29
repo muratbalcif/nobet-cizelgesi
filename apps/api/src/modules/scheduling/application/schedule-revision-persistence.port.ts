@@ -22,6 +22,7 @@ export interface ScheduleRevisionPatch {
 export interface ScheduleRevisionPersistence {
   createSchedule(organizationId: string, input: CreateScheduleInput, audit: ScheduleRevisionAuditContext): Promise<unknown>;
   getSchedule(organizationId: string, scheduleId: string): Promise<unknown>;
+  listRevisions(organizationId: string, scheduleId: string, page: number, pageSize: number): Promise<unknown>;
   forkPublishedRevision(organizationId: string, scheduleId: string, sourceRevisionId: string, expectedVersion: number, audit: ScheduleRevisionAuditContext): Promise<unknown>;
   updateDraftRevision(organizationId: string, scheduleId: string, revisionId: string, expectedVersion: number, patch: ScheduleRevisionPatch, audit: ScheduleRevisionAuditContext): Promise<unknown>;
   transitionRevision(organizationId: string, scheduleId: string, revisionId: string, expectedVersion: number, status: ScheduleRevisionStatus, audit: ScheduleRevisionAuditContext): Promise<unknown>;

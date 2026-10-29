@@ -27,14 +27,32 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       DATABASE_URL: postgresql://nobet:localdev@127.0.0.1:5432/nobet?schema=public
+      REDIS_URL: redis://127.0.0.1:6379
       API_HOST: 127.0.0.1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/solver/requirements.txt
+      - name: Install Python worker dependencies
+        working-directory: apps/solver
+        run: python -m pip install -r requirements.txt
       - name: Install workspace dependencies
         run: npm ci --no-audit --no-fund
       - name: Verify npm package signatures
@@ -80,7 +98,22 @@ jobs:
       - name: Web panel browser end-to-end tests
         run: npm run test:web:e2e
       - name: Real PostgreSQL and API integration tests
-        run: npm run test:integration --workspace @nobet/api
+        env:
+          F2_E2E_PERFORMANCE_REPORT_PATH: ${{ github.workspace }}/artifacts/f2-11-performance.json
+        run: |
+          mkdir -p artifacts
+          /usr/bin/time -v -o artifacts/f2-11-ci-resource-usage.txt npm run test:integration --workspace @nobet/api
+          echo '### F2-11 solver E2E performance' >> "$GITHUB_STEP_SUMMARY"
+          cat artifacts/f2-11-performance.json >> "$GITHUB_STEP_SUMMARY"
+          echo '### API integration suite CPU and memory' >> "$GITHUB_STEP_SUMMARY"
+          cat artifacts/f2-11-ci-resource-usage.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload F2-11 performance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: f2-11-solver-e2e-performance
+          path: artifacts/
+          if-no-files-found: warn
   solver-contract:
     runs-on: ubuntu-latest
     timeout-minutes: 15

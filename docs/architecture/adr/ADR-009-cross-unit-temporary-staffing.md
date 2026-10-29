@@ -1,5 +1,5 @@
 # ADR-009: Own-unit and cross-unit temporary staffing
-Status: Accepted product direction, implementation pending | 2026-10-28
+Status: Accepted — 2026-10-28. The tenant-local unverified-cover MVP is implemented; verified linked-unit collaboration remains deferred. See `docs/delivery/F2-SOLVER-STATUS.md`.
 
 ## Context
 Hospital unit managers schedule their own teams, but emergency coverage can bring staff from other units. Independent workspaces remain isolated even when they display the same hospital name.

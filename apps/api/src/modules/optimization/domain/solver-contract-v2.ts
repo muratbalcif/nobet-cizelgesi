@@ -60,6 +60,7 @@ export function validateSolverOutputV2(value: unknown, expectedInput?: unknown):
     if (identityFields.some((field) => field !== 'snapshotHash' && field !== 'rulesetVersionId' && value[field] !== input[field])) {
       throw new Error('SOLVER_OUTPUT_IDENTITY_MISMATCH');
     }
+    if (value.status === 'OPTIMAL' || value.status === 'FEASIBLE') validateFairnessReport(value.fairnessReport, input.employees.map((employee) => (employee as { id: string }).id), input.fairnessWeights);
   }
   return value as Record<string, unknown> & { status: string };
 }
@@ -70,4 +71,33 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function snake(value: string): string {
   return value.replace(/[A-Z]/gu, (letter) => `_${letter}`).toUpperCase();
+}
+
+const fairnessComponents = ['TOTAL_WORK_MINUTES', 'HISTORICAL_WORKLOAD_MINUTES', 'NIGHT_MINUTES', 'WEEKEND_MINUTES', 'HOLIDAY_MINUTES', 'PREFERENCE'] as const;
+
+function validateFairnessReport(value: unknown, employeeIds: readonly string[], weights: SolverInputV2['fairnessWeights']): void {
+  if (!Array.isArray(value)) throw new Error('SOLVER_OUTPUT_V2_FAIRNESS_REPORT_INVALID');
+  const rows = value as Array<Record<string, unknown>>;
+  const expectedWeights: Record<string, number> = { TOTAL_WORK_MINUTES: 100, HISTORICAL_WORKLOAD_MINUTES: 100,
+    NIGHT_MINUTES: weights.night, WEEKEND_MINUTES: weights.weekend, HOLIDAY_MINUTES: weights.holiday, PREFERENCE: weights.preference };
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (typeof row.employeeId !== 'string' || typeof row.component !== 'string' || !fairnessComponents.includes(row.component as typeof fairnessComponents[number])) {
+      throw new Error('SOLVER_OUTPUT_V2_FAIRNESS_REPORT_INVALID');
+    }
+    const { target, actual, deviation, weight, objectiveComponent } = row;
+    if (![target, actual, deviation, weight, objectiveComponent].every((item) => typeof item === 'number' && Number.isFinite(item))
+      || (weight as number) < 0 || Math.abs((deviation as number) - Math.abs((actual as number) - (target as number))) > 0.0011
+      || Math.abs((objectiveComponent as number) - (deviation as number) * (weight as number)) > 0.11) {
+      throw new Error('SOLVER_OUTPUT_V2_FAIRNESS_REPORT_INVALID');
+    }
+    if (weight !== expectedWeights[row.component]) throw new Error('SOLVER_OUTPUT_V2_FAIRNESS_REPORT_INVALID');
+    const key = `${row.employeeId}\0${row.component}`;
+    if (seen.has(key)) throw new Error('SOLVER_OUTPUT_V2_FAIRNESS_REPORT_INVALID');
+    seen.add(key);
+  }
+  if (seen.size !== employeeIds.length * fairnessComponents.length
+    || employeeIds.some((employeeId) => fairnessComponents.some((component) => !seen.has(`${employeeId}\0${component}`)))) {
+    throw new Error('SOLVER_OUTPUT_V2_FAIRNESS_REPORT_INVALID');
+  }
 }

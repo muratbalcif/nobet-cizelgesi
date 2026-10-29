@@ -1,3 +1,4 @@
+import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { ScheduleRevisionStatus } from '../domain/schedule-status';
 
@@ -28,4 +29,9 @@ export class TransitionScheduleRevisionDto {
 
 export class PublishScheduleRevisionDto {
   @IsInt() @Min(1) @Max(Number.MAX_SAFE_INTEGER) expectedVersion!: number;
+}
+
+export class ScheduleRevisionPageDto {
+  @Type(() => Number) @IsInt() @Min(1) @Max(1_000_000) page = 1;
+  @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize = 20;
 }

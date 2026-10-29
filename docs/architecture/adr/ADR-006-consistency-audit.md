@@ -1,5 +1,5 @@
 # ADR-006: Transactions, outbox, audit and concurrency
-Status: Accepted for implementation plan — 2026-10-28
+Status: Accepted — 2026-10-28. Transaction, outbox, concurrency and worker evidence is tracked in `docs/delivery/F2-SOLVER-STATUS.md`.
 
 ## Decision
 All state transitions, revision pointers, audit events and outbox messages are written in ONE PostgreSQL transaction. A worker publishes pending outbox records at-least-once; consumers deduplicate by eventId and handler idempotency. BullMQ queue delivery is NOT a transactional substitute for an outbox.

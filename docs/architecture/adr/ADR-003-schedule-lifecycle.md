@@ -1,5 +1,5 @@
 # ADR-003: Schedule, shift, assignment and revision lifecycle
-Status: Accepted for implementation plan — 2026-10-28
+Status: Accepted — 2026-10-28. F2 implementation evidence is tracked in `docs/delivery/F2-SOLVER-STATUS.md`.
 
 ## Decision
 Schedule is the stable planning identity for department + period. ScheduleRevision is an immutable published snapshot plus mutable draft proposal lineage. Each revision has its own ShiftInstances and Assignments. Only draft revisions can be edited. Published revision remains immutable; change creates a successor draft; publish atomically updates Schedule.currentPublishedRevisionId.

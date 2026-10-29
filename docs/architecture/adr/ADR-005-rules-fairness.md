@@ -1,5 +1,5 @@
 # ADR-005: Immutable rule versions and measurable fairness
-Status: Accepted for implementation plan — 2026-10-28
+Status: Accepted — 2026-10-28. Immutable versions and fairness implementation evidence is tracked in `docs/delivery/F2-SOLVER-STATUS.md`.
 
 ## Decision
 RuleCatalog defines stable typed rule codes and JSON schema; RuleSet groups rule values with sector/jurisdiction/institution applicability; immutable RuleSetVersion records published configuration and checksum. Every solver job/revision points to a specific version. Editing a rule creates a new version. Never allow free-form JSON without schema validation.

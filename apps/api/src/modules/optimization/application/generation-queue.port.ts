@@ -4,6 +4,7 @@ export interface GenerationQueueMessage {
   readonly tenantId: string;
   readonly revisionId: string;
   readonly snapshotHash: string;
+  readonly correlationId: string;
 }
 
 export interface GenerationQueue {

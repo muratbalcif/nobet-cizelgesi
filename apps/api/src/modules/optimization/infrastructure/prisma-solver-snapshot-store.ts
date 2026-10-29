@@ -26,7 +26,7 @@ export class PrismaSolverSnapshotStore implements SolverSnapshotStore {
       if (existing) {
         if (existing.scheduleId !== scheduleId || existing.revisionId !== revisionId) throw new ConflictException('GENERATION_IDEMPOTENCY_KEY_REUSED');
         const existingSnapshot = await tx.solverInputSnapshot.findFirst({ where: { jobId: existing.jobId, organizationId: tenantId }, select: { expiresAt: true } });
-        return { jobId: existing.jobId, snapshotHash: existing.snapshotHash, expiresAt: existingSnapshot?.expiresAt ?? expiresAt, status: existing.status };
+        return { jobId: existing.jobId, snapshotHash: existing.snapshotHash, expiresAt: existingSnapshot?.expiresAt ?? null, status: existing.status };
       }
       await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${tenantId}:${scheduleId}`}, 0)) IS NULL AS locked`);
       const schedule = await tx.schedule.findFirst({ where: { id: scheduleId, organizationId: tenantId }, select: { departmentId: true, startDate: true, endDate: true } });
@@ -142,13 +142,13 @@ export class PrismaSolverSnapshotStore implements SolverSnapshotStore {
       });
       await tx.generationJob.create({ data: {
         jobId: snapshot.jobId, organizationId: tenantId, scheduleId, revisionId, sourceRevisionVersion: expectedVersion,
-        createdBy: audit.actorId, snapshotHash: snapshot.snapshotHash, idempotencyKey, maxAttempts, timeoutSeconds,
+        createdBy: audit.actorId, correlationId: audit.correlationId, snapshotHash: snapshot.snapshotHash, idempotencyKey, maxAttempts, timeoutSeconds,
       } });
       await this.auditOutbox.append(tx, {
         eventId: audit.eventId, actorId: audit.actorId, organizationId: tenantId,
         action: 'schedule.solver.snapshot.created', eventType: 'generation.job.queued', aggregateType: 'ScheduleRevision', aggregateId: revisionId,
         correlationId: audit.correlationId, requestId: audit.requestId,
-        payload: { jobId: snapshot.jobId, deliveryId: snapshot.jobId, tenantId, scheduleId, revisionId, snapshotHash: snapshot.snapshotHash, rulesetVersionId: rulesetRow.id },
+        payload: { jobId: snapshot.jobId, deliveryId: snapshot.jobId, tenantId, scheduleId, revisionId, snapshotHash: snapshot.snapshotHash, rulesetVersionId: rulesetRow.id, correlationId: audit.correlationId },
       });
       return { jobId: snapshot.jobId, snapshotHash: snapshot.snapshotHash, expiresAt: snapshot.expiresAt, status: 'QUEUED' as const };
     }, { maxWait: 5_000, timeout: 20_000, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
