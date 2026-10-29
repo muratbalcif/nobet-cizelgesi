@@ -100,7 +100,7 @@ export class PrismaScheduleExportAudit implements ScheduleExportAudit {
       action: eventType, eventType,
       aggregateType: 'ScheduleRevision', aggregateId: input.revisionId,
       correlationId: input.correlationId, requestId: input.requestId,
-      payload: { format: input.format, revisionVersion: String(input.revisionVersion), ...(input.paper ? { paper: input.paper } : {}), ...(input.layout ? { layout: input.layout } : {}) },
+      payload: { format: input.format, revisionVersion: String(input.revisionVersion), fileSha256: input.fileSha256, fileBytes: input.fileBytes, publishedOnly: input.publishedOnly, ...(input.paper ? { paper: input.paper } : {}), ...(input.layout ? { layout: input.layout } : {}) },
     }));
   }
 }
