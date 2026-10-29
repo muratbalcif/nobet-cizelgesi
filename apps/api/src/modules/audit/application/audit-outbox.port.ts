@@ -14,6 +14,7 @@ export interface AuditOutboxRecord {
 /** Appended by the owning context's persistence adapter using its transaction. */
 export interface AuditOutboxWriter {
   append(transaction: unknown, record: AuditOutboxRecord): Promise<void>;
+  appendMany(transaction: unknown, records: readonly AuditOutboxRecord[]): Promise<void>;
 }
 
 export const AUDIT_OUTBOX_WRITER = 'AUDIT_OUTBOX_WRITER';

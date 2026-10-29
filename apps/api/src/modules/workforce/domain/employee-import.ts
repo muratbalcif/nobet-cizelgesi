@@ -1,5 +1,7 @@
-import { Profession } from '@prisma/client';
 import { assertValidFte, normalizeSkillCodes } from './employee-data';
+
+export const EMPLOYEE_IMPORT_PROFESSIONS = ['DOCTOR', 'NURSE', 'MIDWIFE', 'TECHNICIAN', 'OTHER'] as const;
+export type EmployeeImportProfession = typeof EMPLOYEE_IMPORT_PROFESSIONS[number];
 
 export type EmployeeImportField = 'fullName' | 'profession' | 'skills' | 'fte' | 'department';
 export type EmployeeImportMapping = Partial<Record<EmployeeImportField, number>>;
@@ -18,7 +20,7 @@ export interface ParsedEmployeeFile {
 
 export interface EmployeeImportReadyData {
   fullName: string;
-  profession: Profession;
+  profession: EmployeeImportProfession;
   skills: string[];
   fte: number;
   departmentId?: string;
@@ -41,6 +43,13 @@ export interface EmployeeImportRowResult {
 }
 
 const FORMULA_PREFIX = /^[\s\u0000-\u001f]*[=+\-@]/u;
+
+export class EmployeeImportFileError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+    this.name = 'EmployeeImportFileError';
+  }
+}
 
 function normalizedName(value: string): string {
   return value.trim().replace(/\s+/gu, ' ').normalize('NFKC').toLocaleLowerCase('tr-TR');
@@ -106,8 +115,8 @@ export function validateEmployeeImportRows(
     if (fullName.length < 2 || fullName.length > 120) errors.add('FULL_NAME_INVALID');
 
     const professionValue = mappedCell(row, mapping, 'profession').trim().toUpperCase();
-    let profession: Profession | undefined;
-    if (Object.values(Profession).includes(professionValue as Profession)) profession = professionValue as Profession;
+    let profession: EmployeeImportProfession | undefined;
+    if (EMPLOYEE_IMPORT_PROFESSIONS.includes(professionValue as EmployeeImportProfession)) profession = professionValue as EmployeeImportProfession;
     else errors.add('PROFESSION_INVALID');
 
     let skills: string[] = [];

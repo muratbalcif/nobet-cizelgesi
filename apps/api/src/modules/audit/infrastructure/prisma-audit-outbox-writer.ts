@@ -32,4 +32,30 @@ export class PrismaAuditOutboxWriter implements AuditOutboxWriter {
       },
     });
   }
+
+  async appendMany(transaction: unknown, records: readonly AuditOutboxRecord[]): Promise<void> {
+    if (!records.length) return;
+    const tx = transaction as Prisma.TransactionClient;
+    await tx.auditEvent.createMany({ data: records.map((record) => ({
+      eventId: record.eventId,
+      actorId: record.actorId,
+      organizationId: record.organizationId,
+      action: record.action,
+      aggregateType: record.aggregateType,
+      aggregateId: record.aggregateId,
+      correlationId: record.correlationId,
+      requestId: record.requestId,
+      payload: record.payload,
+    })) });
+    await tx.outboxEvent.createMany({ data: records.map((record) => ({
+      eventId: record.eventId,
+      organizationId: record.organizationId,
+      aggregateType: record.aggregateType,
+      aggregateId: record.aggregateId,
+      eventType: record.eventType,
+      correlationId: record.correlationId,
+      requestId: record.requestId,
+      payload: record.payload,
+    })) });
+  }
 }

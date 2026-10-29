@@ -1,13 +1,18 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { assertValidFte, normalizeSkillCodes, parseEmployeePage } from '../domain/employee-data';
-import { EmployeeAuditContext, EmployeeInput, EmployeeListQuery, EmployeePatch, WORKFORCE_PERSISTENCE, WorkforcePersistence } from './workforce-persistence.port';
+import { EmployeeImportFileError, EmployeeImportMapping, EmployeeImportSourceRow, ParsedEmployeeFile, validateEmployeeImportRows } from '../domain/employee-import';
+import { EMPLOYEE_IMPORT_PARSER, EmployeeImportFile, EmployeeImportParser } from './employee-import-parser.port';
+import { EmployeeAuditContext, EmployeeImportAuditContext, EmployeeImportResult, EmployeeInput, EmployeeListQuery, EmployeePatch, WORKFORCE_PERSISTENCE, WorkforcePersistence } from './workforce-persistence.port';
 import { RequestContext } from '../../../shared/http/request-context';
 import { ActorContext } from '../../tenancy/application/actor-context';
 
 @Injectable()
 export class WorkforceService {
-  constructor(@Inject(WORKFORCE_PERSISTENCE) private readonly workforce: WorkforcePersistence) {}
+  constructor(
+    @Inject(WORKFORCE_PERSISTENCE) private readonly workforce: WorkforcePersistence,
+    @Inject(EMPLOYEE_IMPORT_PARSER) private readonly importParser: EmployeeImportParser,
+  ) {}
 
   create(actor: ActorContext, workspaceId: string, input: EmployeeInput, request: RequestContext) {
     return this.workforce.create(workspaceId, this.normalize(input), this.audit(actor, request));
@@ -34,6 +39,54 @@ export class WorkforceService {
 
   setActive(actor: ActorContext, workspaceId: string, employeeId: string, active: boolean, request: RequestContext) {
     return this.workforce.setActive(workspaceId, employeeId, active, this.audit(actor, request));
+  }
+
+  async parseImportFile(file: EmployeeImportFile): Promise<ParsedEmployeeFile> {
+    try {
+      return await this.importParser.parse(file);
+    } catch (error) {
+      if (error instanceof EmployeeImportFileError) throw new BadRequestException(error.code);
+      throw new BadRequestException('IMPORT_FILE_INVALID');
+    }
+  }
+
+  async previewImport(workspaceId: string, file: ParsedEmployeeFile, mapping: EmployeeImportMapping) {
+    const snapshot = await this.workforce.getImportSnapshot(workspaceId);
+    const rows = validateEmployeeImportRows(file.rows, mapping, snapshot.employees, snapshot.departments);
+    return {
+      headers: file.headers,
+      sampleRows: file.rows.slice(0, 10).map(({ sourceRow, cells, formulaColumns }) => ({ sourceRow, cells, ...(formulaColumns ? { formulaColumns } : {}) })),
+      formulaCells: file.formulaCells,
+      totalRows: file.rows.length,
+      summary: {
+        ready: rows.filter(({ status }) => status === 'READY').length,
+        invalid: rows.filter(({ status }) => status === 'INVALID').length,
+        duplicate: rows.filter(({ status }) => status === 'DUPLICATE').length,
+      },
+      rows,
+    };
+  }
+
+  importEmployees(
+    actor: ActorContext,
+    workspaceId: string,
+    file: ParsedEmployeeFile,
+    source: EmployeeImportFile,
+    mapping: EmployeeImportMapping,
+    idempotencyKey: string,
+    request: RequestContext,
+  ): Promise<EmployeeImportResult> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(idempotencyKey)) {
+      throw new BadRequestException('IDEMPOTENCY_KEY_INVALID');
+    }
+    const normalizedMapping = Object.fromEntries(Object.entries(mapping).filter(([, value]) => value !== undefined).sort(([a], [b]) => a.localeCompare(b)));
+    const contentHash = createHash('sha256').update(source.buffer).update('\0').update(JSON.stringify(normalizedMapping)).digest('hex');
+    const audit: EmployeeImportAuditContext = {
+      actorId: actor.userId,
+      correlationId: request.correlationId,
+      requestId: request.requestId,
+    };
+    return this.workforce.commitImport(workspaceId, actor.userId, idempotencyKey, contentHash, file.rows as readonly EmployeeImportSourceRow[], mapping, audit);
   }
 
   private normalize(input: EmployeeInput): EmployeeInput {

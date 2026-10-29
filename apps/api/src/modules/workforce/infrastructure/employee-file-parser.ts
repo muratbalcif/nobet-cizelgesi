@@ -1,7 +1,9 @@
 import ExcelJS from 'exceljs';
 import { parse as parseCsv } from 'csv-parse/sync';
 import * as yauzl from 'yauzl';
-import { ParsedEmployeeFile } from '../domain/employee-import';
+import { EmployeeImportFileError, ParsedEmployeeFile } from '../domain/employee-import';
+import { EmployeeImportFile, EmployeeImportParser } from '../application/employee-import-parser.port';
+import { Injectable } from '@nestjs/common';
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_DATA_ROWS = 5_000;
@@ -11,12 +13,7 @@ const MAX_ZIP_ENTRIES = 100;
 const MAX_ZIP_UNCOMPRESSED_BYTES = 25 * 1024 * 1024;
 const MAX_ZIP_RATIO = 100;
 
-export class EmployeeFileError extends Error {
-  constructor(readonly code: string) {
-    super(code);
-    this.name = 'EmployeeFileError';
-  }
-}
+const EmployeeFileError = EmployeeImportFileError;
 
 interface ZipEntryMetadata {
   fileName: string;
@@ -177,4 +174,11 @@ export async function parseEmployeeFile(file: { name: string; mimeType?: string;
   }
   if (extension !== 'xlsx' || file.buffer[0] !== 0x50 || file.buffer[1] !== 0x4b) throw new EmployeeFileError('FILE_FORMAT_INVALID');
   return parseXlsx(file.buffer);
+}
+
+@Injectable()
+export class EmployeeFileParserAdapter implements EmployeeImportParser {
+  parse(file: EmployeeImportFile): Promise<ParsedEmployeeFile> {
+    return parseEmployeeFile(file);
+  }
 }

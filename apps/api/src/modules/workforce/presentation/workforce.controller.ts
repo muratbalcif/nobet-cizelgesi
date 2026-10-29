@@ -1,12 +1,15 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { IncomingMessage } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { RequestContext } from '../../../shared/http/request-context';
 import { ActorContext } from '../../tenancy/application/actor-context';
 import { CurrentActor, WorkspacePermission } from '../../tenancy/presentation/access.decorators';
 import { WorkforceService } from '../application/workforce.service';
 import { CreateEmployeeDto, ListEmployeesDto, UpdateEmployeeDto } from './employee.dto';
+import { parseEmployeeImportMapping } from './employee-import.dto';
+import { parseEmployeeImportMultipart } from './employee-import.multipart';
 
-interface RequestWithContext extends RequestContext {}
+interface RequestWithContext extends IncomingMessage, RequestContext {}
 
 @Controller('workspaces/:workspaceId/employees')
 @WorkspacePermission('staff:manage')
@@ -41,5 +44,26 @@ export class WorkforceController {
   @Patch(':employeeId/activate')
   activate(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string, @Param('employeeId') employeeId: string, @Req() request: RequestWithContext) {
     return this.workforce.setActive(actor, workspaceId, employeeId, true, request);
+  }
+
+  @Post('imports/preview')
+  async previewImport(@Param('workspaceId') workspaceId: string, @Req() request: RequestWithContext) {
+    const multipart = await parseEmployeeImportMultipart(request);
+    const file = await this.workforce.parseImportFile(multipart.file);
+    const mapping = parseEmployeeImportMapping(multipart.mapping, file.headers.length);
+    return this.workforce.previewImport(workspaceId, file, mapping);
+  }
+
+  @Post('imports')
+  async importEmployees(
+    @CurrentActor() actor: ActorContext,
+    @Param('workspaceId') workspaceId: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Req() request: RequestWithContext,
+  ) {
+    const multipart = await parseEmployeeImportMultipart(request);
+    const file = await this.workforce.parseImportFile(multipart.file);
+    const mapping = parseEmployeeImportMapping(multipart.mapping, file.headers.length);
+    return this.workforce.importEmployees(actor, workspaceId, file, multipart.file, mapping, idempotencyKey ?? '', request);
   }
 }
