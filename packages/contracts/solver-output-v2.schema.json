@@ -121,6 +121,86 @@
     "seed": {
       "type": "integer",
       "minimum": 0
+    },
+    "fairnessReport": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "employeeId",
+          "component",
+          "target",
+          "actual",
+          "deviation",
+          "weight",
+          "objectiveComponent"
+        ],
+        "properties": {
+          "employeeId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "component": {
+            "enum": [
+              "TOTAL_WORK_MINUTES",
+              "HISTORICAL_WORKLOAD_MINUTES",
+              "NIGHT_MINUTES",
+              "WEEKEND_MINUTES",
+              "HOLIDAY_MINUTES",
+              "PREFERENCE"
+            ]
+          },
+          "target": {
+            "type": "number",
+            "minimum": 0
+          },
+          "actual": {
+            "type": "number",
+            "minimum": 0
+          },
+          "deviation": {
+            "type": "number",
+            "minimum": 0
+          },
+          "weight": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "objectiveComponent": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "OPTIMAL",
+              "FEASIBLE"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "fairnessReport": {
+            "$ref": "#/properties/fairnessReport"
+          }
+        },
+        "required": [
+          "fairnessReport"
+        ]
+      }
+    }
+  ]
 }

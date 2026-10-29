@@ -17,7 +17,15 @@
       "maximumWorkMinutesPerRolling7Days": 2700,
       "maximumConsecutiveShiftDays": 4,
       "employees": [
-        { "id": "employee-synthetic-1", "profession": "NURSE", "skillCodes": ["ICU"], "fte": 0.8, "eligible": true }
+        {
+          "id": "employee-synthetic-1",
+          "profession": "NURSE",
+          "skillCodes": [
+            "ICU"
+          ],
+          "fte": 0.8,
+          "eligible": true
+        }
       ],
       "shifts": [
         {
@@ -37,9 +45,20 @@
       "preferences": [],
       "lockedAssignments": [],
       "historicalWorkload": [
-        { "employeeId": "employee-synthetic-1", "workMinutes": 1200, "nightMinutes": 720, "weekendMinutes": 720, "holidayMinutes": 0 }
+        {
+          "employeeId": "employee-synthetic-1",
+          "workMinutes": 1200,
+          "nightMinutes": 720,
+          "weekendMinutes": 720,
+          "holidayMinutes": 0
+        }
       ],
-      "fairnessWeights": { "night": 20, "weekend": 30, "holiday": 10, "preference": 5 }
+      "fairnessWeights": {
+        "night": 20,
+        "weekend": 30,
+        "holiday": 10,
+        "preference": 5
+      }
     },
     "output": {
       "schemaVersion": "2.0",
@@ -51,16 +70,104 @@
       "rulesetVersionId": "ruleset-synthetic-v2",
       "solverVersion": "ortools-cpsat-v1",
       "status": "FEASIBLE",
-      "assignments": [{ "employeeId": "employee-synthetic-1", "shiftId": "shift-synthetic-1" }],
-      "objective": { "value": 0, "components": {} },
+      "assignments": [
+        {
+          "employeeId": "employee-synthetic-1",
+          "shiftId": "shift-synthetic-1"
+        }
+      ],
+      "objective": {
+        "value": 0,
+        "components": {}
+      },
       "diagnostics": [],
       "runtimeMs": 5,
-      "seed": 42
+      "seed": 42,
+      "fairnessReport": [
+        {
+          "employeeId": "employee-synthetic-1",
+          "component": "TOTAL_WORK_MINUTES",
+          "target": 720,
+          "actual": 720,
+          "deviation": 0,
+          "weight": 100,
+          "objectiveComponent": 0
+        },
+        {
+          "employeeId": "employee-synthetic-1",
+          "component": "HISTORICAL_WORKLOAD_MINUTES",
+          "target": 720,
+          "actual": 720,
+          "deviation": 0,
+          "weight": 100,
+          "objectiveComponent": 0
+        },
+        {
+          "employeeId": "employee-synthetic-1",
+          "component": "NIGHT_MINUTES",
+          "target": 720,
+          "actual": 720,
+          "deviation": 0,
+          "weight": 20,
+          "objectiveComponent": 0
+        },
+        {
+          "employeeId": "employee-synthetic-1",
+          "component": "WEEKEND_MINUTES",
+          "target": 720,
+          "actual": 720,
+          "deviation": 0,
+          "weight": 30,
+          "objectiveComponent": 0
+        },
+        {
+          "employeeId": "employee-synthetic-1",
+          "component": "HOLIDAY_MINUTES",
+          "target": 720,
+          "actual": 720,
+          "deviation": 0,
+          "weight": 10,
+          "objectiveComponent": 0
+        },
+        {
+          "employeeId": "employee-synthetic-1",
+          "component": "PREFERENCE",
+          "target": 720,
+          "actual": 720,
+          "deviation": 0,
+          "weight": 5,
+          "objectiveComponent": 0
+        }
+      ]
     }
   },
   "invalid": {
-    "missingHistoricalWorkload": { "remove": "historicalWorkload", "errorCode": "SOLVER_INPUT_V2_SCHEMA_INVALID" },
-    "employeeName": { "add": { "employees": [{ "id": "employee-synthetic-1", "profession": "NURSE", "skillCodes": ["ICU"], "fte": 0.8, "eligible": true, "name": "must-not-be-here" }] }, "errorCode": "SOLVER_INPUT_V2_SCHEMA_INVALID" },
-    "unknownVersion": { "add": { "schemaVersion": "3.0" }, "errorCode": "UNSUPPORTED_SOLVER_SCHEMA_VERSION" }
+    "missingHistoricalWorkload": {
+      "remove": "historicalWorkload",
+      "errorCode": "SOLVER_INPUT_V2_SCHEMA_INVALID"
+    },
+    "employeeName": {
+      "add": {
+        "employees": [
+          {
+            "id": "employee-synthetic-1",
+            "profession": "NURSE",
+            "skillCodes": [
+              "ICU"
+            ],
+            "fte": 0.8,
+            "eligible": true,
+            "name": "must-not-be-here"
+          }
+        ]
+      },
+      "errorCode": "SOLVER_INPUT_V2_SCHEMA_INVALID"
+    },
+    "unknownVersion": {
+      "add": {
+        "schemaVersion": "3.0"
+      },
+      "errorCode": "UNSUPPORTED_SOLVER_SCHEMA_VERSION"
+    }
   }
 }

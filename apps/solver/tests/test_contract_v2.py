@@ -30,6 +30,18 @@ class SolverContractV2Tests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, invalid["errorCode"]):
                     validate_input_v2(payload)
 
+    def test_feasible_output_requires_per_staff_fairness_report(self):
+        output = dict(self.vectors["valid"]["output"])
+        output.pop("fairnessReport")
+        with self.assertRaisesRegex(ValueError, "SOLVER_OUTPUT_V2_SCHEMA_INVALID"):
+            validate_output_v2(output, self.vectors["valid"]["input"])
+
+    def test_feasible_output_rejects_incomplete_per_employee_report(self):
+        output = dict(self.vectors["valid"]["output"])
+        output["fairnessReport"] = output["fairnessReport"][:-1]
+        with self.assertRaisesRegex(ValueError, "SOLVER_OUTPUT_V2_FAIRNESS_REPORT_INVALID"):
+            validate_output_v2(output, self.vectors["valid"]["input"])
+
     def test_output_identity_and_hash_must_match_input(self):
         output = dict(self.vectors["valid"]["output"], snapshotHash="sha256:stale")
         with self.assertRaisesRegex(ValueError, "SOLVER_OUTPUT_SNAPSHOT_HASH_MISMATCH"):

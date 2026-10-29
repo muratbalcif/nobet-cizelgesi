@@ -302,6 +302,9 @@ test('generation stores an encrypted tenant snapshot that stays immutable after 
   assert.equal((await prisma.generationJob.findUniqueOrThrow({ where: { jobId: workerCreated.json.jobId } })).correlationId, workerCorrelationId);
   assert.ok(['OPTIMAL', 'FEASIBLE'].includes(completedWorkerJob.json.result.status));
   assert.equal(completedWorkerJob.json.result.independentValidation.valid, true);
+  const fairnessReport = completedWorkerJob.json.result.fairnessReport;
+  assert.ok(Array.isArray(fairnessReport) && fairnessReport.length > 0);
+  assert.deepEqual(new Set(fairnessReport.map(({ component }) => component)), new Set(['TOTAL_WORK_MINUTES', 'HISTORICAL_WORKLOAD_MINUTES', 'NIGHT_MINUTES', 'WEEKEND_MINUTES', 'HOLIDAY_MINUTES', 'PREFERENCE']));
   assert.equal(completedWorkerJob.json.progress, 100);
   const workerRevisionAfterValidation = await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: workerRevision.id } });
   assert.equal(workerRevisionAfterValidation.status, 'GENERATING', 'solver completion alone must not mark a revision ready');

@@ -97,6 +97,8 @@ def validate_output_v2(value: Any, expected_input: Any | None = None) -> dict:
             raise ValueError("SOLVER_OUTPUT_RULESET_VERSION_MISMATCH")
         if any(payload[field] != expected[field] for field in IDENTITY_FIELDS if field not in {"snapshotHash", "rulesetVersionId"}):
             raise ValueError("SOLVER_OUTPUT_IDENTITY_MISMATCH")
+        if payload["status"] in {"OPTIMAL", "FEASIBLE"}:
+            _validate_fairness_report(payload.get("fairnessReport"), [employee["id"] for employee in expected["employees"]], expected["fairnessWeights"])
     return payload
 
 
@@ -156,3 +158,31 @@ def _validate_identity(value: dict, prefix: str) -> None:
         if not isinstance(value.get(field), str) or not value[field].strip():
             field_name = "".join(("_" + char if char.isupper() else char) for char in field).upper()
             raise ValueError(f"{prefix}_MISSING_{field_name}")
+
+
+FAIRNESS_COMPONENTS = ("TOTAL_WORK_MINUTES", "HISTORICAL_WORKLOAD_MINUTES", "NIGHT_MINUTES", "WEEKEND_MINUTES", "HOLIDAY_MINUTES", "PREFERENCE")
+
+def _validate_fairness_report(report: Any, employee_ids: list[str], weights: dict) -> None:
+    if not isinstance(report, list):
+        raise ValueError("SOLVER_OUTPUT_V2_FAIRNESS_REPORT_INVALID")
+    expected_weights = {"TOTAL_WORK_MINUTES": 100, "HISTORICAL_WORKLOAD_MINUTES": 100, "NIGHT_MINUTES": weights["night"],
+                        "WEEKEND_MINUTES": weights["weekend"], "HOLIDAY_MINUTES": weights["holiday"], "PREFERENCE": weights["preference"]}
+    seen = set()
+    for row in report:
+        if not isinstance(row, dict) or row.get("component") not in FAIRNESS_COMPONENTS:
+            raise ValueError("SOLVER_OUTPUT_V2_FAIRNESS_REPORT_INVALID")
+        employee_id = row.get("employeeId")
+        target, actual, deviation = row.get("target"), row.get("actual"), row.get("deviation")
+        weight, component = row.get("weight"), row.get("objectiveComponent")
+        if employee_id not in employee_ids or any(type(value) not in (int, float) for value in (target, actual, deviation, component)) or type(weight) is not int:
+            raise ValueError("SOLVER_OUTPUT_V2_FAIRNESS_REPORT_INVALID")
+        if weight < 0 or abs(deviation - abs(actual - target)) > 0.0011 or abs(component - deviation * weight) > 0.11:
+            raise ValueError("SOLVER_OUTPUT_V2_FAIRNESS_REPORT_INVALID")
+        if weight != expected_weights[row["component"]]:
+            raise ValueError("SOLVER_OUTPUT_V2_FAIRNESS_REPORT_INVALID")
+        key = (employee_id, row["component"])
+        if key in seen:
+            raise ValueError("SOLVER_OUTPUT_V2_FAIRNESS_REPORT_INVALID")
+        seen.add(key)
+    if len(seen) != len(employee_ids) * len(FAIRNESS_COMPONENTS) or any((employee_id, component) not in seen for employee_id in employee_ids for component in FAIRNESS_COMPONENTS):
+        raise ValueError("SOLVER_OUTPUT_V2_FAIRNESS_REPORT_INVALID")

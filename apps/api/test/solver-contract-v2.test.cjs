@@ -24,3 +24,15 @@ test('V2 output identity, snapshot hash, and ruleset binding are checked against
   assert.throws(() => validateSolverOutputV2({ ...vectors.valid.output, snapshotHash: 'sha256:stale' }, vectors.valid.input), /SOLVER_OUTPUT_SNAPSHOT_HASH_MISMATCH/);
   assert.throws(() => validateSolverOutputV2({ ...vectors.valid.output, tenantId: 'foreign-workspace' }, vectors.valid.input), /SOLVER_OUTPUT_IDENTITY_MISMATCH/);
 });
+
+test('V2 feasible outputs must include their fairness report', () => {
+  const output = structuredClone(vectors.valid.output);
+  delete output.fairnessReport;
+  assert.throws(() => validateSolverOutputV2(output, vectors.valid.input), /SOLVER_OUTPUT_V2_SCHEMA_INVALID/);
+});
+
+test('V2 feasible output must report every employee fairness component exactly once', () => {
+  const output = structuredClone(vectors.valid.output);
+  output.fairnessReport.pop();
+  assert.throws(() => validateSolverOutputV2(output, vectors.valid.input), /SOLVER_OUTPUT_V2_FAIRNESS_REPORT_INVALID/);
+});
