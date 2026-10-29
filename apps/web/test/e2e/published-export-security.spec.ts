@@ -122,28 +122,22 @@ test('SCHEDULER may export; VIEWER may read but cannot download', async ({ page 
 test('another workspace cannot read/export foreign schedule and drafts cannot be published', async ({ page }) => {
   await signedIn(page,'published-tenants@example.test');
   const firstId = await createWorkspace(page,'Acil Servis');
-  const secondId = await createWorkspace(page,'İkinci Birim');
+  const secondId = await createWorkspace(page,'Başka Birim');
   const first = await publishedIds(page,firstId);
   const foreignUrl = publishedPath(secondId,first.scheduleId,first.revisionId);
   expect((await page.request.get(foreignUrl)).status()).toBe(404);
-  expect((await page.request.get(foreignUrl+'/pdf')).status()).toBe(403 === 404 ? 403 : 404);
-  expect((await page.request.get(foreignUrl+'/xlsx')).status()).toBe(403); // VIEWER cannot export, regardless of target.
+  expect((await page.request.get(foreignUrl+'/pdf')).status()).toBe(404);
+  expect((await page.request.get(foreignUrl+'/xlsx')).status()).toBe(404);
   const draftUrl = publishedPath(firstId,first.scheduleId,first.draftRevisionId);
   expect((await page.request.get(draftUrl)).status()).toBe(404);
   expect((await page.request.get(draftUrl+'/pdf')).status()).toBe(404);
 });
 
-test('anonymous published read and downloads return 401 without cookies', async ({ browser, request }) => {
-  // Playwright request fixture has a separate cookie jar from browser contexts.
-  const context = await browser.newContext();
-  try {
-    const response = await context.request.get('/api/backend/workspaces/11111111-1111-4111-8111-111111111111/schedules/22222222-2222-4222-8222-222222222222/revisions/33333333-3333-4333-8333-333333333333/published');
+test('anonymous published read and downloads return 401 without cookies', async ({ request }) => {
+    const response = await request.get('/api/backend/workspaces/11111111-1111-4111-8111-111111111111/schedules/22222222-2222-4222-8222-222222222222/revisions/33333333-3333-4333-8333-333333333333/published');
     expect(response.status()).toBe(401);
     for(const ext of ['/pdf','/xlsx']) {
-      const exported=await context.request.get(response.url()+ext);
+      const exported=await request.get(response.url()+ext);
       expect(exported.status()).toBe(401);
     }
-  } finally {
-    await context.close();
-  }
 });
