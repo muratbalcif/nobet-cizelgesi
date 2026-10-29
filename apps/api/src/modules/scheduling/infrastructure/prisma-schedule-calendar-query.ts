@@ -73,6 +73,7 @@ export class PrismaScheduleCalendarQuery implements ScheduleCalendarQuery {
         revisionNumber: revision.revisionNumber,
         revisionStatus: revision.status,
         revisionVersion: revision.version,
+        rulesetVersionId: revision.rulesetVersionId,
       });
       const latestJob = revision.generationJobs[0];
       const solver = latestJob?.status === 'COMPLETED' && latestJob.sourceRevisionVersion === revision.version && revision.rulesetVersionId
