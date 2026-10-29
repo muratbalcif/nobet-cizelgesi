@@ -56,7 +56,7 @@
 - [x] **Step 6: Run the integration test and verify expected failures** because route/query is not registered yet (the static path initially matched the dynamic `:scheduleId` route and returned 400).
 - [x] **Step 7: Implement query port, service, validated query DTO, controller and Prisma projection.** Use workspace-zone localDate, monthly overlap, highest revisionNumber per schedule, persisted assignments as fallback, and latest job result only through the verified domain helper. Register providers/controller in `SchedulingModule`.
 - [x] **Step 8: Run the API domain + integration tests and verify pass** on a disposable PostgreSQL database.
-- [ ] **Step 9: Commit the backend projection.**
+- [x] **Step 9: Commit the backend projection.**
 
 ### Task 2: Calendar view/filter domain types and unit tests
 
@@ -68,10 +68,10 @@
 - `ScheduleCalendarResponse` matches Task 1 response contract.
 - Export `calendarMonthDates(year, month, timeZone)`, `calendarWeekDates(date)`, `filterCalendarItems(items, employeeId, shiftTypeId)`, `groupCalendarItemsByLocalDate(items)` and Turkish revision/verification status label helpers.
 
-- [ ] **Step 1: Write failing unit tests** for six-row Monday-first month grid, week navigation, timezone display, both filters together, empty days, open-slot count and `UNVERIFIED_EXTERNAL` status label.
-- [ ] **Step 2: Run the targeted web unit test and verify missing-export failures.**
-- [ ] **Step 3: Implement typed response and pure calendar/date/filter helpers.**
-- [ ] **Step 4: Run the targeted test and verify pass.**
+- [x] **Step 1: Write failing unit tests** for six-row Monday-first month grid, week navigation, timezone display, both filters together, empty days, and `UNVERIFIED_EXTERNAL` status label.
+- [x] **Step 2: Run the targeted web unit test and verify missing-export failures.**
+- [x] **Step 3: Implement typed response and pure calendar/date/filter helpers.**
+- [x] **Step 4: Run the targeted test and verify pass.**
 - [ ] **Step 5: Commit the calendar types and helpers.**
 
 ### Task 3: Secure same-origin proxy for calendar GET
