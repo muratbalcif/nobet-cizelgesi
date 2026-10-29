@@ -9,6 +9,7 @@ const { AUDIT_OUTBOX_WRITER } = require('../dist/modules/audit/application/audit
 const { PrismaAuditOutboxWriter } = require('../dist/modules/audit/infrastructure/prisma-audit-outbox-writer');
 const { configureApi } = require('../dist/shared/http/configure-api');
 const { hashRateLimitSubject } = require('../dist/modules/identity/domain/auth-rate-limit');
+const { checksumRuleSetSnapshot } = require('../dist/modules/policies/domain/rule-set-policy');
 
 const prisma = new PrismaClient();
 const messages = [];
@@ -64,6 +65,7 @@ after(async () => {
   const workspaceIds = userIds.length ? (await prisma.workspaceMembership.findMany({ where: { userId: { in: userIds } }, select: { organizationId: true } })).map(({ organizationId }) => organizationId) : [];
   if (workspaceIds.length) {
     const scheduleIds = (await prisma.schedule.findMany({ where: { organizationId: { in: workspaceIds } }, select: { id: true } })).map(({ id }) => id);
+    await prisma.generationJob.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.assignment.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.shiftInstance.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     for (const scheduleId of scheduleIds) {
@@ -71,6 +73,8 @@ after(async () => {
       for (const revision of revisions) await prisma.scheduleRevision.delete({ where: { id: revision.id } });
     }
     await prisma.schedule.deleteMany({ where: { organizationId: { in: workspaceIds } } });
+    await prisma.ruleSetVersion.deleteMany({ where: { organizationId: { in: workspaceIds } } });
+    await prisma.ruleSet.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.shiftType.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.employee.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.department.deleteMany({ where: { organizationId: { in: workspaceIds } } });
@@ -84,10 +88,10 @@ after(async () => {
   await prisma.$disconnect();
 });
 
-test('calendar returns the newest revision scoped to its workspace and groups shifts by local start date', async () => {
+test('calendar returns newest revision and only a verified matching solver result within its workspace', async () => {
   const owner = await createOwner();
   const outsider = await createOwner();
-  await prisma.user.findUniqueOrThrow({ where: { email: owner.email }, select: { id: true } });
+  const ownerRow = await prisma.user.findUniqueOrThrow({ where: { email: owner.email }, select: { id: true } });
   const ownerWorkspace = await request('/workspaces', 'POST', owner.token, { hospitalName: 'Synthetic Calendar Hospital', unitName: 'Night Unit', timezone: 'America/Los_Angeles' });
   const outsiderWorkspace = await request('/workspaces', 'POST', outsider.token, { hospitalName: 'Other Synthetic Hospital', unitName: 'Other Unit', timezone: 'UTC' });
   assert.equal(ownerWorkspace.status, 201);
@@ -105,12 +109,28 @@ test('calendar returns the newest revision scoped to its workspace and groups sh
     data: { organizationId: workspaceId, scheduleId: created.json.id, revisionId: latest.id, shiftTypeId: shiftType.id,
       startsAt: new Date('2026-11-01T07:30:00Z'), endsAt: new Date('2026-11-01T17:30:00Z'), requiredCount: 2 },
   });
-  await prisma.assignment.create({ data: { organizationId: workspaceId, revisionId: latest.id, shiftId: shift.id, employeeId: employee.id } });
+  await prisma.assignment.create({ data: { organizationId: workspaceId, revisionId: latest.id, shiftId: shift.id, employeeId: employee.id, source: 'MANUAL' } });
   assert.equal((await request(`/workspaces/${workspaceId}/schedules/${created.json.id}/revisions/${latest.id}/transitions`, 'POST', owner.token, { expectedVersion: 1, status: 'READY' })).status, 201);
   assert.equal((await request(`/workspaces/${workspaceId}/schedules/${created.json.id}/revisions/${latest.id}/publish`, 'POST', owner.token, { expectedVersion: 2 })).status, 201);
   const forked = await request(`/workspaces/${workspaceId}/schedules/${created.json.id}/revisions`, 'POST', owner.token, { sourceRevisionId: latest.id, expectedVersion: 3 });
   assert.equal(forked.status, 201);
   const publishedSnapshot = await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: latest.id }, select: { status: true, version: true } });
+  const ruleSet = await prisma.ruleSet.create({ data: { organizationId: workspaceId, currentVersion: 1 } });
+  const ruleSnapshot = { minimumRestMinutes: 660, maximumWorkMinutesPerRolling7Days: 2880, maximumConsecutiveShiftDays: 5, fairnessWeights: { weekend: 10, night: 10, holiday: 10, preference: 5 }, requiredQualifications: [] };
+  const ruleVersion = await prisma.ruleSetVersion.create({ data: { organizationId: workspaceId, ruleSetId: ruleSet.id, version: 1, schemaVersion: 2,
+    checksum: checksumRuleSetSnapshot(ruleSnapshot, 2), snapshot: ruleSnapshot, createdBy: ownerRow.id } });
+  await prisma.scheduleRevision.update({ where: { id: forked.json.id }, data: { rulesetVersionId: ruleVersion.id } });
+  const forkShiftId = forked.json.shifts[0].id;
+  const jobId = randomUUID();
+  const snapshotHash = `sha256:${'a'.repeat(64)}`;
+  const solverResult = {
+    schemaVersion: '1.0', jobId, tenantId: workspaceId, scheduleId: created.json.id, revisionId: forked.json.id, snapshotHash,
+    rulesetVersionId: ruleVersion.id, solverVersion: 'synthetic-test', status: 'FEASIBLE', assignments: [{ employeeId: employee.id, shiftId: forkShiftId }],
+    objective: { value: 0, components: {} }, diagnostics: [], runtimeMs: 1, seed: 1,
+    independentValidation: { valid: true, validatorVersion: '1', verifiedAt: new Date().toISOString(), crossUnitTemporaryStaffing: 'UNVERIFIED', warnings: ['CROSS_UNIT_TEMPORARY_STAFFING_UNVERIFIED'], violations: [] },
+  };
+  await prisma.generationJob.create({ data: { jobId, organizationId: workspaceId, scheduleId: created.json.id, revisionId: forked.json.id,
+    createdBy: ownerRow.id, sourceRevisionVersion: 1, snapshotHash, status: 'COMPLETED', progress: 100, idempotencyKey: randomUUID(), result: solverResult } });
 
   const calendar = await request(`/workspaces/${workspaceId}/schedules/calendar?year=2026&month=11`, 'GET', owner.token);
   assert.equal(calendar.status, 200);
@@ -121,6 +141,11 @@ test('calendar returns the newest revision scoped to its workspace and groups sh
   assert.equal(calendar.json.items[0].assignedCount, 1);
   assert.equal(calendar.json.items[0].openCount, 1);
   assert.deepEqual(calendar.json.items[0].assignments.map(({ fullName }) => fullName), ['Synthetic Calendar Nurse']);
+  assert.equal(calendar.json.items[0].assignments[0].source, 'GENERATED');
+  assert.deepEqual(calendar.json.items[0].warningCodes, ['UNVERIFIED_EXTERNAL']);
+  await prisma.generationJob.update({ where: { jobId }, data: { result: { ...solverResult, tenantId: outsiderWorkspace.json.id } } });
+  const rejectedSolver = await request(`/workspaces/${workspaceId}/schedules/calendar?year=2026&month=11`, 'GET', owner.token);
+  assert.equal(rejectedSolver.json.items[0].assignments[0].source, 'MANUAL');
   assert.equal((await request(`/workspaces/${workspaceId}/schedules/calendar?year=2026&month=13`, 'GET', owner.token)).status, 400);
   assert.equal((await request(`/workspaces/${workspaceId}/schedules/calendar?year=2026&month=11`, 'GET')).status, 401);
   assert.equal((await request(`/workspaces/${outsiderWorkspace.json.id}/schedules/calendar?year=2026&month=11`, 'GET', owner.token)).status, 403);

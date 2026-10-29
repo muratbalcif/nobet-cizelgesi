@@ -84,7 +84,7 @@
 - [x] **Step 2: Run targeted request-security tests and verify expected failures.**
 - [x] **Step 3: Add the single GET route to `workspaceApiPath`; leave auth/session refresh and header filtering unchanged.**
 - [x] **Step 4: Run targeted request-security tests and verify pass.**
-- [ ] **Step 5: Commit proxy allowlist and tests.**
+- [x] **Step 5: Commit proxy allowlist and tests.**
 
 ### Task 4: Responsive calendar page and navigation
 
@@ -104,7 +104,7 @@
 - [x] **Step 3: Run the focused Playwright spec and verify expected failures** because route and screen are absent.
 - [x] **Step 4: Implement responsive read-only calendar UI** with previous/next and month/year controls, monthly/weekly grids, accessible filter labels, daily shift cards, open-seat warning, status badges, loading/empty/error states and prominent unverified warning.
 - [x] **Step 5: Run the focused Playwright spec and verify pass.**
-- [ ] **Step 6: Commit the calendar page and E2E coverage.**
+- [x] **Step 6: Commit the calendar page and E2E coverage.**
 
 ### Task 5: Full verification and handoff
 
@@ -113,8 +113,8 @@
 - Update: `docs/api/scheduling-openapi.yaml`
 - Update: `docs/delivery/F2-SOLVER-STATUS.md` or add F3-01 status note only after evidence exists.
 
-- [ ] **Step 1: Document the read-only calendar GET contract** including scoped parameters and response schema in OpenAPI.
-- [ ] **Step 2: Run formatting, API/web typecheck, boundary check, API/web unit tests, focused E2E and API integration tests** against isolated dependencies and record outputs.
-- [ ] **Step 3: Run repository build/check and complete web E2E suite; fix regressions and repeat.**
-- [ ] **Step 4: Run `git diff --check`, verify no migration or unsafe assignment writes were introduced, and confirm branch/working tree.**
+- [x] **Step 1: Document the read-only calendar GET contract** including scoped parameters and response schema in OpenAPI.
+- [x] **Step 2: Run formatting, API/web typecheck, boundary check, API/web unit tests, focused E2E and API integration tests** against isolated dependencies and record outputs. (No repository formatter is configured.)
+- [x] **Step 3: Run repository build/check and complete web E2E suite; fix regressions and repeat.**
+- [x] **Step 4: Run `git diff --check`, verify no migration or unsafe assignment writes were introduced, and confirm branch/working tree.**
 - [ ] **Step 5: Commit verification/docs updates and report exact test results and any blocked checks.**

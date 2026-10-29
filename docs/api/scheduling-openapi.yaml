@@ -10,6 +10,31 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /workspaces/{workspaceId}/schedules/calendar:
+    get:
+      operationId: getScheduleCalendar
+      summary: Read the newest schedule revision shifts for a workspace month
+      description: Read-only workspace-scoped projection. Uses each schedule's newest revision, local dates in the workspace timezone, and only solver assignments with matching identity and a valid independent-validation attestation. Cross-unit temporary personnel are not looked up; uncertain coverage carries UNVERIFIED_EXTERNAL.
+      tags: [Scheduling]
+      parameters:
+        - $ref: '#/components/parameters/workspaceId'
+        - in: query
+          name: year
+          required: true
+          schema: { type: integer, minimum: 2000, maximum: 2100 }
+        - in: query
+          name: month
+          required: true
+          schema: { type: integer, minimum: 1, maximum: 12 }
+      responses:
+        '200':
+          description: Workspace-local calendar projection
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScheduleCalendar' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Authentication required }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /workspaces/{workspaceId}/schedules:
     post:
       operationId: createSchedule
@@ -181,6 +206,53 @@ components:
     Forbidden:
       description: Workspace membership or role does not grant the required permission
   schemas:
+    ScheduleCalendar:
+      type: object
+      required: [workspaceId, timezone, year, month, items]
+      properties:
+        workspaceId: { type: string, format: uuid }
+        timezone: { type: string, description: Workspace IANA timezone }
+        year: { type: integer }
+        month: { type: integer, minimum: 1, maximum: 12 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ScheduleCalendarItem' }
+    ScheduleCalendarItem:
+      type: object
+      required: [localDate, shiftId, scheduleId, scheduleName, departmentId, departmentName, revisionId, revisionNumber, revisionStatus, startsAt, endsAt, shiftTypeId, shiftTypeName, shiftPeriod, requiredCount, assignments, assignedCount, openCount, warningCodes]
+      properties:
+        localDate: { type: string, format: date }
+        shiftId: { type: string, format: uuid }
+        scheduleId: { type: string, format: uuid }
+        scheduleName: { type: string }
+        departmentId: { type: string, format: uuid }
+        departmentName: { type: string }
+        revisionId: { type: string, format: uuid }
+        revisionNumber: { type: integer, minimum: 1 }
+        revisionStatus: { type: string, enum: [DRAFT, GENERATING, READY, PUBLISHED, ARCHIVED] }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        shiftTypeId: { type: string, format: uuid }
+        shiftTypeName: { type: string }
+        shiftPeriod: { type: string, nullable: true, enum: [DAY, NIGHT] }
+        requiredCount: { type: integer, minimum: 0 }
+        assignedCount: { type: integer, minimum: 0 }
+        openCount: { type: integer, minimum: 0 }
+        warningCodes: { type: array, items: { type: string, enum: [UNVERIFIED_EXTERNAL] } }
+        assignments:
+          type: array
+          items: { $ref: '#/components/schemas/ScheduleCalendarAssignment' }
+    ScheduleCalendarAssignment:
+      type: object
+      required: [employeeId, fullName, profession, source, departmentName, skills, verificationStatus]
+      properties:
+        employeeId: { type: string, format: uuid }
+        fullName: { type: string }
+        profession: { type: string, enum: [DOCTOR, NURSE, MIDWIFE, TECHNICIAN, OTHER] }
+        source: { type: string, enum: [GENERATED, MANUAL, SWAP] }
+        departmentName: { type: string, nullable: true }
+        skills: { type: array, items: { type: string } }
+        verificationStatus: { type: string, enum: [VERIFIED, UNVERIFIED_EXTERNAL] }
     GenerationJob:
       type: object
       required: [jobId, tenantId, scheduleId, revisionId, snapshotHash, status, progress, attempts, maxAttempts, timeoutSeconds, idempotencyKey, correlationId]
