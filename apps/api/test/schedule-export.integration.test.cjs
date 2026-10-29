@@ -207,6 +207,18 @@ test('schedule PDF export enforces workspace permission, stays pinned to revisio
   assert.match(schedulerPdf.response.headers.get('cache-control'),/no-store/);
   assert.equal((await request(publishedXlsxPath,'GET',scheduler.token)).response.status,200);
   assert.equal((await request(publishedXlsxPath,'GET',viewer.token)).response.status,403);
+  await prisma.workspaceMembership.update({
+    where:{userId_organizationId:{userId:schedulerUser.id,organizationId:workspaceId}},
+    data:{active:false},
+  });
+  assert.equal((await request(publishedPdfPath,'GET',scheduler.token)).response.status,403,
+    'revoked workspace membership must immediately lose export permission');
+  await prisma.workspaceMembership.update({
+    where:{userId_organizationId:{userId:schedulerUser.id,organizationId:workspaceId}},
+    data:{active:true},
+  });
+  assert.equal((await request(publishedXlsxPath,'GET',scheduler.token)).response.status,200);
+
   assert.equal((await request(publishedPdfPath, 'GET', viewer.token)).response.status, 403);
   assert.equal((await request(publishedPath, 'GET', viewer.token)).response.status, 200);
 
@@ -221,5 +233,7 @@ test('schedule PDF export enforces workspace permission, stays pinned to revisio
   assert.equal(foreignXlsx.response.status, 404);
   assert.equal((await request(`/workspaces/${foreignWorkspace.body.id}/schedules/${scheduleId}/revisions/${revisionId}/published`, 'GET', foreignOwner.token)).response.status, 404);
   assert.equal((await request(`/workspaces/${foreignWorkspace.body.id}/schedules/${scheduleId}/revisions/${revisionId}/published/pdf`, 'GET', foreignOwner.token)).response.status, 404);
+  assert.equal((await request(`/workspaces/${foreignWorkspace.body.id}/schedules/${scheduleId}/revisions/${revisionId}/published/xlsx`, 'GET', foreignOwner.token)).response.status, 404);
+
 
 });
