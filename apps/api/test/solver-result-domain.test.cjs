@@ -1,0 +1,10 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { validateSolverResultV1 } = require('../dist/modules/optimization/domain/validate-solver-result');
+const expected={jobId:'j1',snapshotHash:'sha256:fixture',employeeIds:['e1'],shiftIds:['s1']};
+const base=()=>({schemaVersion:'1.0',jobId:'j1',snapshotHash:'sha256:fixture',status:'FEASIBLE',assignments:[{employeeId:'e1',shiftId:'s1'}]});
+test('valid solver assignment contract accepted but not published',()=>{assert.equal(validateSolverResultV1(base(),expected).status,'FEASIBLE')});
+test('stale job hash is rejected',()=>assert.throws(()=>validateSolverResultV1({...base(),snapshotHash:'another'},expected),/STALE_SOLVER_OUTPUT/));
+test('foreign employee is rejected',()=>assert.throws(()=>validateSolverResultV1({...base(),assignments:[{employeeId:'tenantB',shiftId:'s1'}]},expected),/FOREIGN_SOLVER_ASSIGNMENT/));
+test('duplicate pair rejected',()=>assert.throws(()=>validateSolverResultV1({...base(),assignments:[...base().assignments,...base().assignments]},expected),/DUPLICATE_SOLVER_ASSIGNMENT/));
+test('infeasible result cannot contain assignments',()=>assert.throws(()=>validateSolverResultV1({...base(),status:'INFEASIBLE'},expected),/NON_FEASIBLE_OUTPUT_HAS_ASSIGNMENTS/));
