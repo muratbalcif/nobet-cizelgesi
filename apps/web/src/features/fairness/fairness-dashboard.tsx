@@ -34,6 +34,7 @@ export function FairnessDashboard({workspaceId}:{workspaceId:string}) {
   const [error,setError]=useState('');
   const [metric,setMetric]=useState<typeof metricNames[number][0]>('totalMinutes');
   const [query,setQuery]=useState('');
+  const [retry,setRetry]=useState(0);
   useEffect(()=>{
     const controller=new AbortController();
     setLoading(true);setError('');setReport(null);
@@ -45,7 +46,7 @@ export function FairnessDashboard({workspaceId}:{workspaceId:string}) {
     }).then(setReport).catch(e=>{if(!controller.signal.aborted) setError(e instanceof Error?e.message:'Beklenmeyen hata');})
       .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
-  },[workspaceId,year,month]);
+  },[workspaceId,year,month,retry]);
   const filtered=useMemo(()=>report?.rows.filter(r=>r.fullName.toLocaleLowerCase('tr').includes(query.toLocaleLowerCase('tr')))??[],[report,query]);
   const max=filtered.reduce((m,r)=>Math.max(m,metric==='totalMinutes'||metric==='historicalMinutes'?r[metric]/60:r[metric]),0)||1;
   const onChangeMonth=(delta:number)=>{
@@ -65,7 +66,7 @@ export function FairnessDashboard({workspaceId}:{workspaceId:string}) {
     {loading&&<p role="status" style={{marginTop:28}}>İstatistikler yükleniyor…</p>}
     {error&&<section role="alert" style={{...cardStyle,marginTop:20,borderColor:'#f4b4b4'}}>
       <strong>İstatistikler alınamadı.</strong><p>{error}</p>
-      <button type="button" onClick={()=>{setMonth(m=>m===12?11:m+1);setMonth(m=>m===1?2:m-1);}}>Yeniden dene</button>
+      <button type="button" onClick={()=>setRetry(x=>x+1)}>Yeniden dene</button>
     </section>}
     {report&&<>
       <section aria-label="Özet istatistikler" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(165px,1fr))',gap:12,marginTop:24}}>
