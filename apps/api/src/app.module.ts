@@ -23,6 +23,9 @@ import { OutboxWorker } from './modules/audit/infrastructure/outbox.worker';
 import { CorrelationIdMiddleware } from './shared/http/correlation-id.middleware';
 import { AuditOutboxModule } from './modules/audit/audit-outbox.module';
 import { WorkforceModule } from './modules/workforce/workforce.module';
+import { AvailabilityModule } from './modules/availability/availability.module';
+import { SchedulingModule } from './modules/scheduling/scheduling.module';
+import { TemporaryStaffingModule } from './modules/temporary-staffing/temporary-staffing.module';
 
 @Controller('health')
 @Public()
@@ -34,7 +37,7 @@ class HealthController {
 }
 
 @Module({
-  imports: [DatabaseModule, AuditOutboxModule, WorkforceModule],
+  imports: [DatabaseModule, AuditOutboxModule, WorkforceModule, AvailabilityModule, SchedulingModule, TemporaryStaffingModule],
   controllers: [HealthController, IdentityController, WorkspacesController],
   providers: [
     IdentityService,

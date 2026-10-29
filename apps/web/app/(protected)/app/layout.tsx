@@ -18,6 +18,13 @@ function ProtectedShell({ children }: { children: React.ReactNode }) {
         <Link href="/app" className="text-lg font-semibold tracking-tight text-slate-950">Nöbet <span className="text-teal-800">Çizelgesi</span></Link>
         <div className="flex items-center gap-3"><WorkspaceSwitcher workspaces={workspaces} value={activeWorkspaceId} onChange={setActiveWorkspace} /><LogoutButton /></div>
       </div>
+      <nav aria-label="Birim bölümleri" className="mx-auto flex max-w-7xl gap-2 overflow-x-auto px-5 pb-3 sm:px-8">
+        <Link href="/app" className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Genel bakış</Link>
+        <Link href="/app/personel" className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Personel</Link>
+        <Link href="/app/izinler" className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">İzin ve uygunluk</Link>
+        <Link href="/app/vardiyalar" className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Vardiya planı</Link>
+        <Link href="/app/gecici-personel" className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Geçici personel</Link>
+      </nav>
     </header>
     <main className="mx-auto min-h-[calc(100vh-72px)] max-w-7xl overflow-x-hidden px-5 py-8 sm:px-8 sm:py-12">{children}</main>
   </>;

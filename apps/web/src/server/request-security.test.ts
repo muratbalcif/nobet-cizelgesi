@@ -62,6 +62,62 @@ test('workforce proxy allows only the two tenant import POST endpoints', () => {
   assert.equal(workspaceApiPath(['workspaces', '..', 'employees', 'imports'], 'POST'), null);
 });
 
+test('availability proxy allows only scoped leave and availability routes with intended methods', () => {
+  const workspace = '9f3ea773-ade3-492a-9b1f-930c74683840';
+  const leave = '43f6c639-3df6-477b-9f58-4e4fd61c53cf';
+  const availability = '53f6c639-3df6-477b-9f58-4e4fd61c53cf';
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'leave-requests'], 'GET'), `/workspaces/${workspace}/leave-requests`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'leave-requests'], 'POST'), `/workspaces/${workspace}/leave-requests`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'leave-requests', leave, 'decision'], 'PATCH'), `/workspaces/${workspace}/leave-requests/${leave}/decision`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'availability'], 'GET'), `/workspaces/${workspace}/availability`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'availability'], 'POST'), `/workspaces/${workspace}/availability`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'availability', 'solver-input'], 'GET'), `/workspaces/${workspace}/availability/solver-input`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'availability', availability], 'DELETE'), `/workspaces/${workspace}/availability/${availability}`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'availability', availability], 'PATCH'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'availability', 'export'], 'GET'), null);
+  assert.equal(workspaceApiPath(['workspaces', '..', 'availability'], 'GET'), null);
+});
+
+test('shift planning proxy forwards only tenant-scoped catalog, rule, holiday and daily-needs paths', () => {
+  const workspace = '9f3ea773-ade3-492a-9b1f-930c74683840';
+  const type = '43f6c639-3df6-477b-9f58-4e4fd61c53cf';
+  const rule = '53f6c639-3df6-477b-9f58-4e4fd61c53cf';
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'shift-types'], 'GET'), `/workspaces/${workspace}/shift-types`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'shift-types'], 'POST'), `/workspaces/${workspace}/shift-types`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'shift-types', type], 'PATCH'), `/workspaces/${workspace}/shift-types/${type}`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'shift-types', type, 'active'], 'PATCH'), `/workspaces/${workspace}/shift-types/${type}/active`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'shift-needs', 'rules'], 'GET'), `/workspaces/${workspace}/shift-needs/rules`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'shift-needs', 'rules'], 'POST'), `/workspaces/${workspace}/shift-needs/rules`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'shift-needs', 'rules', rule], 'PATCH'), `/workspaces/${workspace}/shift-needs/rules/${rule}`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'shift-needs', 'rules', rule, 'active'], 'PATCH'), `/workspaces/${workspace}/shift-needs/rules/${rule}/active`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'holidays'], 'GET'), `/workspaces/${workspace}/holidays`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'holidays'], 'POST'), `/workspaces/${workspace}/holidays`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'holidays', rule], 'PATCH'), `/workspaces/${workspace}/holidays/${rule}`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'holidays', rule, 'active'], 'PATCH'), `/workspaces/${workspace}/holidays/${rule}/active`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'shift-plan', 'daily-needs'], 'GET'), `/workspaces/${workspace}/shift-plan/daily-needs`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'shift-plan', 'daily-needs'], 'POST'), null);
+  assert.equal(workspaceApiPath(['workspaces', '..', 'shift-types'], 'POST'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'shift-types', 'not-a-uuid'], 'PATCH'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'shift-needs', 'rules', rule], 'DELETE'), null);
+});
+
+test('temporary staffing proxy forwards only scoped person and request routes', () => {
+  const workspace = '9f3ea773-ade3-492a-9b1f-930c74683840';
+  const person = '43f6c639-3df6-477b-9f58-4e4fd61c53cf';
+  const request = '53f6c639-3df6-477b-9f58-4e4fd61c53cf';
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'temporary-staffing', 'people'], 'GET'), `/workspaces/${workspace}/temporary-staffing/people`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'temporary-staffing', 'people'], 'POST'), `/workspaces/${workspace}/temporary-staffing/people`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'temporary-staffing', 'people', person, 'requests'], 'POST'), `/workspaces/${workspace}/temporary-staffing/people/${person}/requests`);
+  for (const action of ['confirm', 'cancel']) {
+    assert.equal(workspaceApiPath(['workspaces', workspace, 'temporary-staffing', 'requests', request, action], 'POST'), `/workspaces/${workspace}/temporary-staffing/requests/${request}/${action}`);
+    assert.equal(workspaceApiPath(['workspaces', workspace, 'temporary-staffing', 'requests', request, action], 'GET'), null);
+  }
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'temporary-staffing', 'requests', 'not-a-uuid', 'confirm'], 'POST'), null);
+  assert.equal(workspaceApiPath(['workspaces', '..', 'temporary-staffing', 'people'], 'GET'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'temporary-staffing', 'people', person, 'requests'], 'PATCH'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'temporary-staffing', 'people', 'export'], 'GET'), null);
+});
+
 test('proxy forwards content metadata but never browser authorization or cookie headers', () => {
   const headers = filteredApiHeaders(new Headers({
     accept: 'application/json',

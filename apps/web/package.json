@@ -10,7 +10,7 @@
     "build": "next build",
     "start": "next start --hostname 127.0.0.1 --port 3001",
     "typecheck": "tsc --noEmit --project tsconfig.json",
-    "test:unit": "tsx --test src/shared/api/api-error.test.ts src/components/ui/ui-states.test.tsx src/components/workforce/*.test.ts src/client/*.test.ts src/server/*.test.ts",
+    "test:unit": "tsx --test src/shared/api/api-error.test.ts src/components/ui/ui-states.test.tsx src/components/workforce/*.test.ts src/components/availability/*.test.ts src/components/scheduling/*.test.ts src/components/temporary-staffing/*.test.ts src/client/*.test.ts src/server/*.test.ts",
     "test:e2e": "playwright test",
     "e2e:mock-api": "tsx test/e2e/mock-api.ts",
     "smoke:api": "node --test test/smoke/real-api-smoke.test.cjs"

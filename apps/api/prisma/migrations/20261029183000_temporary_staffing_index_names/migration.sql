@@ -1,0 +1,4 @@
+ALTER INDEX "TemporaryStaffingRequest_organizationId_externalPersonId_starts"
+RENAME TO "TemporaryStaffingRequest_organizationId_externalPersonId_st_idx";
+ALTER INDEX "TemporaryStaffingRequest_organizationId_status_startsAt_endsAt_"
+RENAME TO "TemporaryStaffingRequest_organizationId_status_startsAt_end_idx";

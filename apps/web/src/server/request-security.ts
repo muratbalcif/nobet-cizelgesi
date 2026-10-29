@@ -32,6 +32,26 @@ export function workspaceApiPath(segments: string[], method: string): string | n
     && segments[2] === 'employees' && ['GET', 'POST'].includes(method)) {
     return `/workspaces/${segments[1]}/employees`;
   }
+  if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'leave-requests' && ['GET', 'POST'].includes(method)) {
+    return `/workspaces/${segments[1]}/leave-requests`;
+  }
+  if (segments.length === 5 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'leave-requests' && WORKSPACE_ID.test(segments[3] ?? '') && segments[4] === 'decision' && method === 'PATCH') {
+    return `/workspaces/${segments[1]}/leave-requests/${segments[3]}/decision`;
+  }
+  if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'availability' && ['GET', 'POST'].includes(method)) {
+    return `/workspaces/${segments[1]}/availability`;
+  }
+  if (segments.length === 4 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'availability' && segments[3] === 'solver-input' && method === 'GET') {
+    return `/workspaces/${segments[1]}/availability/solver-input`;
+  }
+  if (segments.length === 4 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'availability' && WORKSPACE_ID.test(segments[3] ?? '') && method === 'DELETE') {
+    return `/workspaces/${segments[1]}/availability/${segments[3]}`;
+  }
   if (segments.length === 5 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
     && segments[2] === 'employees' && segments[3] === 'imports' && segments[4] === 'preview' && method === 'POST') {
     return `/workspaces/${segments[1]}/employees/imports/preview`;
@@ -39,6 +59,64 @@ export function workspaceApiPath(segments: string[], method: string): string | n
   if (segments.length === 4 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
     && segments[2] === 'employees' && segments[3] === 'imports' && method === 'POST') {
     return `/workspaces/${segments[1]}/employees/imports`;
+  }
+  if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'shift-types' && ['GET', 'POST'].includes(method)) {
+    return `/workspaces/${segments[1]}/shift-types`;
+  }
+  if (segments.length === 4 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'shift-types' && WORKSPACE_ID.test(segments[3] ?? '') && method === 'PATCH') {
+    return `/workspaces/${segments[1]}/shift-types/${segments[3]}`;
+  }
+  if (segments.length === 5 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'shift-types' && WORKSPACE_ID.test(segments[3] ?? '') && segments[4] === 'active' && method === 'PATCH') {
+    return `/workspaces/${segments[1]}/shift-types/${segments[3]}/active`;
+  }
+  if (segments.length === 4 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'shift-needs' && segments[3] === 'rules' && ['GET', 'POST'].includes(method)) {
+    return `/workspaces/${segments[1]}/shift-needs/rules`;
+  }
+  if (segments.length === 5 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'shift-needs' && segments[3] === 'rules' && WORKSPACE_ID.test(segments[4] ?? '') && method === 'PATCH') {
+    return `/workspaces/${segments[1]}/shift-needs/rules/${segments[4]}`;
+  }
+  if (segments.length === 5 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'shift-needs' && segments[3] === 'rules' && WORKSPACE_ID.test(segments[4] ?? '') && method === 'PATCH') {
+    return `/workspaces/${segments[1]}/shift-needs/rules/${segments[4]}`;
+  }
+  if (segments.length === 6 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'shift-needs' && segments[3] === 'rules' && WORKSPACE_ID.test(segments[4] ?? '') && segments[5] === 'active' && method === 'PATCH') {
+    return `/workspaces/${segments[1]}/shift-needs/rules/${segments[4]}/active`;
+  }
+  if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'holidays' && ['GET', 'POST'].includes(method)) {
+    return `/workspaces/${segments[1]}/holidays`;
+  }
+  if (segments.length === 4 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'holidays' && WORKSPACE_ID.test(segments[3] ?? '') && method === 'PATCH') {
+    return `/workspaces/${segments[1]}/holidays/${segments[3]}`;
+  }
+  if (segments.length === 5 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'holidays' && WORKSPACE_ID.test(segments[3] ?? '') && segments[4] === 'active' && method === 'PATCH') {
+    return `/workspaces/${segments[1]}/holidays/${segments[3]}/active`;
+  }
+  if (segments.length === 4 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'shift-plan' && segments[3] === 'daily-needs' && method === 'GET') {
+    return `/workspaces/${segments[1]}/shift-plan/daily-needs`;
+  }
+  if (segments.length === 4 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'temporary-staffing' && segments[3] === 'people' && ['GET', 'POST'].includes(method)) {
+    return `/workspaces/${segments[1]}/temporary-staffing/people`;
+  }
+  if (segments.length === 6 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'temporary-staffing' && segments[3] === 'people' && WORKSPACE_ID.test(segments[4] ?? '')
+    && segments[5] === 'requests' && method === 'POST') {
+    return `/workspaces/${segments[1]}/temporary-staffing/people/${segments[4]}/requests`;
+  }
+  if (segments.length === 6 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'temporary-staffing' && segments[3] === 'requests' && WORKSPACE_ID.test(segments[4] ?? '')
+    && ['confirm', 'cancel'].includes(segments[5] ?? '') && method === 'POST') {
+    return `/workspaces/${segments[1]}/temporary-staffing/requests/${segments[4]}/${segments[5]}`;
   }
   if (segments.length === 4 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
     && segments[2] === 'employees' && WORKSPACE_ID.test(segments[3] ?? '') && ['GET', 'PATCH'].includes(method)) {
