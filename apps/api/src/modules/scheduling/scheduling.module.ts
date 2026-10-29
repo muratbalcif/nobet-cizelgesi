@@ -15,6 +15,8 @@ import { ScheduleCalendarService } from './application/schedule-calendar.service
 import { SCHEDULE_CALENDAR_QUERY } from './application/schedule-calendar-query.port';
 import { PrismaScheduleCalendarQuery } from './infrastructure/prisma-schedule-calendar-query';
 import { WorkforceModule } from '../workforce/workforce.module';
+import { ScheduleFairnessService } from './application/schedule-fairness.service';
+import { ScheduleFairnessController } from './presentation/schedule-fairness.controller';
 import { ScheduleExportService } from './application/schedule-export.service';
 import { ScheduleXlsxExportService } from './application/schedule-xlsx-export.service';
 import { SCHEDULE_EXPORT_AUDIT, SCHEDULE_EXPORT_SNAPSHOT_QUERY, SCHEDULE_PDF_RENDERER, SCHEDULE_XLSX_RENDERER } from './application/schedule-export.port';
@@ -25,11 +27,12 @@ import { renderScheduleXlsx } from './infrastructure/schedule-xlsx-renderer';
 
 @Module({
   imports: [WorkforceModule],
-  controllers: [ScheduleCalendarController, ScheduleExportController, ShiftTypesController, ShiftNeedsController, ShiftPlanController, WorkspaceHolidaysController, ScheduleRevisionsController],
+  controllers: [ScheduleFairnessController, ScheduleCalendarController, ScheduleExportController, ShiftTypesController, ShiftNeedsController, ShiftPlanController, WorkspaceHolidaysController, ScheduleRevisionsController],
   providers: [
     ShiftPlanService,
     ScheduleRevisionService,
     ScheduleCalendarService,
+    ScheduleFairnessService,
     ScheduleExportService,
     ScheduleXlsxExportService,
     { provide: SHIFT_PLAN_PERSISTENCE, useClass: PrismaShiftPlanPersistence },
