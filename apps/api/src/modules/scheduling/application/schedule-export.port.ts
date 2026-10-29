@@ -58,6 +58,9 @@ export interface ScheduleExportAudit {
     readonly layout?: ScheduleExportLayout;
     readonly correlationId: string;
     readonly requestId: string;
+    readonly fileSha256: string;
+    readonly fileBytes: number;
+    readonly publishedOnly: boolean;
   }): Promise<void>;
 }
 

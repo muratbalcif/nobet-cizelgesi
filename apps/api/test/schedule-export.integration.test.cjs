@@ -90,6 +90,38 @@ test('schedule PDF export enforces workspace permission, stays pinned to revisio
   } });
   await prisma.scheduleRevision.update({ where: { id: revisionId }, data: { status: 'PUBLISHED', publishedAt: new Date('2026-10-29T10:00:00Z') } });
   const beforeRevision = await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: revisionId }, select: { status: true, version: true, publishedAt: true } });
+  await prisma.schedule.update({ where: { id: scheduleId }, data: { currentPublishedRevisionId: revisionId } });
+  const publishedPath = `/workspaces/${workspaceId}/schedules/${scheduleId}/revisions/${revisionId}/published`;
+  const publishedPdfPath = publishedPath + '/pdf?paper=A4&layout=detail';
+  const publishedXlsxPath = publishedPath + '/xlsx';
+  assert.equal((await request(publishedPath)).response.status, 401);
+  assert.equal((await request(publishedPdfPath)).response.status, 401);
+  const publishedRead = await request(publishedPath, 'GET', owner.token);
+  assert.equal(publishedRead.response.status, 200);
+  assert.equal(publishedRead.body.revisionId, revisionId);
+  assert.equal(publishedRead.body.notice.includes('not institutional'), true);
+  const publishedPdf = await request(publishedPdfPath, 'GET', owner.token);
+  assert.equal(publishedPdf.response.status, 200);
+  assert.equal(publishedPdf.body.subarray(0,4).toString(), '%PDF');
+  assert.match(publishedPdf.response.headers.get('cache-control'), /no-store/);
+  assert.equal(publishedPdf.response.headers.get('x-content-type-options'), 'nosniff');
+  const publishedXlsx = await request(publishedXlsxPath, 'GET', owner.token);
+  assert.equal(publishedXlsx.response.status, 200);
+  assert.equal(publishedXlsx.body.subarray(0,2).toString(), 'PK');
+  const { createHash } = require('node:crypto');
+  const pdfAudit = await prisma.auditEvent.findFirstOrThrow({
+    where: { organizationId: workspaceId, aggregateId: revisionId, action: 'scheduling.schedule.pdf_exported' },
+    orderBy: { createdAt: 'asc' },
+  });
+  assert.equal(pdfAudit.payload.fileSha256, createHash('sha256').update(publishedPdf.body).digest('hex'));
+  assert.equal(pdfAudit.payload.fileBytes, publishedPdf.body.byteLength);
+  assert.equal(pdfAudit.payload.publishedOnly, true);
+  const xlsxAuditPublished = await prisma.auditEvent.findFirstOrThrow({
+    where: { organizationId: workspaceId, aggregateId: revisionId, action: 'scheduling.schedule.xlsx_exported' },
+    orderBy: { createdAt: 'asc' },
+  });
+  assert.equal(xlsxAuditPublished.payload.fileSha256, createHash('sha256').update(publishedXlsx.body).digest('hex'));
+
   await prisma.scheduleRevision.create({ data: {
     organizationId: workspaceId, scheduleId, revisionNumber: 2, parentRevisionId: revisionId,
     status: 'DRAFT', startDate: new Date('2026-11-01T00:00:00Z'), endDate: new Date('2026-11-30T00:00:00Z'),
@@ -136,6 +168,9 @@ test('schedule PDF export enforces workspace permission, stays pinned to revisio
   await prisma.workspaceMembership.create({ data: { userId: viewerUser.id, organizationId: workspaceId, role: 'VIEWER' } });
   assert.equal((await request(path, 'GET', viewer.token)).response.status, 403);
   assert.equal((await request(xlsxPath, 'GET', viewer.token)).response.status, 403);
+  assert.equal((await request(publishedPdfPath, 'GET', viewer.token)).response.status, 403);
+  assert.equal((await request(publishedPath, 'GET', viewer.token)).response.status, 200);
+
   assert.equal((await request(xlsxPath)).response.status, 401);
 
   const foreignOwner = await verifiedLogin('schedule-pdf-foreign');
@@ -145,4 +180,7 @@ test('schedule PDF export enforces workspace permission, stays pinned to revisio
   assert.equal(crossTenant.response.status, 404);
   const foreignXlsx = await request(`/workspaces/${foreignWorkspace.body.id}/schedules/${scheduleId}/revisions/${revisionId}/xlsx`, 'GET', foreignOwner.token);
   assert.equal(foreignXlsx.response.status, 404);
+  assert.equal((await request(`/workspaces/${foreignWorkspace.body.id}/schedules/${scheduleId}/revisions/${revisionId}/published`, 'GET', foreignOwner.token)).response.status, 404);
+  assert.equal((await request(`/workspaces/${foreignWorkspace.body.id}/schedules/${scheduleId}/revisions/${revisionId}/published/pdf`, 'GET', foreignOwner.token)).response.status, 404);
+
 });

@@ -1,4 +1,6 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { exportDigest } from '../domain/published-export-policy';
+import { PublishedRosterService } from './published-roster.service';
 import { ActorContext } from '../../tenancy/application/actor-context';
 import { RequestContext } from '../../../shared/http/request-context';
 import {
@@ -19,13 +21,18 @@ export class ScheduleExportService {
     @Inject(SCHEDULE_EXPORT_SNAPSHOT_QUERY) private readonly snapshotQuery: ScheduleExportSnapshotQuery,
     @Inject(SCHEDULE_PDF_RENDERER) private readonly renderer: SchedulePdfRenderer,
     @Inject(SCHEDULE_EXPORT_AUDIT) private readonly audit: ScheduleExportAudit,
+    private readonly published: PublishedRosterService,
   ) {}
 
-  async export(actor: ActorContext, workspaceId: string, scheduleId: string, revisionId: string, options: ScheduleExportOptions, request: RequestContext): Promise<{ buffer: Buffer; filename: string }> {
+  async export(actor: ActorContext, workspaceId: string, scheduleId: string, revisionId: string, options: ScheduleExportOptions, request: RequestContext, publishedOnly = false): Promise<{ buffer: Buffer; filename: string }> {
     if (!isPaper(options.paper) || !isLayout(options.layout)) throw new BadRequestException('SCHEDULE_EXPORT_OPTIONS_INVALID');
-    const snapshot = await this.snapshotQuery.load(workspaceId, scheduleId, revisionId);
+    const snapshot = publishedOnly
+      ? await this.published.assertPublished(workspaceId, scheduleId, revisionId)
+      : await this.snapshotQuery.load(workspaceId, scheduleId, revisionId);
     const buffer = await this.renderer.render(snapshot, options);
+    const digest = exportDigest(buffer);
     await this.audit.record({
+      fileSha256: digest.sha256, fileBytes: digest.bytes, publishedOnly,
       actorId: actor.userId,
       workspaceId,
       scheduleId,

@@ -51,6 +51,17 @@ export function workspaceApiPath(segments: string[], method: string): string | n
   }
   if (segments.length === 7 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
     && segments[2] === 'schedules' && WORKSPACE_ID.test(segments[3] ?? '') && segments[4] === 'revisions'
+    && WORKSPACE_ID.test(segments[5] ?? '') && segments[6] === 'published' && method === 'GET') {
+    return `/workspaces/${segments[1]}/schedules/${segments[3]}/revisions/${segments[5]}/published`;
+  }
+  if (segments.length === 8 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'schedules' && WORKSPACE_ID.test(segments[3] ?? '') && segments[4] === 'revisions'
+    && WORKSPACE_ID.test(segments[5] ?? '') && segments[6] === 'published'
+    && ['pdf', 'xlsx'].includes(segments[7] ?? '') && method === 'GET') {
+    return `/workspaces/${segments[1]}/schedules/${segments[3]}/revisions/${segments[5]}/published/${segments[7]}`;
+  }
+  if (segments.length === 7 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'schedules' && WORKSPACE_ID.test(segments[3] ?? '') && segments[4] === 'revisions'
     && WORKSPACE_ID.test(segments[5] ?? '') && ['pdf', 'xlsx'].includes(segments[6] ?? '') && method === 'GET') {
     return `/workspaces/${segments[1]}/schedules/${segments[3]}/revisions/${segments[5]}/${segments[6]}`;
   }

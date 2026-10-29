@@ -17,6 +17,7 @@ import { PrismaScheduleCalendarQuery } from './infrastructure/prisma-schedule-ca
 import { WorkforceModule } from '../workforce/workforce.module';
 import { ScheduleFairnessService } from './application/schedule-fairness.service';
 import { ScheduleFairnessController } from './presentation/schedule-fairness.controller';
+import { PublishedRosterService } from './application/published-roster.service';
 import { ScheduleExportService } from './application/schedule-export.service';
 import { ScheduleXlsxExportService } from './application/schedule-xlsx-export.service';
 import { SCHEDULE_EXPORT_AUDIT, SCHEDULE_EXPORT_SNAPSHOT_QUERY, SCHEDULE_PDF_RENDERER, SCHEDULE_XLSX_RENDERER } from './application/schedule-export.port';
@@ -34,6 +35,7 @@ import { renderScheduleXlsx } from './infrastructure/schedule-xlsx-renderer';
     ScheduleCalendarService,
     ScheduleFairnessService,
     ScheduleExportService,
+    PublishedRosterService,
     ScheduleXlsxExportService,
     { provide: SHIFT_PLAN_PERSISTENCE, useClass: PrismaShiftPlanPersistence },
     { provide: SCHEDULE_REVISION_PERSISTENCE, useClass: PrismaScheduleRevisionPersistence },
