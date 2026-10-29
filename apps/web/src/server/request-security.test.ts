@@ -133,6 +133,17 @@ test('policy proxy forwards only current/history reads and append-version POST f
   assert.equal(workspaceApiPath(['workspaces', '..', 'rule-set', 'versions'], 'POST'), null);
 });
 
+test('schedule calendar proxy allows only the workspace-scoped GET route', () => {
+  const workspace = '9f3ea773-ade3-492a-9b1f-930c74683840';
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', 'calendar'], 'GET'), `/workspaces/${workspace}/schedules/calendar`);
+  for (const method of ['POST', 'PATCH', 'DELETE']) {
+    assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', 'calendar'], method), null);
+  }
+  assert.equal(workspaceApiPath(['workspaces', 'invalid', 'schedules', 'calendar'], 'GET'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', 'calendar', 'export'], 'GET'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', 'calendar'], 'HEAD'), null);
+});
+
 test('proxy forwards content metadata but never browser authorization or cookie headers', () => {
   const headers = filteredApiHeaders(new Headers({
     accept: 'application/json',

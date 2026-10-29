@@ -72,7 +72,7 @@
 - [x] **Step 2: Run the targeted web unit test and verify missing-export failures.**
 - [x] **Step 3: Implement typed response and pure calendar/date/filter helpers.**
 - [x] **Step 4: Run the targeted test and verify pass.**
-- [ ] **Step 5: Commit the calendar types and helpers.**
+- [x] **Step 5: Commit the calendar types and helpers.**
 
 ### Task 3: Secure same-origin proxy for calendar GET
 
@@ -80,10 +80,10 @@
 - Modify: `apps/web/src/server/request-security.ts`
 - Modify: `apps/web/src/server/request-security.test.ts`
 
-- [ ] **Step 1: Write failing proxy tests** allowing only valid workspace UUID + `schedules/calendar` + GET and rejecting POST, other methods, malformed UUIDs and adjacent unlisted routes.
-- [ ] **Step 2: Run targeted request-security tests and verify expected failures.**
-- [ ] **Step 3: Add the single GET route to `workspaceApiPath`; leave auth/session refresh and header filtering unchanged.**
-- [ ] **Step 4: Run targeted request-security tests and verify pass.**
+- [x] **Step 1: Write failing proxy tests** allowing only valid workspace UUID + `schedules/calendar` + GET and rejecting POST, other methods, malformed UUIDs and adjacent unlisted routes.
+- [x] **Step 2: Run targeted request-security tests and verify expected failures.**
+- [x] **Step 3: Add the single GET route to `workspaceApiPath`; leave auth/session refresh and header filtering unchanged.**
+- [x] **Step 4: Run targeted request-security tests and verify pass.**
 - [ ] **Step 5: Commit proxy allowlist and tests.**
 
 ### Task 4: Responsive calendar page and navigation
