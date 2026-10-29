@@ -133,17 +133,18 @@ model WorkspaceMembership {
 }
 
 model Organization {
-  id          String                @id @default(uuid())
-  name        String
-  unitName    String                @default("Main Unit")
-  timezone    String                @default("Europe/Istanbul")
-  createdAt   DateTime              @default(now())
-  departments Department[]
-  employees   Employee[]
-  schedules   Schedule[]
-  shiftTypes  ShiftType[]
-  rules       RuleConfiguration[]
-  memberships WorkspaceMembership[]
+  id                     String                  @id @default(uuid())
+  name                   String
+  unitName               String                  @default("Main Unit")
+  timezone               String                  @default("Europe/Istanbul")
+  createdAt              DateTime                @default(now())
+  departments            Department[]
+  employees              Employee[]
+  schedules              Schedule[]
+  shiftTypes             ShiftType[]
+  rules                  RuleConfiguration[]
+  memberships            WorkspaceMembership[]
+  employeeImportReceipts EmployeeImportReceipt[]
 }
 
 model AuditEvent {
@@ -218,6 +219,20 @@ model Employee {
 
   @@unique([id, organizationId])
   @@index([organizationId, profession, active])
+}
+
+model EmployeeImportReceipt {
+  id             String       @id @default(uuid())
+  organizationId String
+  idempotencyKey String
+  contentHash    String
+  createdBy      String
+  result         Json
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, createdAt])
 }
 
 model EmployeeSkill {
