@@ -22,6 +22,7 @@ import { SchedulePersonnelMatrix } from './schedule-personnel-matrix';
 import { ScheduleCalendarMobile } from './schedule-calendar-mobile';
 import { ScheduleAssignmentEditor, ScheduleAssignmentEmployeePool } from './schedule-assignment-editor';
 import { ScheduleRevisionHistory } from './revision-history';
+import { ScheduleGenerationPanel } from './schedule-generation-panel';
 import { useSession } from '@/components/auth/session-provider';
 
 const weekdays = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
@@ -215,6 +216,8 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
     </header>
 
     {error && data ? <ErrorState message="Nöbet çizelgesi yenilenemedi. Gösterilen veriler son başarılı yüklemedendir." correlationId={error.correlationId} onRetry={retry} /> : null}
+
+    <ScheduleGenerationPanel workspaceId={workspaceId} year={year} month={month} canGenerate={canEdit} onGenerated={retry} />
 
     <section aria-label="Çizelge filtreleri" className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_auto] xl:items-end">
       <label className="text-sm font-medium text-slate-700">Personel filtresi<select aria-label="Personel filtresi" value={employeeId} onChange={(event) => setEmployeeId(event.target.value)} className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3"><option value="">Tüm personel</option>{employees.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>

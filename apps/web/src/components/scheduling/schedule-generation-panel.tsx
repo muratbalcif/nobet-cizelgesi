@@ -41,7 +41,9 @@ export function ScheduleGenerationPanel({ workspaceId, year, month, canGenerate,
     setLoadingDepartments(true);
     void webApi<EmployeePage>(`/workspaces/${workspaceId}/employees?active=true&page=1&pageSize=100`, { signal: controller.signal })
       .then((page) => {
-        const options = [...new Map(page.items.flatMap(({ department }) => department ? [[department.id, department] as const] : []).map(([id, value]) => [id, value])).values()];
+        const options = Array.from(new Map(
+          page.items.flatMap(({ department }) => department ? [[department.id, department] as const] : []),
+        ).values());
         setDepartments(options);
         setDepartmentId((current) => options.some(({ id }) => id === current) ? current : options[0]?.id ?? '');
       })
@@ -76,7 +78,7 @@ export function ScheduleGenerationPanel({ workspaceId, year, month, canGenerate,
       setJob(queued);
       setMessage(`${prepared.shiftCount} vardiya hazırlandı. Otomatik atama çalışıyor…`);
       const deadline = Date.now() + 300_000;
-      let current = queued;
+      let current: GenerationJob = queued;
       while (Date.now() < deadline && (current.status === 'QUEUED' || current.status === 'RUNNING')) {
         await new Promise((resolve) => window.setTimeout(resolve, 1200));
         current = await webApi<GenerationJob>(`/workspaces/${workspaceId}/generation-jobs/${queued.jobId}`);
