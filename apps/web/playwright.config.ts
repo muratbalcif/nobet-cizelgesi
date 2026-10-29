@@ -17,7 +17,7 @@ export default defineConfig({
       timeout: 30_000,
     },
     {
-      command: 'npm exec --workspace @nobet/web -- next dev --hostname 127.0.0.1 --port 3100',
+      command: '../../node_modules/.bin/next dev --hostname 127.0.0.1 --port 3100',
       url: 'http://127.0.0.1:3100',
       reuseExistingServer: false,
       timeout: 120_000,

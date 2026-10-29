@@ -53,6 +53,15 @@ test('workforce proxy allows only tenant employee reads and POST/PATCH actions',
   assert.equal(workspaceApiPath(['workspaces', '..', 'employees'], 'POST'), null);
 });
 
+test('workforce proxy allows only the two tenant import POST endpoints', () => {
+  const workspace = '9f3ea773-ade3-492a-9b1f-930c74683840';
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'employees', 'imports', 'preview'], 'POST'), `/workspaces/${workspace}/employees/imports/preview`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'employees', 'imports'], 'POST'), `/workspaces/${workspace}/employees/imports`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'employees', 'imports'], 'GET'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'employees', 'imports', 'preview'], 'PATCH'), null);
+  assert.equal(workspaceApiPath(['workspaces', '..', 'employees', 'imports'], 'POST'), null);
+});
+
 test('proxy forwards content metadata but never browser authorization or cookie headers', () => {
   const headers = filteredApiHeaders(new Headers({
     accept: 'application/json',

@@ -74,3 +74,53 @@ test('replayed or expired refresh token clears the session and is not retried re
     globalThis.fetch = previousFetch;
   }
 });
+
+test('multipart upload body and boundary survive access-token refresh retry unchanged', async () => {
+  const previousBase = process.env.API_INTERNAL_BASE_URL;
+  const previousFetch = globalThis.fetch;
+  process.env.API_INTERNAL_BASE_URL = 'https://api.example.test/v1';
+  const calls: Array<{ url: string; contentType: string | null; body: Uint8Array | undefined }> = [];
+  let attempts = 0;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    const bytes = init?.body instanceof ArrayBuffer
+      ? new Uint8Array(init.body)
+      : init?.body instanceof Uint8Array
+        ? init.body
+        : undefined;
+    calls.push({ url, contentType: headers.get('content-type'), body: bytes });
+    if (url.endsWith('/auth/refresh')) return Response.json({
+      accessToken: 'b'.repeat(64), refreshToken: 'c'.repeat(64), tokenType: 'Bearer',
+      expiresAt: '2026-10-29T12:15:00.000Z', refreshExpiresAt: '2026-11-28T12:00:00.000Z',
+    });
+    attempts += 1;
+    return attempts === 1
+      ? Response.json({ status: 401, code: 'SESSION_INVALID' }, { status: 401 })
+      : Response.json({ rows: [] });
+  };
+
+  try {
+    const form = new FormData();
+    form.set('mapping', JSON.stringify({ fullName: 0, profession: 1 }));
+    form.set('file', new File(['Ad Soyad,Meslek\nAda Test,NURSE\n'], 'staff.csv', { type: 'text/csv' }));
+    const request = new Request('http://localhost:3001/api/backend/workspaces/9f3ea773-ade3-492a-9b1f-930c74683840/employees/imports/preview', {
+      method: 'POST', body: form,
+    });
+    const expected = new Uint8Array(await request.clone().arrayBuffer());
+    const expectedType = request.headers.get('content-type');
+    const result = await fetchWithSessionRefresh(request, '/workspaces/9f3ea773-ade3-492a-9b1f-930c74683840/employees/imports/preview', {
+      accessToken: 'a'.repeat(64), refreshToken: 'r'.repeat(64),
+    });
+    assert.equal(result.response.status, 200);
+    assert.equal(calls.length, 3);
+    assert.equal(calls[0]?.contentType, expectedType);
+    assert.equal(calls[2]?.contentType, expectedType);
+    assert.deepEqual(calls[0]?.body, expected);
+    assert.deepEqual(calls[2]?.body, expected);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousBase === undefined) delete process.env.API_INTERNAL_BASE_URL;
+    else process.env.API_INTERNAL_BASE_URL = previousBase;
+  }
+});

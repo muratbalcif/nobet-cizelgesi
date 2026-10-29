@@ -22,7 +22,7 @@ export async function fetchWithSessionRefresh(
 ): Promise<SessionProxyResult> {
   const method = request.method.toUpperCase();
   const headers = filteredApiHeaders(request.headers);
-  const body = ['GET', 'HEAD'].includes(method) ? undefined : await request.clone().text();
+  const body = ['GET', 'HEAD'].includes(method) ? undefined : await request.arrayBuffer();
   const init: RequestInit = { method, headers, ...(body ? { body } : {}) };
 
   let upstream: Response;

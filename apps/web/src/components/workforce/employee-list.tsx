@@ -8,6 +8,7 @@ import { LoadingState } from '@/components/ui/loading-state';
 import { ApiProblemError } from '@/shared/api/api-error';
 import { Employee, EmployeePage, professionLabels } from './employee-types';
 import { EmployeeForm } from './employee-form';
+import { EmployeeImport } from './employee-import';
 
 const PAGE_SIZE = 10;
 
@@ -24,6 +25,7 @@ export function EmployeeList({ workspaceId, canManage }: { workspaceId: string; 
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<Employee>();
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [confirming, setConfirming] = useState<Employee>();
   const [busyId, setBusyId] = useState<string>();
   const [mutationError, setMutationError] = useState<string>();
@@ -75,7 +77,7 @@ export function EmployeeList({ workspaceId, canManage }: { workspaceId: string; 
   return <section className="space-y-6">
     <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div><p className="text-sm font-semibold text-teal-800">BİRİM YÖNETİMİ</p><h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Personel</h1><p className="mt-2 text-slate-600">Birim personelini, meslek ve yetkinlik bilgilerini yönetin.</p></div>
-      {canManage ? <button type="button" onClick={() => { setCreating(true); setMutationError(undefined); }} className="min-h-11 rounded-xl bg-teal-800 px-5 font-semibold text-white">Personel ekle</button> : null}
+      {canManage ? <div className="flex flex-col gap-2 sm:flex-row"><button type="button" onClick={() => { setImporting(true); setMutationError(undefined); }} className="min-h-11 rounded-xl border border-teal-800 px-5 font-semibold text-teal-900">Dosyadan aktar</button><button type="button" onClick={() => { setCreating(true); setMutationError(undefined); }} className="min-h-11 rounded-xl bg-teal-800 px-5 font-semibold text-white">Personel ekle</button></div> : null}
     </header>
 
     <form className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-5" onSubmit={(event) => { event.preventDefault(); applyFilters(); }}>
@@ -118,6 +120,7 @@ export function EmployeeList({ workspaceId, canManage }: { workspaceId: string; 
     </> : null}
 
     {creating || editing ? <EmployeeForm workspaceId={workspaceId} employee={editing} onCancel={() => { setCreating(false); setEditing(undefined); }} onSaved={() => { setCreating(false); setEditing(undefined); setAttempt((value) => value + 1); }} /> : null}
+    {importing ? <EmployeeImport workspaceId={workspaceId} onCancel={() => setImporting(false)} onImported={() => setAttempt((value) => value + 1)} /> : null}
     {confirming ? <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 p-4"><section role="dialog" aria-modal="true" aria-labelledby="deactivate-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"><h2 id="deactivate-title" className="text-xl font-semibold text-slate-950">Personeli pasifleştir</h2><p className="mt-3 text-sm leading-6 text-slate-600">{confirming.fullName} pasif olarak işaretlenecek. Mevcut vardiya ve izin kayıtları korunur.</p><div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end"><button type="button" onClick={() => setConfirming(undefined)} className="min-h-11 rounded-xl border border-slate-300 px-4 font-semibold text-slate-700">Vazgeç</button><button type="button" onClick={() => void setEmployeeActive(confirming, false)} disabled={busyId === confirming.id} className="min-h-11 rounded-xl bg-rose-700 px-4 font-semibold text-white">Evet, pasifleştir</button></div></section></div> : null}
   </section>;
 }
