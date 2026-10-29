@@ -11,8 +11,16 @@ export class GenerationJobService {
     return this.persistence.get(tenantId, scheduleId, revisionId, jobId);
   }
 
+  getInWorkspace(tenantId: string, jobId: string) {
+    return this.persistence.getInWorkspace(tenantId, jobId);
+  }
+
   cancel(actor: ActorContext, tenantId: string, scheduleId: string, revisionId: string, jobId: string, request: RequestContext) {
     return this.persistence.cancel(actor, tenantId, scheduleId, revisionId, jobId, request);
+  }
+
+  cancelInWorkspace(actor: ActorContext, tenantId: string, jobId: string, request: RequestContext) {
+    return this.persistence.cancelInWorkspace(actor, tenantId, jobId, request);
   }
 
   retry(actor: ActorContext, tenantId: string, scheduleId: string, revisionId: string, jobId: string, request: RequestContext) {

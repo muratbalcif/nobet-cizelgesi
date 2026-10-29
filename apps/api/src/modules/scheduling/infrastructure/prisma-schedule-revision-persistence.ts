@@ -72,6 +72,29 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
     return schedule;
   }
 
+  async listRevisions(organizationId: string, scheduleId: string, page: number, pageSize: number) {
+    const schedule = await this.db.schedule.findFirst({ where: { id: scheduleId, organizationId }, select: { id: true } });
+    if (!schedule) throw new NotFoundException('SCHEDULE_NOT_FOUND');
+    const where = { organizationId, scheduleId };
+    const [totalItems, items] = await Promise.all([
+      this.db.scheduleRevision.count({ where }),
+      this.db.scheduleRevision.findMany({
+        where,
+        orderBy: { revisionNumber: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: {
+          id: true, organizationId: true, scheduleId: true, revisionNumber: true, parentRevisionId: true,
+          status: true, version: true, startDate: true, endDate: true, rulesetVersionId: true, createdAt: true, publishedAt: true,
+        },
+      }),
+    ]);
+    return {
+      items,
+      pagination: { page, pageSize, totalItems, totalPages: Math.ceil(totalItems / pageSize) },
+    };
+  }
+
   async forkPublishedRevision(organizationId: string, scheduleId: string, sourceRevisionId: string, expectedVersion: number, audit: ScheduleRevisionAuditContext) {
     try {
       return await this.db.$transaction(async (tx) => {

@@ -1,0 +1,138 @@
+openapi: 3.0.3
+info:
+  title: Nöbet Çizelgesi Scheduling API
+  version: 1.0.0
+  description: Workspace-scoped schedule creation, solver generation, job tracking, cancellation and revision history.
+servers:
+  - url: /v1
+security:
+  - bearerAuth: []
+paths:
+  /workspaces/{workspaceId}/schedules:
+    post:
+      operationId: createSchedule
+      summary: Create a schedule and its first draft revision
+      tags: [Scheduling]
+      parameters:
+        - $ref: '#/components/parameters/workspaceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [departmentId, name, startDate, endDate]
+              properties:
+                departmentId: { type: string, format: uuid }
+                name: { type: string, minLength: 2, maxLength: 100 }
+                startDate: { type: string, format: date }
+                endDate: { type: string, format: date }
+      responses:
+        '201': { description: Schedule with its initial draft revision }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /workspaces/{workspaceId}/schedules/{scheduleId}/generate:
+    post:
+      operationId: generateSchedule
+      summary: Queue solver generation from a draft revision
+      tags: [Optimization]
+      parameters:
+        - $ref: '#/components/parameters/workspaceId'
+        - $ref: '#/components/parameters/scheduleId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revisionId, expectedVersion, idempotencyKey]
+              properties:
+                revisionId: { type: string, format: uuid }
+                expectedVersion: { type: integer, minimum: 1 }
+                idempotencyKey: { type: string, format: uuid, description: Reuse the key to safely replay a request }
+      responses:
+        '201': { description: Queued generation job and immutable snapshot hash }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Schedule, revision, or ruleset is not available in this workspace }
+        '409': { description: Stale revision version or idempotency key reused for another resource }
+  /workspaces/{workspaceId}/generation-jobs/{jobId}:
+    get:
+      operationId: getGenerationJob
+      summary: Read a generation job in the authorized workspace
+      tags: [Optimization]
+      parameters:
+        - $ref: '#/components/parameters/workspaceId'
+        - $ref: '#/components/parameters/jobId'
+      responses:
+        '200': { description: Generation job status, progress and result }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Job does not exist in this workspace }
+  /workspaces/{workspaceId}/generation-jobs/{jobId}/cancel:
+    post:
+      operationId: cancelGenerationJob
+      summary: Cancel a queued or running generation job
+      tags: [Optimization]
+      parameters:
+        - $ref: '#/components/parameters/workspaceId'
+        - $ref: '#/components/parameters/jobId'
+      responses:
+        '201': { description: Cancelled job; matching generating revision is returned to draft }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Job does not exist in this workspace }
+        '409': { description: Job is no longer cancellable }
+  /workspaces/{workspaceId}/schedules/{scheduleId}/revisions:
+    get:
+      operationId: listScheduleRevisions
+      summary: List schedule revisions with page-based pagination
+      tags: [Scheduling]
+      parameters:
+        - $ref: '#/components/parameters/workspaceId'
+        - $ref: '#/components/parameters/scheduleId'
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: pageSize
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200': { description: Revision page ordered newest first }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Schedule does not exist in this workspace }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    workspaceId:
+      in: path
+      name: workspaceId
+      required: true
+      schema: { type: string, format: uuid }
+    scheduleId:
+      in: path
+      name: scheduleId
+      required: true
+      schema: { type: string, format: uuid }
+    jobId:
+      in: path
+      name: jobId
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    BadRequest:
+      description: DTO validation or invalid schedule input
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            properties:
+              status: { type: integer, example: 400 }
+              code: { type: string, example: VALIDATION_FAILED }
+              correlationId: { type: string, format: uuid }
+    Forbidden:
+      description: Workspace membership or role does not grant the required permission

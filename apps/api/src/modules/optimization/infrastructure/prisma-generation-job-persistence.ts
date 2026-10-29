@@ -24,6 +24,18 @@ export class PrismaGenerationJobPersistence implements GenerationJobPersistence 
     return { ...job, correlationId: job.correlationId ?? `generation:${job.jobId}`, tenantId: job.organizationId };
   }
 
+  async getInWorkspace(tenantId: string, jobId: string) {
+    const scoped = await this.db.generationJob.findFirst({ where: { jobId, organizationId: tenantId }, select: { scheduleId: true, revisionId: true } });
+    if (!scoped) throw new NotFoundException('GENERATION_JOB_NOT_FOUND');
+    return this.get(tenantId, scoped.scheduleId, scoped.revisionId, jobId);
+  }
+
+  async cancelInWorkspace(actor: ActorContext, tenantId: string, jobId: string, request: RequestContext) {
+    const scoped = await this.db.generationJob.findFirst({ where: { jobId, organizationId: tenantId }, select: { scheduleId: true, revisionId: true } });
+    if (!scoped) throw new NotFoundException('GENERATION_JOB_NOT_FOUND');
+    return this.cancel(actor, tenantId, scoped.scheduleId, scoped.revisionId, jobId, request);
+  }
+
   async cancel(actor: ActorContext, tenantId: string, scheduleId: string, revisionId: string, jobId: string, request: RequestContext) {
     const result = await this.db.$transaction(async (tx) => {
       const existing = await tx.generationJob.findFirst({ where: { jobId, organizationId: tenantId, scheduleId, revisionId }, select: { sourceRevisionVersion: true } });

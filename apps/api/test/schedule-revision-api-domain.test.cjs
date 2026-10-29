@@ -4,7 +4,10 @@ require('reflect-metadata');
 const { validateSync } = require('class-validator');
 const { AUTHORIZATION_POLICY } = require('../dist/modules/tenancy/presentation/access.decorators');
 const { ScheduleRevisionsController } = require('../dist/modules/scheduling/presentation/schedule-revisions.controller');
-const { CreateScheduleDto, ForkScheduleRevisionDto, PublishScheduleRevisionDto, TransitionScheduleRevisionDto } = require('../dist/modules/scheduling/presentation/schedule-revision.dto');
+const { ScheduleGenerationController } = require('../dist/modules/optimization/presentation/schedule-generation.controller');
+const { WorkspaceGenerationJobsController } = require('../dist/modules/optimization/presentation/workspace-generation-jobs.controller');
+const { GenerateScheduleDto } = require('../dist/modules/optimization/presentation/schedule-generation.dto');
+const { CreateScheduleDto, ForkScheduleRevisionDto, PublishScheduleRevisionDto, ScheduleRevisionPageDto, TransitionScheduleRevisionDto } = require('../dist/modules/scheduling/presentation/schedule-revision.dto');
 
 function errors(dto, Type) { return validateSync(Object.assign(new Type(), dto), { whitelist: true, forbidNonWhitelisted: true }); }
 
@@ -26,4 +29,18 @@ test('schedule revision DTOs require tenant-safe identifiers, date ranges, and e
   assert.ok(errors({ expectedVersion: 1, status: 'ARCHIVED' }, TransitionScheduleRevisionDto).length > 0);
   assert.ok(errors({ expectedVersion: 1, status: 'PUBLISHED' }, TransitionScheduleRevisionDto).length > 0);
   assert.equal(errors({ expectedVersion: 1 }, PublishScheduleRevisionDto).length, 0);
+});
+
+test('schedule generation endpoints require workspace permissions and idempotent revision input', () => {
+  const generationPolicy = Reflect.getMetadata(AUTHORIZATION_POLICY, ScheduleGenerationController.prototype.generate);
+  assert.deepEqual(generationPolicy, { kind: 'workspace', permission: 'schedule:generate' });
+  assert.deepEqual(Reflect.getMetadata(AUTHORIZATION_POLICY, WorkspaceGenerationJobsController.prototype.get),
+    { kind: 'workspace', permission: 'schedule:read' });
+  assert.deepEqual(Reflect.getMetadata(AUTHORIZATION_POLICY, WorkspaceGenerationJobsController.prototype.cancel),
+    { kind: 'workspace', permission: 'schedule:generate' });
+  assert.equal(errors({ revisionId: 'e6a7a5ae-ea50-4736-a360-2bcb5694d001', expectedVersion: 1,
+    idempotencyKey: 'd134b2b5-e441-4afd-8c54-33069d6ba4e4' }, GenerateScheduleDto).length, 0);
+  assert.ok(errors({ revisionId: 'not-a-uuid', expectedVersion: 0, idempotencyKey: 'bad', organizationId: 'client-controlled' }, GenerateScheduleDto).length > 0);
+  assert.equal(errors({}, ScheduleRevisionPageDto).length, 0);
+  assert.ok(errors({ page: 1, pageSize: 101 }, ScheduleRevisionPageDto).length > 0);
 });

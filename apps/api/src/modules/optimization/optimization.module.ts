@@ -13,9 +13,11 @@ import { HttpOutboxPublisher } from '../audit/infrastructure/http-outbox-publish
 import { GenerationWorker } from './infrastructure/generation.worker';
 import { GENERATION_JOB_PERSISTENCE } from './application/generation-job-persistence.port';
 import { PrismaGenerationJobPersistence } from './infrastructure/prisma-generation-job-persistence';
+import { ScheduleGenerationController } from './presentation/schedule-generation.controller';
+import { WorkspaceGenerationJobsController } from './presentation/workspace-generation-jobs.controller';
 
 @Module({
-  controllers: [SolverSnapshotsController, GenerationJobsController],
+  controllers: [SolverSnapshotsController, GenerationJobsController, ScheduleGenerationController, WorkspaceGenerationJobsController],
   providers: [
     CreateSolverSnapshotService,
     GenerationJobService,

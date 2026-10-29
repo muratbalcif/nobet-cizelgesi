@@ -134,6 +134,11 @@ test('published schedule revision stays immutable, forks into a new revision and
   assert.equal(fork.json.shifts[0].revisionId, fork.json.id);
   assert.equal(fork.json.shifts[0].assignments.length, 1);
   assert.equal(fork.json.shifts[0].assignments[0].revisionId, fork.json.id);
+  const newestPage = await request(`/workspaces/${workspaceId}/schedules/${scheduleId}/revisions?page=1&pageSize=1`, 'GET', ownerToken);
+  const olderPage = await request(`/workspaces/${workspaceId}/schedules/${scheduleId}/revisions?page=2&pageSize=1`, 'GET', ownerToken);
+  assert.deepEqual(newestPage.json.items.map(({ id }) => id), [fork.json.id]);
+  assert.deepEqual(olderPage.json.items.map(({ id }) => id), [first.id]);
+  assert.deepEqual(newestPage.json.pagination, { page: 1, pageSize: 1, totalItems: 2, totalPages: 2 });
 
   const path = `/workspaces/${workspaceId}/schedules/${scheduleId}/revisions/${fork.json.id}`;
   const concurrent = await Promise.all([

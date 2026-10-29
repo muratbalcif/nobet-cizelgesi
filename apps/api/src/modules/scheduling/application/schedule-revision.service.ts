@@ -25,6 +25,10 @@ export class ScheduleRevisionService {
     return this.persistence.getSchedule(workspaceId, scheduleId);
   }
 
+  listRevisions(workspaceId: string, scheduleId: string, page: number, pageSize: number) {
+    return this.persistence.listRevisions(workspaceId, scheduleId, page, pageSize);
+  }
+
   forkPublishedRevision(actor: ActorContext, workspaceId: string, scheduleId: string, sourceRevisionId: string, expectedVersion: number, request: RequestContext) {
     return this.persistence.forkPublishedRevision(workspaceId, scheduleId, sourceRevisionId, expectedVersion, this.audit(actor, request));
   }
