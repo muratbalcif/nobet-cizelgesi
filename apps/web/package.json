@@ -1,0 +1,35 @@
+{
+  "name": "@nobet/web",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22 <23"
+  },
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1 --port 3001",
+    "build": "next build",
+    "start": "next start --hostname 127.0.0.1 --port 3001",
+    "typecheck": "tsc --noEmit --project tsconfig.json",
+    "test:unit": "tsx --test src/shared/api/api-error.test.ts src/components/ui/ui-states.test.tsx src/components/workforce/*.test.ts src/components/availability/*.test.ts src/components/scheduling/*.test.ts src/components/temporary-staffing/*.test.ts src/client/*.test.ts src/server/*.test.ts",
+    "test:e2e": "playwright test",
+    "e2e:mock-api": "tsx test/e2e/mock-api.ts",
+    "smoke:api": "node --test test/smoke/real-api-smoke.test.cjs"
+  },
+  "dependencies": {
+    "dotenv": "^16.6.1",
+    "next": "^16.4.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.64.1",
+    "@tailwindcss/postcss": "^4.3.3",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "postcss": "^8.5.6",
+    "tailwindcss": "^4.3.3",
+    "tsx": "^4.23.15",
+    "typescript": "^5.6.0"
+  }
+}

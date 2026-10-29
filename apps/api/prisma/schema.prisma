@@ -1,0 +1,504 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Profession {
+  DOCTOR
+  NURSE
+  MIDWIFE
+  TECHNICIAN
+  OTHER
+}
+
+enum ScheduleStatus {
+  DRAFT
+  GENERATING
+  READY
+  PUBLISHED
+  ARCHIVED
+}
+
+enum LeaveStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+}
+
+enum LeaveType {
+  ANNUAL
+  PERSONAL
+  UNPAID
+  OTHER
+}
+
+enum AvailabilityKind {
+  UNAVAILABLE
+  PREFERENCE
+}
+
+enum ShiftPeriod {
+  DAY
+  NIGHT
+}
+
+enum ShiftNeedDayType {
+  WEEKDAY
+  WEEKEND
+  HOLIDAY
+}
+
+enum TemporaryStaffingStatus {
+  UNVERIFIED_EXTERNAL
+  MANUALLY_CONFIRMED
+  CANCELLED
+}
+
+enum TemporaryStaffingReason {
+  EMERGENCY_COVER
+  SURGE_COVER
+  OTHER
+}
+
+enum AssignmentSource {
+  GENERATED
+  MANUAL
+  SWAP
+}
+
+enum WorkspaceRole {
+  OWNER
+  SCHEDULER
+  VIEWER
+}
+
+enum IdentityActionPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+enum OutboxEventStatus {
+  PENDING
+  PROCESSING
+  DELIVERED
+  DEAD_LETTER
+}
+
+model User {
+  id              String                @id @default(uuid())
+  email           String                @unique
+  passwordHash    String
+  emailVerifiedAt DateTime?
+  createdAt       DateTime              @default(now())
+  sessions        Session[]
+  memberships     WorkspaceMembership[]
+  actionTokens    IdentityActionToken[]
+}
+
+model Session {
+  id            String         @id @default(uuid())
+  userId        String
+  tokenHash     String         @unique
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  createdAt     DateTime       @default(now())
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([userId, expiresAt])
+}
+
+model RefreshToken {
+  id         String    @id @default(uuid())
+  sessionId  String
+  familyId   String
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  session    Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([familyId, expiresAt])
+  @@index([sessionId, revokedAt])
+}
+
+model IdentityActionToken {
+  id         String                @id @default(uuid())
+  userId     String
+  purpose    IdentityActionPurpose
+  tokenHash  String                @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime              @default(now())
+  user       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, expiresAt])
+}
+
+model AuthRateLimitBucket {
+  id              String   @id @default(uuid())
+  keyHash         String   @unique
+  subjectHash     String
+  scope           String
+  windowStartedAt DateTime
+  attempts        Int
+  updatedAt       DateTime @updatedAt
+
+  @@index([subjectHash, scope])
+  @@index([updatedAt])
+}
+
+model WorkspaceMembership {
+  id             String        @id @default(uuid())
+  userId         String
+  organizationId String
+  role           WorkspaceRole @default(OWNER)
+  active         Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId, active])
+}
+
+model Organization {
+  id                     String                  @id @default(uuid())
+  name                   String
+  unitName               String                  @default("Main Unit")
+  timezone               String                  @default("Europe/Istanbul")
+  createdAt              DateTime                @default(now())
+  departments            Department[]
+  employees              Employee[]
+  schedules              Schedule[]
+  shiftTypes             ShiftType[]
+  rules                  RuleConfiguration[]
+  memberships            WorkspaceMembership[]
+  employeeImportReceipts EmployeeImportReceipt[]
+  availabilities         Availability[]
+  shiftNeedRules         ShiftNeedRule[]
+  holidays               WorkspaceHoliday[]
+  externalPeople         ExternalPerson[]
+  temporaryStaffingRequests TemporaryStaffingRequest[]
+  ruleSet                 RuleSet?
+}
+
+model AuditEvent {
+  id             String   @id @default(uuid())
+  eventId        String   @unique
+  actorId        String
+  organizationId String?
+  action         String
+  aggregateType  String
+  aggregateId    String
+  correlationId  String
+  requestId      String
+  payload        Json
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([correlationId])
+}
+
+model OutboxEvent {
+  id             String            @id @default(uuid())
+  eventId        String            @unique
+  organizationId String?
+  aggregateType  String
+  aggregateId    String
+  eventType      String
+  payload        Json
+  correlationId  String
+  requestId      String
+  status         OutboxEventStatus @default(PENDING)
+  attempts       Int               @default(0)
+  availableAt    DateTime          @default(now())
+  lockedUntil    DateTime?
+  lockToken      String?
+  deliveredAt    DateTime?
+  lastErrorCode  String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([status, availableAt])
+  @@index([organizationId, createdAt])
+}
+
+model Department {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  employees      Employee[]
+  schedules      Schedule[]
+
+  @@unique([organizationId, name])
+  @@unique([id, organizationId])
+}
+
+model Employee {
+  id             String          @id @default(uuid())
+  organizationId String
+  departmentId   String?
+  fullName       String
+  profession     Profession
+  fte            Decimal         @default(1.00) @db.Decimal(4, 2)
+  active         Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @default(now()) @updatedAt
+  organization   Organization    @relation(fields: [organizationId], references: [id])
+  department     Department?     @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  skills         EmployeeSkill[]
+  leaves         LeaveRequest[]
+  availabilities Availability[]
+  assignments    Assignment[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, profession, active])
+}
+
+model EmployeeImportReceipt {
+  id             String       @id @default(uuid())
+  organizationId String
+  idempotencyKey String
+  contentHash    String
+  createdBy      String
+  result         Json
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, createdAt])
+}
+
+model EmployeeSkill {
+  id             String   @id @default(uuid())
+  organizationId String
+  employeeId     String
+  code           String
+  employee       Employee @relation(fields: [employeeId, organizationId], references: [id, organizationId])
+
+  @@unique([employeeId, code])
+}
+
+model ExternalPerson {
+  id             String                    @id @default(uuid())
+  organizationId String
+  displayName    String
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
+  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  requests       TemporaryStaffingRequest[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, displayName])
+}
+
+model TemporaryStaffingRequest {
+  id                  String                  @id @default(uuid())
+  organizationId      String
+  externalPersonId    String
+  sourceUnitLabel     String
+  startsAt            DateTime
+  endsAt              DateTime
+  reason              TemporaryStaffingReason
+  status              TemporaryStaffingStatus @default(UNVERIFIED_EXTERNAL)
+  requestedBy         String
+  manuallyConfirmedBy String?
+  manuallyConfirmedAt DateTime?
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+  organization        Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  externalPerson      ExternalPerson          @relation(fields: [externalPersonId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@index([organizationId, status, startsAt, endsAt])
+  @@index([organizationId, externalPersonId, startsAt])
+}
+
+model LeaveRequest {
+  id             String      @id @default(uuid())
+  organizationId String
+  employeeId     String
+  startsAt       DateTime
+  endsAt         DateTime
+  leaveType      LeaveType   @default(OTHER)
+  status         LeaveStatus @default(REQUESTED)
+  decidedBy      String?
+  decidedAt      DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  employee       Employee    @relation(fields: [employeeId, organizationId], references: [id, organizationId])
+
+  @@index([organizationId, startsAt, endsAt])
+  @@index([organizationId, status, startsAt, endsAt])
+  @@index([employeeId, organizationId, startsAt, endsAt])
+}
+
+model Availability {
+  id             String           @id @default(uuid())
+  organizationId String
+  employeeId     String
+  kind           AvailabilityKind
+  startsAt       DateTime
+  endsAt         DateTime
+  preferenceCode String?
+  weight         Int?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee       Employee         @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@index([organizationId, startsAt, endsAt])
+  @@index([organizationId, employeeId, kind, startsAt, endsAt])
+}
+
+model ShiftType {
+  id              String          @id @default(uuid())
+  organizationId  String
+  code            String
+  name            String
+  startMinute     Int
+  durationMinutes Int
+  period          ShiftPeriod?
+  active          Boolean         @default(true)
+  organization    Organization    @relation(fields: [organizationId], references: [id])
+  instances       ShiftInstance[]
+  needRules       ShiftNeedRule[]
+
+  @@unique([organizationId, code])
+  @@unique([id, organizationId])
+}
+
+model ShiftNeedRule {
+  id                String           @id @default(uuid())
+  organizationId    String
+  shiftTypeId       String
+  dayType           ShiftNeedDayType
+  weekday           Int?
+  requiredCount     Int
+  profession        Profession
+  requiredSkillCode String?
+  active            Boolean          @default(true)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  organization      Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  shiftType         ShiftType        @relation(fields: [shiftTypeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@index([organizationId, active, dayType, weekday])
+  @@index([organizationId, shiftTypeId, active])
+}
+
+model WorkspaceHoliday {
+  id             String       @id @default(uuid())
+  organizationId String
+  date           DateTime     @db.Date
+  name           String
+  active         Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, date])
+  @@index([organizationId, active, date])
+}
+
+model Schedule {
+  id             String          @id @default(uuid())
+  organizationId String
+  departmentId   String
+  name           String
+  startDate      DateTime        @db.Date
+  endDate        DateTime        @db.Date
+  status         ScheduleStatus  @default(DRAFT)
+  version        Int             @default(1)
+  organization   Organization    @relation(fields: [organizationId], references: [id])
+  department     Department      @relation(fields: [departmentId, organizationId], references: [id, organizationId])
+  shifts         ShiftInstance[]
+
+  @@unique([id, organizationId])
+}
+
+model ShiftInstance {
+  id                String       @id @default(uuid())
+  organizationId    String
+  scheduleId        String
+  shiftTypeId       String
+  startsAt          DateTime
+  endsAt            DateTime
+  requiredCount     Int
+  requiredSkillCode String?
+  schedule          Schedule     @relation(fields: [scheduleId, organizationId], references: [id, organizationId])
+  shiftType         ShiftType    @relation(fields: [shiftTypeId, organizationId], references: [id, organizationId])
+  assignments       Assignment[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, startsAt])
+}
+
+model Assignment {
+  id             String           @id @default(uuid())
+  organizationId String
+  shiftId        String
+  employeeId     String
+  source         AssignmentSource @default(GENERATED)
+  shift          ShiftInstance    @relation(fields: [shiftId, organizationId], references: [id, organizationId])
+  employee       Employee         @relation(fields: [employeeId, organizationId], references: [id, organizationId])
+
+  @@unique([shiftId, employeeId])
+  @@index([organizationId, employeeId])
+}
+
+model RuleConfiguration {
+  id             String       @id @default(uuid())
+  organizationId String
+  code           String
+  enabled        Boolean      @default(true)
+  hard           Boolean      @default(true)
+  parameters     Json
+  organization   Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, code])
+}
+
+model RuleSet {
+  id             String            @id @default(uuid())
+  organizationId String            @unique
+  currentVersion Int               @default(0)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  versions       RuleSetVersion[]
+
+  @@unique([id, organizationId])
+}
+
+model RuleSetVersion {
+  id             String   @id @default(uuid())
+  organizationId String
+  ruleSetId      String
+  version        Int
+  schemaVersion  Int      @default(1)
+  checksum       String   @db.Char(64)
+  snapshot       Json
+  createdBy      String
+  createdAt      DateTime @default(now())
+  ruleSet        RuleSet  @relation(fields: [ruleSetId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([ruleSetId, version], map: "RuleSetVersion_ruleSetId_version_key")
+  @@unique([id, organizationId], map: "RuleSetVersion_id_organizationId_key")
+  @@index([organizationId, version, createdAt], map: "RuleSetVersion_orgId_version_createdAt_idx")
+}
+
+model AuthThrottle {
+  key          String   @id
+  hits         Int      @default(0)
+  windowEndsAt DateTime
+
+  @@index([windowEndsAt])
+}

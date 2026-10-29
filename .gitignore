@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.next/
+apps/web/.next-e2e/
+.env
+.env.*
+!.env.example
+__pycache__/
+.pytest_cache/
+.venv/
+coverage/
+apps/web/test-results/
+apps/web/playwright-report/
+*.tsbuildinfo

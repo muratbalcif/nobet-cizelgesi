@@ -1,0 +1,707 @@
+import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
+
+interface Workspace {
+  id: string;
+  name: string;
+  unitName: string;
+  timezone: string;
+  role: 'OWNER' | 'SCHEDULER' | 'VIEWER';
+}
+
+const workspaces = new Map<string, Workspace[]>();
+const dashboards = new Map<string, {
+  workspace: Workspace;
+  personnel: { total: number; active: number; onLeave: number };
+  upcomingShifts: { count: number; items: Array<{ id: string; startsAt: string; endsAt: string; shiftName: string; scheduleName: string; requiredCount: number; assignedCount: number }> };
+  missingDefinitions: Array<'departments' | 'employees' | 'shiftTypes' | 'rules'>;
+}>();
+interface Employee {
+  id: string;
+  fullName: string;
+  profession: 'DOCTOR' | 'NURSE' | 'MIDWIFE' | 'TECHNICIAN' | 'OTHER';
+  fte: string;
+  active: boolean;
+  skills: string[];
+  department: null;
+  createdAt: string;
+  updatedAt: string;
+}
+const employeesByWorkspace = new Map<string, Employee[]>();
+interface MockLeave {
+  id: string;
+  employeeId: string;
+  employee: { id: string; fullName: string };
+  startsAt: string;
+  endsAt: string;
+  leaveType: 'ANNUAL' | 'PERSONAL' | 'UNPAID' | 'OTHER';
+  status: 'REQUESTED' | 'APPROVED' | 'REJECTED';
+}
+interface MockAvailability {
+  id: string;
+  employeeId: string;
+  employee: { id: string; fullName: string };
+  startsAt: string;
+  endsAt: string;
+  kind: 'UNAVAILABLE' | 'PREFERENCE';
+  preferenceCode: 'DAY' | 'NIGHT' | 'WEEKEND' | null;
+  weight: number | null;
+}
+interface MockShiftType {
+  id: string;
+  code: string;
+  name: string;
+  startMinute: number;
+  durationMinutes: number;
+  period: 'DAY' | 'NIGHT' | null;
+  active: boolean;
+}
+interface MockShiftNeedRule {
+  id: string;
+  shiftTypeId: string;
+  dayType: 'WEEKDAY' | 'WEEKEND' | 'HOLIDAY';
+  weekday: number | null;
+  requiredCount: number;
+  profession: Employee['profession'];
+  requiredSkillCode: string | null;
+  active: boolean;
+  shiftType: MockShiftType;
+}
+interface MockHoliday { id: string; date: string; name: string; active: boolean }
+type MockTemporaryStatus = 'UNVERIFIED_EXTERNAL' | 'MANUALLY_CONFIRMED' | 'CANCELLED';
+interface MockTemporaryRequest {
+  id: string; externalPersonId: string; sourceUnitLabel: string; startsAt: string; endsAt: string;
+  reason: 'EMERGENCY_COVER' | 'SURGE_COVER' | 'OTHER'; status: MockTemporaryStatus;
+  manuallyConfirmedBy: string | null; manuallyConfirmedAt: string | null; verificationWarning: string;
+}
+interface MockExternalPerson { id: string; displayName: string; requests: MockTemporaryRequest[] }
+function mockTemporaryWarning(status: MockTemporaryStatus): string {
+  const manual = status === 'MANUALLY_CONFIRMED' ? 'Birim içinde manuel olarak doğrulandı; ' : '';
+  return `${status === 'UNVERIFIED_EXTERNAL' ? 'UNVERIFIED_EXTERNAL: ' : manual}kaynak birim onayı, yetkinlikler, dinlenme süresi ve diğer birimin çizelgesiyle çakışmalar doğrulanmamıştır.`;
+}
+const leavesByWorkspace = new Map<string, MockLeave[]>();
+const availabilityByWorkspace = new Map<string, MockAvailability[]>();
+const shiftTypesByWorkspace = new Map<string, MockShiftType[]>();
+const shiftRulesByWorkspace = new Map<string, MockShiftNeedRule[]>();
+const holidaysByWorkspace = new Map<string, MockHoliday[]>();
+const temporaryPeopleByWorkspace = new Map<string, MockExternalPerson[]>();
+const importReceipts = new Map<string, { hash: string; result: unknown }>();
+const pendingVerification = new Map<string, string>();
+interface Session {
+  accessToken: string;
+  refreshToken: string;
+  accessExpiresAt: Date;
+  refreshExpiresAt: Date;
+  unavailable?: boolean;
+}
+const sessionsByAccess = new Map<string, Session>();
+const sessionsByRefresh = new Map<string, Session>();
+let nextUser = 0;
+
+function tokenPair(session: Session) {
+  return {
+    accessToken: session.accessToken,
+    refreshToken: session.refreshToken,
+    tokenType: 'Bearer',
+    expiresAt: session.accessExpiresAt.toISOString(),
+    refreshExpiresAt: session.refreshExpiresAt.toISOString(),
+  };
+}
+
+function createSession({ expiredAccess = false, unavailable = false, registerRefresh = true } = {}): Session {
+  const id = ++nextUser;
+  const session: Session = {
+    accessToken: id.toString(16).padStart(64, 'a'),
+    refreshToken: id.toString(16).padStart(64, 'b'),
+    accessExpiresAt: new Date(Date.now() + (expiredAccess ? -60_000 : 900_000)),
+    refreshExpiresAt: new Date(Date.now() + 2_592_000_000),
+    unavailable,
+  };
+  sessionsByAccess.set(session.accessToken, session);
+  workspaces.set(session.accessToken, []);
+  if (registerRefresh) sessionsByRefresh.set(session.refreshToken, session);
+  return session;
+}
+
+function revokeSession(session: Session) {
+  sessionsByAccess.delete(session.accessToken);
+  sessionsByRefresh.delete(session.refreshToken);
+  workspaces.delete(session.accessToken);
+}
+
+const server = createServer(async (request, response) => {
+  const url = new URL(request.url ?? '/', 'http://127.0.0.1:3101');
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(Buffer.from(chunk));
+  const rawBody = Buffer.concat(chunks);
+  const contentType = request.headers['content-type'] ?? '';
+  const body = contentType.includes('application/json') && rawBody.length
+    ? JSON.parse(rawBody.toString('utf8')) as Record<string, unknown>
+    : {};
+  response.setHeader('content-type', 'application/json; charset=utf-8');
+
+  if (url.pathname === '/health') {
+    response.writeHead(200).end(JSON.stringify({ status: 'ok' }));
+    return;
+  }
+  if (url.pathname === '/v1/auth/login' && request.method === 'POST') {
+    const email = String(body.email ?? '');
+    if (pendingVerification.has(email)) {
+      response.writeHead(401).end(JSON.stringify({ status: 401, code: 'INVALID_CREDENTIALS' }));
+      return;
+    }
+    const session = createSession({
+      expiredAccess: email === 'expired-access@example.test' || email === 'revoked@example.test',
+      unavailable: email === 'unavailable@example.test',
+      registerRefresh: email !== 'revoked@example.test',
+    });
+    response.writeHead(200).end(JSON.stringify(tokenPair(session)));
+    return;
+  }
+  if (url.pathname === '/v1/auth/register' && request.method === 'POST') {
+    const email = String(body.email ?? '');
+    pendingVerification.set(email, 'a'.repeat(64));
+    response.writeHead(202).end(JSON.stringify({ message: 'E-postanı doğrulamak için bağlantı gönderdik.' }));
+    return;
+  }
+  if (url.pathname === '/v1/auth/verify-email' && request.method === 'POST') {
+    const email = [...pendingVerification].find(([, token]) => token === body.token)?.[0];
+    if (!email) {
+      response.writeHead(401).end(JSON.stringify({ status: 401, code: 'ACTION_TOKEN_INVALID' }));
+      return;
+    }
+    pendingVerification.delete(email);
+    response.writeHead(200).end(JSON.stringify({ success: true }));
+    return;
+  }
+  if (url.pathname === '/v1/auth/logout' && request.method === 'POST') {
+    const refreshToken = typeof body.refreshToken === 'string' ? body.refreshToken : '';
+    const session = sessionsByRefresh.get(refreshToken);
+    if (!session) {
+      response.writeHead(401).end(JSON.stringify({ status: 401, code: 'AUTH_REQUIRED' }));
+      return;
+    }
+    revokeSession(session);
+    response.writeHead(200).end(JSON.stringify({ success: true }));
+    return;
+  }
+  if (url.pathname === '/v1/auth/refresh' && request.method === 'POST') {
+    const refreshToken = typeof body.refreshToken === 'string' ? body.refreshToken : '';
+    const session = sessionsByRefresh.get(refreshToken);
+    if (!session || session.refreshExpiresAt.getTime() <= Date.now()) {
+      response.writeHead(401).end(JSON.stringify({ status: 401, code: 'REFRESH_TOKEN_REUSED' }));
+      return;
+    }
+    const existingWorkspaces = workspaces.get(session.accessToken) ?? [];
+    sessionsByAccess.delete(session.accessToken);
+    sessionsByRefresh.delete(session.refreshToken);
+    session.accessToken = (++nextUser).toString(16).padStart(64, 'c');
+    session.refreshToken = nextUser.toString(16).padStart(64, 'd');
+    session.accessExpiresAt = new Date(Date.now() + 900_000);
+    sessionsByAccess.set(session.accessToken, session);
+    sessionsByRefresh.set(session.refreshToken, session);
+    workspaces.set(session.accessToken, existingWorkspaces);
+    response.writeHead(200).end(JSON.stringify(tokenPair(session)));
+    return;
+  }
+  if (url.pathname === '/v1/workspaces' && request.method === 'GET') {
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
+    const session = sessionsByAccess.get(token);
+    if (!session || session.accessExpiresAt.getTime() <= Date.now()) {
+      response.writeHead(401).end(JSON.stringify({ status: 401, code: 'AUTH_REQUIRED' }));
+      return;
+    }
+    if (session.unavailable) {
+      response.writeHead(503).end(JSON.stringify({ status: 503, code: 'SERVICE_UNAVAILABLE' }));
+      return;
+    }
+    response.writeHead(200).end(JSON.stringify(workspaces.get(session.accessToken) ?? []));
+    return;
+  }
+  if (url.pathname === '/v1/workspaces' && request.method === 'POST') {
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
+    const session = sessionsByAccess.get(token);
+    if (!session || session.accessExpiresAt.getTime() <= Date.now()) {
+      response.writeHead(401).end(JSON.stringify({ status: 401, code: 'AUTH_REQUIRED' }));
+      return;
+    }
+    const userWorkspaces = workspaces.get(session.accessToken) ?? [];
+    const workspace: Workspace = {
+      id: randomUUID(),
+      name: String(body.hospitalName ?? ''),
+      unitName: String(body.unitName ?? ''),
+      timezone: String(body.timezone ?? 'Europe/Istanbul'),
+      role: body.unitName === 'İkinci Birim' ? 'VIEWER' : 'OWNER',
+    };
+    userWorkspaces.push(workspace);
+    workspaces.set(session.accessToken, userWorkspaces);
+    dashboards.set(workspace.id, {
+      workspace,
+      personnel: { total: 18, active: 16, onLeave: 2 },
+      upcomingShifts: {
+        count: 1,
+        items: [{
+          id: 'shift-demo-1',
+          startsAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+          endsAt: new Date(Date.now() + 32 * 60 * 60 * 1000).toISOString(),
+          shiftName: 'Gündüz',
+          scheduleName: 'Hazır çizelge',
+          requiredCount: 4,
+          assignedCount: 3,
+        }],
+      },
+      missingDefinitions: ['rules'],
+    });
+    employeesByWorkspace.set(workspace.id, Array.from({ length: 12 }, (_, index) => ({
+      id: `43f6c639-3df6-477b-9f58-${String(index + 1).padStart(12, '0')}`,
+      fullName: `${workspace.unitName === 'İkinci Birim' ? 'İkinci Birim Personel' : 'Test Hemşire'} ${String(index + 1).padStart(2, '0')}`,
+      profession: 'NURSE' as const,
+      fte: '1.00',
+      active: true,
+      skills: ['ACLS'],
+      department: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    })));
+    leavesByWorkspace.set(workspace.id, []);
+    availabilityByWorkspace.set(workspace.id, []);
+    shiftTypesByWorkspace.set(workspace.id, []);
+    shiftRulesByWorkspace.set(workspace.id, []);
+    holidaysByWorkspace.set(workspace.id, []);
+    temporaryPeopleByWorkspace.set(workspace.id, []);
+    response.writeHead(201).end(JSON.stringify(workspace));
+    return;
+  }
+  const dashboardMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/dashboard$/);
+  if (dashboardMatch && request.method === 'GET') {
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
+    const session = sessionsByAccess.get(token);
+    if (!session || session.accessExpiresAt.getTime() <= Date.now()) {
+      response.writeHead(401).end(JSON.stringify({ status: 401, code: 'AUTH_REQUIRED' }));
+      return;
+    }
+    const workspace = (workspaces.get(token) ?? []).find((item) => item.id === dashboardMatch[1]);
+    const dashboard = workspace ? dashboards.get(workspace.id) : undefined;
+    if (!dashboard) {
+      response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' }));
+      return;
+    }
+    response.writeHead(200).end(JSON.stringify(dashboard));
+    return;
+  }
+  const leaveMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/leave-requests(?:\/([^/]+)(?:\/(decision))?)?$/);
+  const availabilityMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/availability(?:\/([^/]+))?$/);
+  if (leaveMatch || availabilityMatch) {
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
+    const session = sessionsByAccess.get(token);
+    if (!session || session.accessExpiresAt.getTime() <= Date.now()) {
+      response.writeHead(401).end(JSON.stringify({ status: 401, code: 'AUTH_REQUIRED' }));
+      return;
+    }
+    const workspaceId = (leaveMatch ?? availabilityMatch)![1];
+    const workspace = (workspaces.get(token) ?? []).find((item) => item.id === workspaceId);
+    if (!workspace) {
+      response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' }));
+      return;
+    }
+    const canManage = workspace.role === 'OWNER' || workspace.role === 'SCHEDULER';
+    const periodMatches = (item: { startsAt: string; endsAt: string }) => {
+      const from = url.searchParams.get('from');
+      const to = url.searchParams.get('to');
+      return (!from || new Date(item.endsAt).getTime() > new Date(from).getTime())
+        && (!to || new Date(item.startsAt).getTime() < new Date(to).getTime());
+    };
+    if (leaveMatch) {
+      const leaves = leavesByWorkspace.get(workspaceId) ?? [];
+      const id = leaveMatch[2];
+      if (request.method === 'GET' && !id) {
+        response.writeHead(200).end(JSON.stringify(leaves.filter((item) => periodMatches(item)
+          && (!url.searchParams.get('employeeId') || item.employeeId === url.searchParams.get('employeeId'))
+          && (!url.searchParams.get('status') || item.status === url.searchParams.get('status')))));
+        return;
+      }
+      if (request.method === 'POST' && !id) {
+        if (!canManage) { response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' })); return; }
+        const employee = employeesByWorkspace.get(workspaceId)?.find((item) => item.id === body.employeeId && item.active);
+        if (!employee) { response.writeHead(404).end(JSON.stringify({ status: 404, code: 'EMPLOYEE_NOT_FOUND' })); return; }
+        const startsAt = new Date(String(body.startsAt)).getTime();
+        const endsAt = new Date(String(body.endsAt)).getTime();
+        if (leaves.some((item) => item.employeeId === employee.id && item.status !== 'REJECTED' && startsAt < new Date(item.endsAt).getTime() && new Date(item.startsAt).getTime() < endsAt)) {
+          response.writeHead(409).end(JSON.stringify({ status: 409, code: 'LEAVE_PERIOD_CONFLICT' }));
+          return;
+        }
+        const leave: MockLeave = { id: randomUUID(), employeeId: employee.id, employee: { id: employee.id, fullName: employee.fullName }, startsAt: String(body.startsAt), endsAt: String(body.endsAt), leaveType: body.leaveType as MockLeave['leaveType'], status: 'REQUESTED' };
+        leaves.push(leave);
+        leavesByWorkspace.set(workspaceId, leaves);
+        response.writeHead(201).end(JSON.stringify(leave));
+        return;
+      }
+      if (request.method === 'PATCH' && id && leaveMatch[3] === 'decision') {
+        if (!canManage) { response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' })); return; }
+        const leave = leaves.find((item) => item.id === id);
+        if (!leave) { response.writeHead(404).end(JSON.stringify({ status: 404, code: 'LEAVE_REQUEST_NOT_FOUND' })); return; }
+        if (leave.status !== 'REQUESTED') { response.writeHead(409).end(JSON.stringify({ status: 409, code: 'LEAVE_REQUEST_ALREADY_DECIDED' })); return; }
+        leave.status = body.status as MockLeave['status'];
+        response.writeHead(200).end(JSON.stringify(leave));
+        return;
+      }
+    }
+    if (availabilityMatch) {
+      const records = availabilityByWorkspace.get(workspaceId) ?? [];
+      const id = availabilityMatch[2];
+      if (request.method === 'GET' && id === 'solver-input') {
+        response.writeHead(200).end(JSON.stringify({ schemaVersion: '1.0', tenantId: workspaceId, from: url.searchParams.get('from'), to: url.searchParams.get('to'), employees: [], approvedAbsences: [], unavailablePeriods: [], preferences: [] }));
+        return;
+      }
+      if (request.method === 'GET' && !id) {
+        response.writeHead(200).end(JSON.stringify(records.filter((item) => periodMatches(item)
+          && (!url.searchParams.get('employeeId') || item.employeeId === url.searchParams.get('employeeId'))
+          && (!url.searchParams.get('kind') || item.kind === url.searchParams.get('kind')))));
+        return;
+      }
+      if (request.method === 'POST' && !id) {
+        if (!canManage) { response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' })); return; }
+        const employee = employeesByWorkspace.get(workspaceId)?.find((item) => item.id === body.employeeId && item.active);
+        if (!employee) { response.writeHead(404).end(JSON.stringify({ status: 404, code: 'EMPLOYEE_NOT_FOUND' })); return; }
+        const kind = body.kind as MockAvailability['kind'];
+        const startsAt = new Date(String(body.startsAt)).getTime();
+        const endsAt = new Date(String(body.endsAt)).getTime();
+        if (records.some((item) => item.employeeId === employee.id && item.kind === kind
+          && (kind !== 'PREFERENCE' || item.preferenceCode === body.preferenceCode)
+          && startsAt < new Date(item.endsAt).getTime() && new Date(item.startsAt).getTime() < endsAt)) {
+          response.writeHead(409).end(JSON.stringify({ status: 409, code: 'AVAILABILITY_PERIOD_CONFLICT' }));
+          return;
+        }
+        const record: MockAvailability = { id: randomUUID(), employeeId: employee.id, employee: { id: employee.id, fullName: employee.fullName }, startsAt: String(body.startsAt), endsAt: String(body.endsAt), kind, preferenceCode: kind === 'PREFERENCE' ? body.preferenceCode as MockAvailability['preferenceCode'] : null, weight: kind === 'PREFERENCE' ? Number(body.weight) : null };
+        records.push(record);
+        availabilityByWorkspace.set(workspaceId, records);
+        response.writeHead(201).end(JSON.stringify(record));
+        return;
+      }
+      if (request.method === 'DELETE' && id) {
+        if (!canManage) { response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' })); return; }
+        const index = records.findIndex((item) => item.id === id);
+        if (index < 0) { response.writeHead(404).end(JSON.stringify({ status: 404, code: 'AVAILABILITY_NOT_FOUND' })); return; }
+        records.splice(index, 1);
+        response.writeHead(200).end(JSON.stringify({ deleted: true }));
+        return;
+      }
+    }
+  }
+  const shiftTypeMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/shift-types(?:\/([^/]+)(?:\/(active))?)?$/);
+  const shiftRuleMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/shift-needs\/rules(?:\/([^/]+)(?:\/(active))?)?$/);
+  const holidayMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/holidays(?:\/([^/]+)(?:\/(active))?)?$/);
+  const dailyNeedsMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/shift-plan\/daily-needs$/);
+  if (shiftTypeMatch || shiftRuleMatch || holidayMatch || dailyNeedsMatch) {
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
+    const session = sessionsByAccess.get(token);
+    if (!session || session.accessExpiresAt.getTime() <= Date.now()) {
+      response.writeHead(401).end(JSON.stringify({ status: 401, code: 'AUTH_REQUIRED' }));
+      return;
+    }
+    const workspaceId = (shiftTypeMatch ?? shiftRuleMatch ?? holidayMatch ?? dailyNeedsMatch)![1];
+    const workspace = (workspaces.get(token) ?? []).find((item) => item.id === workspaceId);
+    if (!workspace) {
+      response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' }));
+      return;
+    }
+    const canManage = workspace.role === 'OWNER' || workspace.role === 'SCHEDULER';
+    const shiftTypes = shiftTypesByWorkspace.get(workspaceId) ?? [];
+    const rules = shiftRulesByWorkspace.get(workspaceId) ?? [];
+    const holidays = holidaysByWorkspace.get(workspaceId) ?? [];
+    const missing = (code: string, status = 404) => response.writeHead(status).end(JSON.stringify({ status, code }));
+    if (shiftTypeMatch) {
+      const id = shiftTypeMatch[2];
+      const type = id ? shiftTypes.find((item) => item.id === id) : undefined;
+      if (id && !type) { missing('SHIFT_TYPE_NOT_FOUND'); return; }
+      if (request.method === 'GET' && !id) { response.writeHead(200).end(JSON.stringify(shiftTypes)); return; }
+      if (!canManage) { missing('WORKSPACE_ACCESS_DENIED', 403); return; }
+      if (request.method === 'POST' && !id) {
+        if (shiftTypes.some((item) => item.code === String(body.code).toUpperCase())) { missing('SHIFT_TYPE_CODE_CONFLICT', 409); return; }
+        const item: MockShiftType = { id: randomUUID(), code: String(body.code).toUpperCase(), name: String(body.name), startMinute: Number(body.startMinute), durationMinutes: Number(body.durationMinutes), period: body.period as MockShiftType['period'], active: true };
+        shiftTypes.push(item); response.writeHead(201).end(JSON.stringify(item)); return;
+      }
+      if (request.method === 'PATCH' && id && type && shiftTypeMatch[3] === 'active') {
+        type.active = Boolean(body.active); response.writeHead(200).end(JSON.stringify(type)); return;
+      }
+      if (request.method === 'PATCH' && id && type && !shiftTypeMatch[3]) {
+        type.code = String(body.code).toUpperCase(); type.name = String(body.name); type.startMinute = Number(body.startMinute); type.durationMinutes = Number(body.durationMinutes); type.period = body.period as MockShiftType['period'];
+        response.writeHead(200).end(JSON.stringify(type)); return;
+      }
+    }
+    if (shiftRuleMatch) {
+      const id = shiftRuleMatch[2];
+      const rule = id ? rules.find((item) => item.id === id) : undefined;
+      if (id && !rule) { missing('SHIFT_NEED_RULE_NOT_FOUND'); return; }
+      if (request.method === 'GET' && !id) { response.writeHead(200).end(JSON.stringify(rules)); return; }
+      if (!canManage) { missing('WORKSPACE_ACCESS_DENIED', 403); return; }
+      if (request.method === 'POST' && !id) {
+        const type = shiftTypes.find((item) => item.id === body.shiftTypeId && item.active);
+        if (!type) { missing('SHIFT_TYPE_NOT_FOUND'); return; }
+        const weekday = body.weekday === undefined ? null : Number(body.weekday);
+        const skill = body.requiredSkillCode ? String(body.requiredSkillCode).toUpperCase() : null;
+        if (rules.some((item) => item.shiftTypeId === type.id && item.dayType === body.dayType && item.weekday === weekday && item.profession === body.profession && item.requiredSkillCode === skill)) { missing('SHIFT_NEED_RULE_EXISTS', 409); return; }
+        const item: MockShiftNeedRule = { id: randomUUID(), shiftTypeId: type.id, dayType: body.dayType as MockShiftNeedRule['dayType'], weekday, requiredCount: Number(body.requiredCount), profession: body.profession as Employee['profession'], requiredSkillCode: skill, active: true, shiftType: type };
+        rules.push(item); response.writeHead(201).end(JSON.stringify(item)); return;
+      }
+      if (request.method === 'PATCH' && id && rule && shiftRuleMatch[3] === 'active') {
+        rule.active = Boolean(body.active); response.writeHead(200).end(JSON.stringify(rule)); return;
+      }
+    }
+    if (holidayMatch) {
+      const id = holidayMatch[2];
+      const holiday = id ? holidays.find((item) => item.id === id) : undefined;
+      if (id && !holiday) { missing('WORKSPACE_HOLIDAY_NOT_FOUND'); return; }
+      if (request.method === 'GET' && !id) { response.writeHead(200).end(JSON.stringify(holidays)); return; }
+      if (!canManage) { missing('WORKSPACE_ACCESS_DENIED', 403); return; }
+      if (request.method === 'POST' && !id) {
+        if (holidays.some((item) => item.date === body.date)) { missing('WORKSPACE_HOLIDAY_EXISTS', 409); return; }
+        const item: MockHoliday = { id: randomUUID(), date: String(body.date), name: String(body.name), active: true };
+        holidays.push(item); response.writeHead(201).end(JSON.stringify(item)); return;
+      }
+      if (request.method === 'PATCH' && id && holiday && holidayMatch[3] === 'active') {
+        holiday.active = Boolean(body.active); response.writeHead(200).end(JSON.stringify(holiday)); return;
+      }
+    }
+    if (dailyNeedsMatch && request.method === 'GET') {
+      const from = url.searchParams.get('from') ?? '';
+      const to = url.searchParams.get('to') ?? '';
+      const start = new Date(`${from}T00:00:00Z`);
+      const end = new Date(`${to}T00:00:00Z`);
+      if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || start > end || (end.getTime() - start.getTime()) / 86_400_000 > 92) { missing('SHIFT_PLAN_DATE_RANGE_INVALID', 400); return; }
+      const activeRules = rules.filter((item) => item.active && item.shiftType.active);
+      const activeHolidayDates = new Set(holidays.filter((item) => item.active).map((item) => item.date));
+      const items: Array<{ localDate: string; timezone: string; isHoliday: boolean; ruleId: string; shiftType: MockShiftType; requiredCount: number; profession: Employee['profession']; requiredSkillCode: string | null; dayType: MockShiftNeedRule['dayType'] }> = [];
+      for (const date = new Date(start); date <= end; date.setUTCDate(date.getUTCDate() + 1)) {
+        const localDate = date.toISOString().slice(0, 10);
+        const isHoliday = activeHolidayDates.has(localDate);
+        const isoWeekday = date.getUTCDay() === 0 ? 7 : date.getUTCDay();
+        const regularType = isoWeekday >= 6 ? 'WEEKEND' : 'WEEKDAY';
+        const holidayRules = isHoliday ? activeRules.filter((item) => item.dayType === 'HOLIDAY') : [];
+        const matching = holidayRules.length ? holidayRules : activeRules.filter((item) => item.dayType === regularType);
+        const specifics = new Set(matching.filter((item) => item.weekday === isoWeekday).map((item) => `${item.shiftTypeId}/${item.profession}/${item.requiredSkillCode ?? ''}`));
+        for (const item of matching) {
+          if (item.weekday !== null && item.weekday !== isoWeekday) continue;
+          if (item.weekday === null && specifics.has(`${item.shiftTypeId}/${item.profession}/${item.requiredSkillCode ?? ''}`)) continue;
+          items.push({ localDate, timezone: workspace.timezone, isHoliday, ruleId: item.id, shiftType: item.shiftType, requiredCount: item.requiredCount, profession: item.profession, requiredSkillCode: item.requiredSkillCode, dayType: item.dayType });
+        }
+      }
+      items.sort((left, right) => left.localDate.localeCompare(right.localDate) || left.shiftType.startMinute - right.shiftType.startMinute || left.profession.localeCompare(right.profession));
+      response.writeHead(200).end(JSON.stringify({ from, to, timezone: workspace.timezone, items }));
+      return;
+    }
+  }
+  const temporaryMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/temporary-staffing\/(?:people(?:\/([^/]+)(?:\/(requests))?)?|requests\/([^/]+)\/(confirm|cancel))$/);
+  if (temporaryMatch) {
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
+    const session = sessionsByAccess.get(token);
+    if (!session || session.accessExpiresAt.getTime() <= Date.now()) {
+      response.writeHead(401).end(JSON.stringify({ status: 401, code: 'AUTH_REQUIRED' }));
+      return;
+    }
+    const workspace = (workspaces.get(token) ?? []).find((item) => item.id === temporaryMatch[1]);
+    if (!workspace) {
+      response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' }));
+      return;
+    }
+    const canManage = workspace.role === 'OWNER' || workspace.role === 'SCHEDULER';
+    const people = temporaryPeopleByWorkspace.get(workspace.id) ?? [];
+    const personId = temporaryMatch[2];
+    const requestId = temporaryMatch[4];
+    const action = temporaryMatch[5];
+    const person = personId ? people.find((item) => item.id === personId) : undefined;
+    if (personId && !person) { response.writeHead(404).end(JSON.stringify({ status: 404, code: 'EXTERNAL_PERSON_NOT_FOUND' })); return; }
+    if (request.method === 'GET' && !personId && !requestId) {
+      response.writeHead(200).end(JSON.stringify({ items: people }));
+      return;
+    }
+    if (!canManage) { response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' })); return; }
+    const validRequest = (input: Record<string, unknown>) => {
+      const startsAt = new Date(String(input.startsAt)).getTime();
+      const endsAt = new Date(String(input.endsAt)).getTime();
+      return typeof input.sourceUnitLabel === 'string' && input.sourceUnitLabel.trim().length >= 2
+        && Number.isFinite(startsAt) && Number.isFinite(endsAt) && endsAt > startsAt && endsAt - startsAt <= 93 * 86_400_000
+        && ['EMERGENCY_COVER', 'SURGE_COVER', 'OTHER'].includes(String(input.reason));
+    };
+    const makeRequest = (externalPersonId: string): MockTemporaryRequest => ({
+      id: randomUUID(), externalPersonId, sourceUnitLabel: String(body.sourceUnitLabel), startsAt: String(body.startsAt), endsAt: String(body.endsAt),
+      reason: body.reason as MockTemporaryRequest['reason'], status: 'UNVERIFIED_EXTERNAL', manuallyConfirmedBy: null, manuallyConfirmedAt: null,
+      verificationWarning: mockTemporaryWarning('UNVERIFIED_EXTERNAL'),
+    });
+    if (request.method === 'POST' && !personId && !requestId) {
+      if (typeof body.displayName !== 'string' || body.displayName.trim().length < 2 || body.displayName.trim().length > 120 || !validRequest(body)) {
+        response.writeHead(400).end(JSON.stringify({ status: 400, code: 'TEMPORARY_PERIOD_INVALID' })); return;
+      }
+      const createdPerson: MockExternalPerson = { id: randomUUID(), displayName: body.displayName.trim(), requests: [] };
+      createdPerson.requests.push(makeRequest(createdPerson.id));
+      people.push(createdPerson);
+      temporaryPeopleByWorkspace.set(workspace.id, people);
+      response.writeHead(201).end(JSON.stringify(createdPerson));
+      return;
+    }
+    if (request.method === 'POST' && person && temporaryMatch[3] === 'requests' && !requestId) {
+      if (!validRequest(body)) { response.writeHead(400).end(JSON.stringify({ status: 400, code: 'TEMPORARY_PERIOD_INVALID' })); return; }
+      const created = makeRequest(person.id); person.requests.push(created);
+      response.writeHead(201).end(JSON.stringify(created));
+      return;
+    }
+    if (request.method === 'POST' && requestId && action) {
+      const match = people.flatMap((item) => item.requests).find((item) => item.id === requestId);
+      if (!match) { response.writeHead(404).end(JSON.stringify({ status: 404, code: 'TEMPORARY_REQUEST_NOT_FOUND' })); return; }
+      if ((action === 'confirm' && match.status !== 'UNVERIFIED_EXTERNAL') || match.status === 'CANCELLED') {
+        response.writeHead(409).end(JSON.stringify({ status: 409, code: 'TEMPORARY_REQUEST_TRANSITION_INVALID' })); return;
+      }
+      if (action === 'confirm') { match.status = 'MANUALLY_CONFIRMED'; match.manuallyConfirmedBy = 'mock-manager'; match.manuallyConfirmedAt = new Date().toISOString(); }
+      else match.status = 'CANCELLED';
+      match.verificationWarning = mockTemporaryWarning(match.status);
+      response.writeHead(200).end(JSON.stringify(match));
+      return;
+    }
+  }
+  const employeesMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/employees(?:\/((?!imports(?:\/|$))[^/]+)(?:\/(activate|deactivate))?)?$/);
+  if (employeesMatch && ['GET', 'POST', 'PATCH'].includes(request.method ?? '')) {
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
+    const session = sessionsByAccess.get(token);
+    if (!session || session.accessExpiresAt.getTime() <= Date.now()) {
+      response.writeHead(401).end(JSON.stringify({ status: 401, code: 'AUTH_REQUIRED' }));
+      return;
+    }
+    const workspace = (workspaces.get(token) ?? []).find((item) => item.id === employeesMatch[1]);
+    if (!workspace) {
+      response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' }));
+      return;
+    }
+    if (workspace.role === 'VIEWER') {
+      response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' }));
+      return;
+    }
+    const employees = employeesByWorkspace.get(workspace.id) ?? [];
+    const employeeId = employeesMatch[2];
+    const action = employeesMatch[3];
+    if (request.method === 'POST' && !employeeId) {
+      const now = new Date().toISOString();
+      const employee: Employee = {
+        id: randomUUID(),
+        fullName: String(body.fullName ?? ''),
+        profession: body.profession as Employee['profession'],
+        fte: Number(body.fte ?? 1).toFixed(2),
+        active: true,
+        skills: Array.isArray(body.skills) ? body.skills.map((skill) => String(skill).trim().toUpperCase()).sort() : [],
+        department: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      employees.push(employee);
+      employeesByWorkspace.set(workspace.id, employees);
+      response.writeHead(201).end(JSON.stringify(employee));
+      return;
+    }
+    const employee = employees.find((item) => item.id === employeeId);
+    if (employeeId && !employee) {
+      response.writeHead(404).end(JSON.stringify({ status: 404, code: 'EMPLOYEE_NOT_FOUND' }));
+      return;
+    }
+    if (request.method === 'GET' && !employeeId) {
+      const search = url.searchParams.get('search')?.toLocaleLowerCase('tr-TR');
+      const profession = url.searchParams.get('profession');
+      const skillCode = url.searchParams.get('skillCode')?.toUpperCase();
+      const active = url.searchParams.get('active');
+      const page = Math.max(1, Number(url.searchParams.get('page') ?? 1));
+      const pageSize = Math.max(1, Math.min(100, Number(url.searchParams.get('pageSize') ?? 20)));
+      const filtered = employees.filter((item) => (!search || item.fullName.toLocaleLowerCase('tr-TR').includes(search))
+        && (!profession || item.profession === profession)
+        && (!skillCode || item.skills.includes(skillCode))
+        && (active === null || String(item.active) === active))
+        .sort((left, right) => left.fullName.localeCompare(right.fullName, 'tr') || left.id.localeCompare(right.id));
+      response.writeHead(200).end(JSON.stringify({ items: filtered.slice((page - 1) * pageSize, page * pageSize), page, pageSize, total: filtered.length, totalPages: Math.ceil(filtered.length / pageSize) }));
+      return;
+    }
+    if (request.method === 'GET' && employee) {
+      response.writeHead(200).end(JSON.stringify(employee));
+      return;
+    }
+    if (request.method === 'PATCH' && employee && action) {
+      employee.active = action === 'activate';
+      employee.updatedAt = new Date().toISOString();
+      response.writeHead(200).end(JSON.stringify(employee));
+      return;
+    }
+    if (request.method === 'PATCH' && employee) {
+      if (typeof body.fullName === 'string') employee.fullName = body.fullName;
+      if (typeof body.profession === 'string') employee.profession = body.profession as Employee['profession'];
+      if (typeof body.fte === 'number') employee.fte = body.fte.toFixed(2);
+      if (Array.isArray(body.skills)) employee.skills = body.skills.map((skill) => String(skill).trim().toUpperCase()).sort();
+      employee.updatedAt = new Date().toISOString();
+      response.writeHead(200).end(JSON.stringify(employee));
+      return;
+    }
+  }
+  const importMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/employees\/imports(?:\/(preview))?$/);
+  if (importMatch && request.method === 'POST') {
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
+    const session = sessionsByAccess.get(token);
+    if (!session || session.accessExpiresAt.getTime() <= Date.now()) {
+      response.writeHead(401).end(JSON.stringify({ status: 401, code: 'AUTH_REQUIRED' }));
+      return;
+    }
+    const workspace = (workspaces.get(token) ?? []).find((item) => item.id === importMatch[1]);
+    if (!workspace || workspace.role === 'VIEWER') {
+      response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' }));
+      return;
+    }
+    const boundary = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType)?.slice(1).find(Boolean)?.trim();
+    if (!boundary) {
+      response.writeHead(400).end(JSON.stringify({ status: 400, code: 'MULTIPART_INVALID' }));
+      return;
+    }
+    const parts = rawBody.toString('utf8').split(`--${boundary}`).map((part) => part.replace(/^\r\n|\r\n$/gu, ''));
+    const extract = (name: string) => {
+      const part = parts.find((candidate) => candidate.startsWith(`Content-Disposition: form-data; name="${name}"`));
+      const separator = part?.indexOf('\r\n\r\n') ?? -1;
+      return separator >= 0 ? part!.slice(separator + 4).replace(/\r\n$/u, '') : '';
+    };
+    const csv = extract('file');
+    const lines = csv.split(/\r?\n/u).filter(Boolean).map((line) => line.split(','));
+    const headers = lines[0] ?? [];
+    const rows = lines.slice(1);
+    const mapping = JSON.parse(extract('mapping')) as { fullName: number; profession: number; fte?: number };
+    const validRows = rows.filter((row) => ['DOCTOR', 'NURSE', 'MIDWIFE', 'TECHNICIAN', 'OTHER'].includes((row[mapping.profession] ?? '').toUpperCase()));
+    const invalidRows = rows.filter((row) => !['DOCTOR', 'NURSE', 'MIDWIFE', 'TECHNICIAN', 'OTHER'].includes((row[mapping.profession] ?? '').toUpperCase()));
+    if (importMatch[2] === 'preview') {
+      response.writeHead(200).end(JSON.stringify({
+        headers, sampleRows: rows.map((cells, index) => ({ sourceRow: index + 2, cells })), totalRows: rows.length,
+        summary: { ready: validRows.length, invalid: invalidRows.length, duplicate: 0 },
+        rows: rows.map((cells, index) => ({ sourceRow: index + 2, status: ['DOCTOR', 'NURSE', 'MIDWIFE', 'TECHNICIAN', 'OTHER'].includes((cells[mapping.profession] ?? '').toUpperCase()) ? 'READY' : 'INVALID', errorCodes: ['DOCTOR', 'NURSE', 'MIDWIFE', 'TECHNICIAN', 'OTHER'].includes((cells[mapping.profession] ?? '').toUpperCase()) ? [] : ['PROFESSION_INVALID'] })),
+      }));
+      return;
+    }
+    const key = `${workspace.id}:${request.headers['idempotency-key'] ?? ''}`;
+    const hash = `${csv}\0${extract('mapping')}`;
+    const prior = importReceipts.get(key);
+    if (prior && prior.hash !== hash) {
+      response.writeHead(409).end(JSON.stringify({ status: 409, code: 'IDEMPOTENCY_KEY_REUSED' }));
+      return;
+    }
+    if (prior) {
+      response.writeHead(200).end(JSON.stringify({ ...(prior.result as object), replayed: true }));
+      return;
+    }
+    const employees = employeesByWorkspace.get(workspace.id) ?? [];
+    const now = new Date().toISOString();
+    const storedRows = rows.map((cells, index) => {
+      const sourceRow = index + 2;
+      if (!['DOCTOR', 'NURSE', 'MIDWIFE', 'TECHNICIAN', 'OTHER'].includes((cells[mapping.profession] ?? '').toUpperCase())) return { sourceRow, status: 'INVALID', errorCodes: ['PROFESSION_INVALID'] };
+      const employee: Employee = { id: randomUUID(), fullName: cells[mapping.fullName] ?? '', profession: (cells[mapping.profession] ?? 'NURSE').toUpperCase() as Employee['profession'], fte: Number(cells[mapping.fte ?? -1] ?? 1).toFixed(2), active: true, skills: [], department: null, createdAt: now, updatedAt: now };
+      employees.push(employee);
+      return { sourceRow, status: 'IMPORTED', employeeId: employee.id, errorCodes: [] };
+    });
+    employeesByWorkspace.set(workspace.id, employees);
+    const result = { replayed: false, summary: { total: storedRows.length, imported: validRows.length, invalid: invalidRows.length, duplicate: 0 }, rows: storedRows };
+    importReceipts.set(key, { hash, result });
+    response.writeHead(201).end(JSON.stringify(result));
+    return;
+  }
+  response.writeHead(404).end(JSON.stringify({ status: 404, code: 'ROUTE_NOT_FOUND' }));
+});
+
+server.listen(3101, '127.0.0.1');

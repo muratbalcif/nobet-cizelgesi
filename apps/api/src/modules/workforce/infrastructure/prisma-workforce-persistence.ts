@@ -1,0 +1,264 @@
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, Profession } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { PrismaService } from '../../../shared/database/prisma.service';
+import { AUDIT_OUTBOX_WRITER, AuditOutboxRecord, AuditOutboxWriter } from '../../audit/application/audit-outbox.port';
+import { EmployeeImportMapping, EmployeeImportSourceRow, validateEmployeeImportRows } from '../domain/employee-import';
+import { EmployeeAuditContext, EmployeeImportAuditContext, EmployeeImportResult, EmployeeImportSnapshot, EmployeeImportStoredRow, EmployeeInput, EmployeeListQuery, EmployeePatch, WorkforcePersistence } from '../application/workforce-persistence.port';
+
+const employeeSelect = {
+  id: true,
+  organizationId: true,
+  fullName: true,
+  profession: true,
+  fte: true,
+  active: true,
+  department: { select: { id: true, name: true } },
+  skills: { select: { code: true }, orderBy: { code: 'asc' as const } },
+  createdAt: true,
+  updatedAt: true,
+};
+
+function employeeResponse(row: Prisma.EmployeeGetPayload<{ select: typeof employeeSelect }>) {
+  return {
+    id: row.id,
+    fullName: row.fullName,
+    profession: row.profession,
+    fte: row.fte.toFixed(2),
+    active: row.active,
+    department: row.department,
+    skills: row.skills.map(({ code }) => code),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+@Injectable()
+export class PrismaWorkforcePersistence implements WorkforcePersistence {
+  constructor(
+    private readonly db: PrismaService,
+    @Inject(AUDIT_OUTBOX_WRITER) private readonly auditOutbox: AuditOutboxWriter,
+  ) {}
+
+  async create(organizationId: string, input: EmployeeInput, audit: EmployeeAuditContext) {
+    return this.db.$transaction(async (tx) => {
+      await this.assertDepartmentTenant(tx, organizationId, input.departmentId);
+      const row = await tx.employee.create({
+        data: {
+          organizationId,
+          departmentId: input.departmentId,
+          fullName: input.fullName,
+          profession: input.profession,
+          fte: new Prisma.Decimal(input.fte),
+        },
+        select: employeeSelect,
+      });
+      if (input.skills.length) await tx.employeeSkill.createMany({ data: input.skills.map((code) => ({ organizationId, employeeId: row.id, code })) });
+      const complete = await tx.employee.findUniqueOrThrow({ where: { id_organizationId: { id: row.id, organizationId } }, select: employeeSelect });
+      await this.appendAudit(tx, audit, organizationId, row.id, 'created', ['fullName', 'profession', 'skills', 'fte', 'departmentId', 'active']);
+      return employeeResponse(complete);
+    });
+  }
+
+  async list(organizationId: string, query: EmployeeListQuery) {
+    const where: Prisma.EmployeeWhereInput = {
+      organizationId,
+      ...(query.search ? { fullName: { contains: query.search.trim(), mode: 'insensitive' } } : {}),
+      ...(query.profession ? { profession: query.profession } : {}),
+      ...(query.active === undefined ? {} : { active: query.active }),
+      ...(query.skillCode ? { skills: { some: { organizationId, code: query.skillCode } } } : {}),
+    };
+    const [rows, total] = await Promise.all([
+      this.db.employee.findMany({ where, select: employeeSelect, orderBy: [{ fullName: 'asc' }, { id: 'asc' }], skip: query.skip ?? (query.page - 1) * query.pageSize, take: query.pageSize }),
+      this.db.employee.count({ where }),
+    ]);
+    return { items: rows.map(employeeResponse), page: query.page, pageSize: query.pageSize, total, totalPages: Math.ceil(total / query.pageSize) };
+  }
+
+  async find(organizationId: string, employeeId: string) {
+    const row = await this.db.employee.findFirst({ where: { id: employeeId, organizationId }, select: employeeSelect });
+    return row ? employeeResponse(row) : null;
+  }
+
+  async update(organizationId: string, employeeId: string, patch: EmployeePatch, audit: EmployeeAuditContext) {
+    return this.db.$transaction(async (tx) => {
+      await this.assertDepartmentTenant(tx, organizationId, patch.departmentId);
+      const { skills, fte, ...scalarFields } = patch;
+      try {
+        const row = await tx.employee.update({
+          where: { id_organizationId: { id: employeeId, organizationId } },
+          data: {
+            ...scalarFields,
+            ...(fte === undefined ? {} : { fte: new Prisma.Decimal(fte) }),
+          },
+          select: employeeSelect,
+        });
+        if (skills !== undefined) {
+          await tx.employeeSkill.deleteMany({ where: { organizationId, employeeId } });
+          if (skills.length) await tx.employeeSkill.createMany({ data: skills.map((code) => ({ organizationId, employeeId, code })) });
+        }
+        const complete = skills === undefined
+          ? row
+          : await tx.employee.findUniqueOrThrow({ where: { id_organizationId: { id: employeeId, organizationId } }, select: employeeSelect });
+        await this.appendAudit(tx, audit, organizationId, employeeId, 'updated', Object.keys(patch));
+        return employeeResponse(complete);
+      } catch (error) {
+        this.mapMissing(error);
+      }
+    });
+  }
+
+  async setActive(organizationId: string, employeeId: string, active: boolean, audit: EmployeeAuditContext) {
+    return this.db.$transaction(async (tx) => {
+      try {
+        const row = await tx.employee.update({
+          where: { id_organizationId: { id: employeeId, organizationId } },
+          data: { active },
+          select: employeeSelect,
+        });
+        await this.appendAudit(tx, audit, organizationId, employeeId, active ? 'activated' : 'deactivated', ['active']);
+        return employeeResponse(row);
+      } catch (error) {
+        this.mapMissing(error);
+      }
+    });
+  }
+
+  async getImportSnapshot(organizationId: string): Promise<EmployeeImportSnapshot> {
+    const [employees, departments] = await Promise.all([
+      this.db.employee.findMany({ where: { organizationId }, select: { fullName: true } }),
+      this.db.department.findMany({ where: { organizationId }, select: { id: true, name: true } }),
+    ]);
+    return { employees, departments };
+  }
+
+  async commitImport(
+    organizationId: string,
+    actorId: string,
+    idempotencyKey: string,
+    contentHash: string,
+    rows: readonly EmployeeImportSourceRow[],
+    mapping: EmployeeImportMapping,
+    audit: EmployeeImportAuditContext,
+  ): Promise<EmployeeImportResult> {
+    try {
+      return await this.db.$transaction(async (tx) => {
+        // Serialize imports per workspace so distinct keys cannot pass the duplicate-name snapshot concurrently.
+        await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}, 0)) IS NULL AS locked`);
+        const existing = await tx.employeeImportReceipt.findUnique({
+          where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } },
+          select: { contentHash: true, result: true },
+        });
+        if (existing) return this.replayReceipt(existing, idempotencyKey, contentHash);
+
+        const [employees, departments] = await Promise.all([
+          tx.employee.findMany({ where: { organizationId }, select: { fullName: true } }),
+          tx.department.findMany({ where: { organizationId }, select: { id: true, name: true } }),
+        ]);
+        const validation = validateEmployeeImportRows(rows, mapping, employees, departments);
+        const ready = validation.filter((row) => row.status === 'READY');
+        const employeeIds = new Map<number, string>(ready.map(({ sourceRow }) => [sourceRow, randomUUID()]));
+
+        if (ready.length) {
+          await tx.employee.createMany({ data: ready.map(({ sourceRow, employee }) => ({
+            id: employeeIds.get(sourceRow)!,
+            organizationId,
+            departmentId: employee!.departmentId,
+            fullName: employee!.fullName,
+            profession: employee!.profession as Profession,
+            fte: new Prisma.Decimal(employee!.fte),
+          })) });
+          const skills = ready.flatMap(({ sourceRow, employee }) => employee!.skills.map((code) => ({
+            organizationId,
+            employeeId: employeeIds.get(sourceRow)!,
+            code,
+          })));
+          if (skills.length) await tx.employeeSkill.createMany({ data: skills });
+          const auditRecords: AuditOutboxRecord[] = ready.map(({ sourceRow }) => {
+            const employeeId = employeeIds.get(sourceRow)!;
+            return {
+              eventId: randomUUID(),
+              actorId: audit.actorId,
+              organizationId,
+              action: 'workforce.employee.imported',
+              eventType: 'workforce.employee.imported',
+              aggregateType: 'Employee',
+              aggregateId: employeeId,
+              correlationId: audit.correlationId,
+              requestId: audit.requestId,
+              payload: { employeeId, changedFields: 'fullName,profession,skills,fte,departmentId,active' },
+            };
+          });
+          await this.auditOutbox.appendMany(tx, auditRecords);
+        }
+
+        const storedRows: EmployeeImportStoredRow[] = validation.map(({ sourceRow, status, errorCodes }) => ({
+          sourceRow,
+          status: status === 'READY' ? 'IMPORTED' : status,
+          ...(status === 'READY' ? { employeeId: employeeIds.get(sourceRow)! } : {}),
+          errorCodes,
+        }));
+        const summary = {
+          total: storedRows.length,
+          imported: storedRows.filter(({ status }) => status === 'IMPORTED').length,
+          invalid: storedRows.filter(({ status }) => status === 'INVALID').length,
+          duplicate: storedRows.filter(({ status }) => status === 'DUPLICATE').length,
+        };
+        const result = { summary, rows: storedRows };
+        await tx.employeeImportReceipt.create({ data: {
+          organizationId,
+          idempotencyKey,
+          contentHash,
+          createdBy: actorId,
+          result: result as unknown as Prisma.InputJsonValue,
+        } });
+        return { idempotencyKey, contentHash, replayed: false, ...result };
+      }, { maxWait: 5_000, timeout: 30_000 });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const existing = await this.db.employeeImportReceipt.findUnique({
+          where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } },
+          select: { contentHash: true, result: true },
+        });
+        if (existing) return this.replayReceipt(existing, idempotencyKey, contentHash);
+      }
+      throw error;
+    }
+  }
+
+  private async assertDepartmentTenant(tx: Prisma.TransactionClient, organizationId: string, departmentId?: string): Promise<void> {
+    if (!departmentId) return;
+    const department = await tx.department.findFirst({ where: { id: departmentId, organizationId }, select: { id: true } });
+    if (!department) throw new BadRequestException('DEPARTMENT_NOT_IN_WORKSPACE');
+  }
+
+  private async appendAudit(tx: Prisma.TransactionClient, audit: EmployeeAuditContext, organizationId: string, employeeId: string, action: string, changedFields: string[]): Promise<void> {
+    await this.auditOutbox.append(tx, {
+      eventId: audit.eventId,
+      actorId: audit.actorId,
+      organizationId,
+      action: `workforce.employee.${action}`,
+      eventType: `workforce.employee.${action}`,
+      aggregateType: 'Employee',
+      aggregateId: employeeId,
+      correlationId: audit.correlationId,
+      requestId: audit.requestId,
+      payload: { employeeId, changedFields: changedFields.sort().join(',') },
+    });
+  }
+
+  private replayReceipt(
+    existing: { contentHash: string; result: Prisma.JsonValue },
+    idempotencyKey: string,
+    contentHash: string,
+  ): EmployeeImportResult {
+    if (existing.contentHash !== contentHash) throw new ConflictException('IDEMPOTENCY_KEY_REUSED');
+    const stored = existing.result as unknown as Pick<EmployeeImportResult, 'summary' | 'rows'>;
+    return { idempotencyKey, contentHash, replayed: true, summary: stored.summary, rows: stored.rows };
+  }
+
+  private mapMissing(error: unknown): never {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') throw new NotFoundException('EMPLOYEE_NOT_FOUND');
+    throw error;
+  }
+}

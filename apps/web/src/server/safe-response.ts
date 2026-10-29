@@ -1,0 +1,42 @@
+import { NextResponse } from 'next/server';
+import { ApiProblemError } from '../shared/api/api-error';
+
+const titles: Record<number, string> = {
+  400: 'Bad Request',
+  401: 'Unauthorized',
+  403: 'Forbidden',
+  404: 'Not Found',
+  409: 'Conflict',
+  429: 'Too Many Requests',
+  502: 'Bad Gateway',
+  503: 'Service Unavailable',
+};
+
+export function safeProblemResponse(error: unknown): NextResponse {
+  const problem = error instanceof ApiProblemError
+    ? error
+    : new ApiProblemError(502, 'API_UNAVAILABLE');
+  const headers = new Headers({
+    'cache-control': 'no-store',
+    'content-type': 'application/problem+json; charset=utf-8',
+  });
+  if (problem.correlationId) headers.set('x-correlation-id', problem.correlationId);
+  return NextResponse.json({
+    type: 'about:blank',
+    title: titles[problem.status] ?? (problem.status >= 500 ? 'Internal Server Error' : 'Request Failed'),
+    status: problem.status,
+    code: problem.code,
+    ...(problem.correlationId ? { correlationId: problem.correlationId } : {}),
+  }, { status: problem.status, headers });
+}
+
+export async function safeUpstreamResponse(upstream: Response): Promise<NextResponse> {
+  const headers = new Headers({
+    'cache-control': 'no-store',
+    'content-type': upstream.headers.get('content-type') ?? 'application/json; charset=utf-8',
+  });
+  const correlationId = upstream.headers.get('x-correlation-id');
+  if (correlationId) headers.set('x-correlation-id', correlationId);
+  const body = await upstream.arrayBuffer();
+  return new NextResponse(body, { status: upstream.status, headers });
+}
