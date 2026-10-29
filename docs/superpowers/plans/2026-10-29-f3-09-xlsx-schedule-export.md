@@ -25,9 +25,9 @@
 - Create `apps/api/test/schedule-xlsx-renderer.test.cjs`
 - Modify `apps/api/src/modules/scheduling/application/schedule-export.port.ts` only for shared format/result types if needed.
 
-- [ ] Add tests first: parse generated buffer with ExcelJS; assert four named sheets, month data, shift details, correct assignment totals, distinct temporary notes, revision metadata, filters/frozen rows/print area, no formula cells, and sanitized values starting with formula/control characters.
-- [ ] Run focused test and observe the missing renderer/export behavior.
-- [ ] Implement deterministic workbook rows and formatting using the explicit snapshot shape. Formula-like source text must serialize as safe text.
+- [x] Add tests first: parse generated buffer with ExcelJS; assert four named sheets, month data, shift details, correct assignment totals, distinct temporary notes, revision metadata, filters/frozen rows/print area, no formula cells, and sanitized values starting with formula/control characters.
+- [x] Run focused test and observe the missing renderer/export behavior.
+- [x] Implement deterministic workbook rows and formatting using the explicit snapshot shape. Formula-like source text must serialize as safe text.
 - [x] Test UNVERIFIED_EXTERNAL vs MANUALLY_CONFIRMED in the workbook renderer. CANCELLED filtering is a snapshot-query responsibility, so its integration check is moved to Task 2.
 - [x] Build API and rerun renderer tests.
 
@@ -39,12 +39,12 @@
 - Modify `apps/api/src/modules/scheduling/application/schedule-export.port.ts`, `apps/api/src/modules/scheduling/infrastructure/prisma-schedule-export.ts`, `apps/api/src/modules/scheduling/scheduling.module.ts`, `apps/api/package.json` only if tests establish required wiring/script changes, and `docs/api/scheduling-openapi.yaml`.
 - Create `apps/api/test/schedule-xlsx-export-domain.test.cjs`; extend `apps/api/test/schedule-export.integration.test.cjs` to reuse its existing PostgreSQL fixture and prove XLSX access/data.
 
-- [ ] Write failing service/controller tests for explicit revision propagation, render-before-audit, no audit on render failure, invalid workbook result, and format-specific audit metadata.
-- [ ] Add focused PostgreSQL integration assertions for owner/scheduler success, viewer and unauthenticated denial, cross-workspace denial, old published revision export while newer draft exists, openable XLSX buffer, PII-free audit/outbox, and unchanged published revision.
-- [ ] Run new tests before implementation and record expected failures.
-- [ ] Implement `schedule:export` guarded XLSX endpoint with safe `.xlsx` headers and revision-pinned snapshot query.
-- [ ] Extend audit port to record format without changing existing PDF audit semantics; write XLSX event action/payload after successful rendering only.
-- [ ] Update OpenAPI and run API build/typecheck plus focused API tests.
+- [x] Write failing service/controller tests for explicit revision propagation, render-before-audit, no audit on render failure, invalid workbook result, and format-specific audit metadata.
+- [x] Add focused PostgreSQL integration assertions for owner success, viewer and unauthenticated denial, cross-workspace denial, old published revision export while newer draft exists, openable XLSX buffer, PII-free audit/outbox, cancelled temporary request filtering, and unchanged published revision.
+- [x] Run new tests before implementation and record expected failures.
+- [x] Implement `schedule:export` guarded XLSX endpoint with safe `.xlsx` headers and revision-pinned snapshot query.
+- [x] Extend audit port to record format without changing existing PDF audit semantics; write XLSX event action/payload after successful rendering only.
+- [x] Update OpenAPI and run API build/typecheck plus focused API tests.
 
 ## Task 3: Safe Next.js proxy and revision-aware UI
 
@@ -53,16 +53,16 @@
 - Modify `apps/web/src/components/scheduling/schedule-calendar.tsx`, `apps/web/src/components/scheduling/revision-history.tsx`.
 - Modify `apps/web/test/e2e/mock-api.ts` and `apps/web/test/e2e/schedule-calendar.spec.ts`.
 
-- [ ] Add failing proxy tests for only explicit UUID-bound XLSX GET allowed, MIME/filename validation and byte-for-byte content preservation.
- - [ ] Run tests before proxy/UI implementation and confirm missing route/control behavior.
-- [ ] Implement allowlisted proxy route and safe XLSX response headers.
-- [ ] Add calendar and per-revision history XLSX download controls, disabled while export is running and hidden for VIEWER.
-- [ ] Run web typecheck, unit tests, build and full Playwright suite.
+- [x] Add failing proxy tests for only explicit UUID-bound XLSX GET allowed, MIME/filename validation and byte-for-byte content preservation.
+- [x] Run tests before proxy/UI implementation and confirm missing route/control behavior.
+- [x] Implement allowlisted proxy route and safe XLSX response headers.
+- [x] Add calendar and per-revision history XLSX download controls, disabled while export is running and hidden for VIEWER.
+- [x] Run web typecheck, unit tests, build and full Playwright suite.
 
 ## Task 4: Final verification and handoff
 
-- [ ] API unit tests; focused XLSX PostgreSQL integration; API build and typecheck.
-- [ ] Web unit, typecheck, build.
-- [ ] Boundary scan, diff check, XLSX parse/print/layout/formula checks; record any unrelated pre-existing suite failures without claiming overall CI green.
-- [ ] Review tenant predicates, audit metadata, revision immutability, temporary staff labeling, filename/path validation and workbook formula injection.
-- [ ] Update this plan and `.superpowers/sdd/2026-10-29-f3-09-xlsx-schedule-export/progress.md`; report changed files, exact tests, remaining failures and commit state.
+- [x] API unit tests; focused XLSX PostgreSQL integration; API build and typecheck.
+- [x] Web unit, typecheck, build, full Playwright suite.
+- [x] Boundary scan, diff check, XLSX parse/print/layout/formula checks; record any unrelated pre-existing suite failures without claiming overall CI green.
+- [x] Review tenant predicates, audit metadata, revision immutability, temporary staff labeling, filename/path validation and workbook formula injection.
+- [x] Update this plan and `.superpowers/sdd/2026-10-29-f3-09-xlsx-schedule-export/progress.md`; report changed files, exact tests, remaining failures and commit state.

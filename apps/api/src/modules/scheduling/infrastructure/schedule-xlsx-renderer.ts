@@ -67,7 +67,7 @@ export async function renderScheduleXlsx(snapshot: ScheduleExportSnapshot): Prom
   for (const sheet of [monthly, totals, details, temporary]) {
     styleRows(sheet);
     sheet.views = [{ state: 'frozen', ySplit: headerRow }];
-    sheet.autoFilter = { from: { row: headerRow, column: 1 }, to: { row: headerRow, column: sheet.columnCount } };
+    sheet.autoFilter = { from: { row: headerRow, column: 1 }, to: { row: Math.max(headerRow, sheet.rowCount), column: sheet.columnCount } };
     sheet.pageSetup = { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: `1:${headerRow}` };
     sheet.pageSetup.printArea = `A1:${columnLetter(sheet.columnCount)}${Math.max(headerRow, sheet.rowCount)}`;
     sheet.headerFooter.oddFooter = '&LŞirket içi çizelge raporu&C&PA';
