@@ -480,6 +480,7 @@ model ScheduleRevision {
 
 model ShiftInstance {
   id                String           @id @default(uuid())
+  logicalShiftId    String           @default(uuid())
   organizationId    String
   scheduleId        String
   revisionId        String
@@ -495,6 +496,7 @@ model ShiftInstance {
 
   @@unique([id, organizationId])
   @@unique([id, revisionId, organizationId])
+  @@unique([revisionId, logicalShiftId])
   @@index([organizationId, revisionId, startsAt])
   @@index([organizationId, startsAt])
 }

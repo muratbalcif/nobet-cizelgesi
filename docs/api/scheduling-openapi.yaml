@@ -35,6 +35,67 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { description: Authentication required }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /workspaces/{workspaceId}/schedules/{scheduleId}/revisions/{revisionId}/pdf:
+    get:
+      operationId: exportScheduleRevisionPdf
+      summary: Download a PDF for one explicit immutable schedule revision
+      description: Requires schedule:export from the active database membership. Never resolves the latest revision implicitly. The PDF is an in-app schedule output, not official hospital administrative approval.
+      tags: [Scheduling]
+      parameters:
+        - $ref: '#/components/parameters/workspaceId'
+        - in: path
+          name: scheduleId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: revisionId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: paper
+          schema: { type: string, enum: [A4, A3], default: A4 }
+        - in: query
+          name: layout
+          schema: { type: string, enum: [detail, matrix], default: detail }
+      responses:
+        '200':
+          description: Revision-pinned PDF in landscape orientation
+          headers:
+            Content-Disposition: { schema: { type: string } }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Authentication required }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Schedule or revision not found in workspace }
+  /workspaces/{workspaceId}/schedules/{scheduleId}/revisions/{revisionId}/xlsx:
+    get:
+      operationId: exportScheduleRevisionXlsx
+      summary: Download an Excel workbook for one explicit immutable schedule revision
+      description: Requires schedule:export from the active database membership. The workbook contains monthly schedule, per-person totals, shift details and separate temporary staffing notes. It never resolves the latest revision implicitly. Unverified temporary staffing is not represented as an assignment, and the workbook is not official hospital administrative approval.
+      tags: [Scheduling]
+      parameters:
+        - $ref: '#/components/parameters/workspaceId'
+        - in: path
+          name: scheduleId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: revisionId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Revision-pinned XLSX workbook
+          headers:
+            Content-Disposition: { schema: { type: string } }
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        '401': { description: Authentication required }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Schedule or revision not found in workspace }
   /workspaces/{workspaceId}/schedules:
     post:
       operationId: createSchedule
@@ -162,10 +223,67 @@ paths:
           name: pageSize
           schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
       responses:
-        '200': { description: Revision page ordered newest first }
+        '200':
+          description: Revision page ordered newest first, with immutable snapshot metadata and a change summary against its parent.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScheduleRevisionPage' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { description: Schedule does not exist in this workspace }
+  /workspaces/{workspaceId}/schedules/{scheduleId}/revisions/compare:
+    get:
+      operationId: compareScheduleRevisions
+      summary: Compare two immutable revisions in the same workspace schedule
+      description: Read-only comparison. Both revisions must belong to the requested workspace and schedule. Solver snapshot contents and cross-unit temporary-person details are never returned.
+      tags: [Scheduling]
+      parameters:
+        - $ref: '#/components/parameters/workspaceId'
+        - $ref: '#/components/parameters/scheduleId'
+        - in: query
+          name: baseRevisionId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: targetRevisionId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Revision metadata, deterministic shift and assignment changes, and change counts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScheduleRevisionComparison' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Schedule or revision is not available in this workspace }
+  /workspaces/{workspaceId}/schedules/{scheduleId}/revisions/{revisionId}/publish:
+    post:
+      operationId: publishScheduleRevision
+      summary: Revalidate and publish a ready schedule revision
+      description: Requires schedule:publish membership permission. The server rechecks the current tenant-scoped employees, leave, availability, shift needs, published duties, temporary staffing status and immutable RuleSetVersion in one serializable transaction. A successful application publish is an in-app schedule record and does not assert official hospital administrative approval. Published revisions are immutable; later edits require a successor draft.
+      tags: [Scheduling]
+      parameters:
+        - $ref: '#/components/parameters/workspaceId'
+        - $ref: '#/components/parameters/scheduleId'
+        - $ref: '#/components/parameters/revisionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedVersion, idempotencyKey]
+              properties:
+                expectedVersion: { type: integer, minimum: 1, maximum: 9007199254740991 }
+                idempotencyKey: { type: string, format: uuid }
+      responses:
+        '201': { description: Immutable published revision; replay of the same tenant key and revision returns the original result }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Schedule or revision is not available in this workspace }
+        '409': { description: Stale version/source data, reused idempotency key, concurrent replay requiring the same-key retry, unvalidated solver output, unresolved external staffing, or current hard-rule violation }
 components:
   securitySchemes:
     bearerAuth:
@@ -208,12 +326,16 @@ components:
   schemas:
     ScheduleCalendar:
       type: object
-      required: [workspaceId, timezone, year, month, items, personnel, holidays]
+      required: [workspaceId, timezone, year, month, schedules, items, personnel, holidays]
       properties:
         workspaceId: { type: string, format: uuid }
         timezone: { type: string, description: Workspace IANA timezone }
         year: { type: integer }
         month: { type: integer, minimum: 1, maximum: 12 }
+        schedules:
+          type: array
+          description: Schedules with their newest month-overlapping revision, including schedules with no shift rows.
+          items: { $ref: '#/components/schemas/ScheduleCalendarSchedule' }
         personnel:
           type: array
           description: Active personnel in this workspace, containing only minimum calendar identity fields.
@@ -225,6 +347,86 @@ components:
         items:
           type: array
           items: { $ref: '#/components/schemas/ScheduleCalendarItem' }
+    ScheduleCalendarSchedule:
+      type: object
+      required: [scheduleId, scheduleName, departmentId, departmentName, revisionId, revisionNumber, revisionStatus, revisionVersion]
+      properties:
+        scheduleId: { type: string, format: uuid }
+        scheduleName: { type: string }
+        departmentId: { type: string, format: uuid }
+        departmentName: { type: string }
+        revisionId: { type: string, format: uuid }
+        revisionNumber: { type: integer, minimum: 1 }
+        revisionStatus: { type: string, enum: [DRAFT, GENERATING, READY, PUBLISHED, ARCHIVED] }
+        revisionVersion: { type: integer, minimum: 1 }
+    ScheduleRevisionChangeSummary:
+      type: object
+      required: [addedShifts, removedShifts, changedShifts, addedAssignments, removedAssignments, changedAssignments, totalChanges]
+      properties:
+        addedShifts: { type: integer, minimum: 0 }
+        removedShifts: { type: integer, minimum: 0 }
+        changedShifts: { type: integer, minimum: 0 }
+        addedAssignments: { type: integer, minimum: 0 }
+        removedAssignments: { type: integer, minimum: 0 }
+        changedAssignments: { type: integer, minimum: 0 }
+        totalChanges: { type: integer, minimum: 0 }
+    ScheduleRevision:
+      type: object
+      required: [id, scheduleId, revisionNumber, parentRevisionId, status, version, startDate, endDate, rulesetVersionId, createdBy, updatedBy, createdAt, updatedAt, publishedAt, snapshotHash, generationJobId, changeSummary]
+      properties:
+        id: { type: string, format: uuid }
+        scheduleId: { type: string, format: uuid }
+        revisionNumber: { type: integer, minimum: 1 }
+        parentRevisionId: { type: string, format: uuid, nullable: true }
+        status: { type: string, enum: [DRAFT, GENERATING, READY, PUBLISHED, ARCHIVED] }
+        version: { type: integer, minimum: 1 }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        rulesetVersionId: { type: string, format: uuid, nullable: true }
+        createdBy: { type: string, format: uuid, nullable: true }
+        updatedBy: { type: string, format: uuid, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        publishedAt: { type: string, format: date-time, nullable: true }
+        snapshotHash: { type: string, nullable: true, pattern: '^sha256:' }
+        generationJobId: { type: string, format: uuid, nullable: true }
+        changeSummary: { $ref: '#/components/schemas/ScheduleRevisionChangeSummary' }
+    ScheduleRevisionPage:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ScheduleRevision' }
+        pagination:
+          type: object
+          required: [page, pageSize, totalItems, totalPages]
+          properties:
+            page: { type: integer, minimum: 1 }
+            pageSize: { type: integer, minimum: 1, maximum: 100 }
+            totalItems: { type: integer, minimum: 0 }
+            totalPages: { type: integer, minimum: 0 }
+    ScheduleRevisionComparison:
+      type: object
+      required: [baseRevision, targetRevision, shifts, assignments, summary]
+      properties:
+        baseRevision: { $ref: '#/components/schemas/ScheduleRevision' }
+        targetRevision: { $ref: '#/components/schemas/ScheduleRevision' }
+        shifts:
+          type: object
+          required: [added, removed, changed]
+          properties:
+            added: { type: array, items: { type: object, additionalProperties: true } }
+            removed: { type: array, items: { type: object, additionalProperties: true } }
+            changed: { type: array, items: { type: object, additionalProperties: true } }
+        assignments:
+          type: object
+          required: [added, removed, changed]
+          properties:
+            added: { type: array, items: { type: object, additionalProperties: true } }
+            removed: { type: array, items: { type: object, additionalProperties: true } }
+            changed: { type: array, items: { type: object, additionalProperties: true } }
+        summary: { $ref: '#/components/schemas/ScheduleRevisionChangeSummary' }
     ScheduleCalendarPersonnel:
       type: object
       required: [id, fullName, active]

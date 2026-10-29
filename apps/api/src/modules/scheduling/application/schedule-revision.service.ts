@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { ActorContext } from '../../tenancy/application/actor-context';
 import { RequestContext } from '../../../shared/http/request-context';
 import { ScheduleRevisionStatus } from '../domain/schedule-status';
+import { assertAssignmentCommand, ScheduleAssignmentCommand, ScheduleAssignmentCommandError } from '../domain/schedule-assignment';
 import {
   CreateScheduleInput,
   ScheduleRevisionPatch,
@@ -29,6 +30,11 @@ export class ScheduleRevisionService {
     return this.persistence.listRevisions(workspaceId, scheduleId, page, pageSize);
   }
 
+  compareRevisions(workspaceId: string, scheduleId: string, baseRevisionId: string, targetRevisionId: string) {
+    if (baseRevisionId === targetRevisionId) throw new BadRequestException('SCHEDULE_REVISION_COMPARE_PAIR_INVALID');
+    return this.persistence.compareRevisions(workspaceId, scheduleId, baseRevisionId, targetRevisionId);
+  }
+
   forkPublishedRevision(actor: ActorContext, workspaceId: string, scheduleId: string, sourceRevisionId: string, expectedVersion: number, request: RequestContext) {
     return this.persistence.forkPublishedRevision(workspaceId, scheduleId, sourceRevisionId, expectedVersion, this.audit(actor, request));
   }
@@ -39,7 +45,25 @@ export class ScheduleRevisionService {
   }
 
   transitionRevision(actor: ActorContext, workspaceId: string, scheduleId: string, revisionId: string, expectedVersion: number, status: ScheduleRevisionStatus, request: RequestContext) {
+    if (status === 'PUBLISHED') throw new BadRequestException('SCHEDULE_PUBLISH_ENDPOINT_REQUIRED');
     return this.persistence.transitionRevision(workspaceId, scheduleId, revisionId, expectedVersion, status, this.audit(actor, request));
+  }
+
+  publishRevision(actor: ActorContext, workspaceId: string, scheduleId: string, revisionId: string, expectedVersion: number, idempotencyKey: string, request: RequestContext) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(idempotencyKey)) {
+      throw new BadRequestException('SCHEDULE_PUBLISH_IDEMPOTENCY_KEY_INVALID');
+    }
+    return this.persistence.publishRevision(workspaceId, scheduleId, revisionId, expectedVersion, idempotencyKey, this.audit(actor, request));
+  }
+
+  changeAssignments(actor: ActorContext, workspaceId: string, scheduleId: string, revisionId: string, command: ScheduleAssignmentCommand, request: RequestContext) {
+    try {
+      assertAssignmentCommand(command);
+    } catch (error) {
+      if (error instanceof ScheduleAssignmentCommandError) throw new BadRequestException(error.code);
+      throw error;
+    }
+    return this.persistence.changeAssignments(workspaceId, scheduleId, revisionId, command, this.audit(actor, request));
   }
 
   private validatePeriod(startDate: string, endDate: string): void {

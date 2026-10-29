@@ -9,7 +9,7 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "typecheck": "tsc --noEmit --project tsconfig.json",
-    "test:unit": "node --test test/*-domain.test.cjs test/generation-outbox-publisher.test.cjs test/audit-outbox-writer.test.cjs test/solver-contract-v1.test.cjs test/solver-contract-v2.test.cjs test/solver-worker-contract.test.cjs test/schedule-aggregate.test.cjs test/schedule-revision-api-domain.test.cjs",
+    "test:unit": "node --test test/*-domain.test.cjs test/schedule-export-renderer.test.cjs test/schedule-xlsx-renderer.test.cjs test/generation-outbox-publisher.test.cjs test/audit-outbox-writer.test.cjs test/solver-contract-v1.test.cjs test/solver-contract-v2.test.cjs test/solver-worker-contract.test.cjs test/schedule-aggregate.test.cjs test/schedule-revision-api-domain.test.cjs",
     "test:integration": "node --test --test-concurrency=1 test/*.integration.test.cjs",
     "test:solver-e2e": "node --test --test-concurrency=1 test/solver-e2e.integration.test.cjs",
     "test:solver-snapshot": "node --test --test-concurrency=1 test/solver-input-snapshot.integration.test.cjs"
@@ -30,6 +30,7 @@
     "dotenv": "^16.6.1",
     "exceljs": "^4.4.0",
     "nodemailer": "^10.2.1",
+    "pdfkit": "^0.20.2",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "yauzl": "^3.4.0"
@@ -41,6 +42,7 @@
     "@types/busboy": "^1.5.5",
     "@types/node": "^22.0.0",
     "@types/nodemailer": "^8.0.2",
+    "@types/pdfkit": "^0.17.7",
     "@types/yauzl": "^3.4.0",
     "prisma": "^6.0.0",
     "typescript": "^5.6.0"

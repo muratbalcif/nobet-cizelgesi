@@ -13,6 +13,17 @@ export interface ScheduleCalendarHoliday {
   name: string;
 }
 
+export interface ScheduleCalendarSchedule {
+  scheduleId: string;
+  scheduleName: string;
+  departmentId: string;
+  departmentName: string;
+  revisionId: string;
+  revisionNumber: number;
+  revisionStatus: CalendarRevisionStatus;
+  revisionVersion: number;
+}
+
 export interface ScheduleCalendarAssignment {
   employeeId: string;
   fullName: string;
@@ -33,6 +44,7 @@ export interface ScheduleCalendarItem {
   revisionId: string;
   revisionNumber: number;
   revisionStatus: CalendarRevisionStatus;
+  revisionVersion: number;
   startsAt: string;
   endsAt: string;
   shiftTypeId: string;
@@ -50,6 +62,7 @@ export interface ScheduleCalendarResponse {
   timezone: string;
   year: number;
   month: number;
+  schedules: ScheduleCalendarSchedule[];
   personnel: ScheduleCalendarPersonnel[];
   holidays: ScheduleCalendarHoliday[];
   items: ScheduleCalendarItem[];

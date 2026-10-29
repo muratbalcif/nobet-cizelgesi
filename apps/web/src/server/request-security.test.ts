@@ -118,6 +118,50 @@ test('temporary staffing proxy forwards only scoped person and request routes', 
   assert.equal(workspaceApiPath(['workspaces', workspace, 'temporary-staffing', 'people', 'export'], 'GET'), null);
 });
 
+test('schedule editor proxy allows only assignment PATCH and revision fork POST routes', () => {
+  const workspace = '9f3ea773-ade3-492a-9b1f-930c74683840';
+  const schedule = '43f6c639-3df6-477b-9f58-4e4fd61c53cf';
+  const revision = '53f6c639-3df6-477b-9f58-4e4fd61c53cf';
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'revisions', revision, 'assignments'], 'PATCH'),
+    `/workspaces/${workspace}/schedules/${schedule}/revisions/${revision}/assignments`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'revisions'], 'POST'),
+    `/workspaces/${workspace}/schedules/${schedule}/revisions`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'revisions'], 'GET'),
+    `/workspaces/${workspace}/schedules/${schedule}/revisions`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'revisions', 'compare'], 'GET'),
+    `/workspaces/${workspace}/schedules/${schedule}/revisions/compare`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'revisions', revision, 'assignments'], 'GET'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', 'not-a-uuid', 'revisions', revision, 'assignments'], 'PATCH'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'revisions', 'not-a-uuid', 'assignments'], 'PATCH'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'revisions', revision, 'assignments', 'extra'], 'PATCH'), null);
+  assert.equal(workspaceApiPath(['workspaces', '..', 'schedules', schedule, 'revisions'], 'POST'), null);
+  assert.equal(isSameOriginMutation(new Request('http://localhost:3001/api/backend/workspaces/schedules', {
+    method: 'PATCH', headers: { origin: 'https://attacker.example' },
+  })), false);
+});
+
+test('schedule PDF proxy allows only an explicit workspace, schedule and revision UUID GET route', () => {
+  const workspace = '9f3ea773-ade3-492a-9b1f-930c74683840';
+  const schedule = '43f6c639-3df6-477b-9f58-4e4fd61c53cf';
+  const revision = '53f6c639-3df6-477b-9f58-4e4fd61c53cf';
+  const path = ['workspaces', workspace, 'schedules', schedule, 'revisions', revision, 'pdf'];
+  assert.equal(workspaceApiPath(path, 'GET'), `/workspaces/${workspace}/schedules/${schedule}/revisions/${revision}/pdf`);
+  assert.equal(workspaceApiPath(path, 'POST'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'revisions', 'latest', 'pdf'], 'GET'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', 'not-a-uuid', 'revisions', revision, 'pdf'], 'GET'), null);
+});
+
+test('schedule XLSX proxy allows only an explicit workspace, schedule and revision UUID GET route', () => {
+  const workspace = '9f3ea773-ade3-492a-9b1f-930c74683840';
+  const schedule = '43f6c639-3df6-477b-9f58-4e4fd61c53cf';
+  const revision = '53f6c639-3df6-477b-9f58-4e4fd61c53cf';
+  const path = ['workspaces', workspace, 'schedules', schedule, 'revisions', revision, 'xlsx'];
+  assert.equal(workspaceApiPath(path, 'GET'), `/workspaces/${workspace}/schedules/${schedule}/revisions/${revision}/xlsx`);
+  assert.equal(workspaceApiPath(path, 'POST'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', schedule, 'revisions', 'latest', 'xlsx'], 'GET'), null);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'schedules', 'not-a-uuid', 'revisions', revision, 'xlsx'], 'GET'), null);
+});
+
 test('policy proxy forwards only current/history reads and append-version POST for a valid workspace', () => {
   const workspace = '9f3ea773-ade3-492a-9b1f-930c74683840';
   const version = '43f6c639-3df6-477b-9f58-4e4fd61c53cf';

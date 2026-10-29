@@ -17,7 +17,10 @@ export function safeProblemResponse(error: unknown): NextResponse {
     ? error
     : new ApiProblemError(502, 'API_UNAVAILABLE');
   const headers = new Headers({
-    'cache-control': 'no-store',
+    'cache-control': 'private, no-store, no-cache, max-age=0, must-revalidate',
+    'pragma': 'no-cache',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
     'content-type': 'application/problem+json; charset=utf-8',
   });
   if (problem.correlationId) headers.set('x-correlation-id', problem.correlationId);
@@ -37,6 +40,14 @@ export async function safeUpstreamResponse(upstream: Response): Promise<NextResp
   });
   const correlationId = upstream.headers.get('x-correlation-id');
   if (correlationId) headers.set('x-correlation-id', correlationId);
+  const disposition = upstream.headers.get('content-disposition');
+  if (disposition && (/^attachment; filename="nobet-cizelgesi-r\d+-a[34]-(?:detail|matrix)\.pdf"$/u.test(disposition)
+    || /^attachment; filename="nobet-cizelgesi-r\d+\.xlsx"$/u.test(disposition))) {
+    headers.set('content-disposition', disposition);
+  }
+  headers.set('content-security-policy', "default-src 'none'; sandbox");
+  headers.set('cross-origin-resource-policy', 'same-origin');
+  headers.set('vary', 'Cookie, Authorization');
   const body = await upstream.arrayBuffer();
   return new NextResponse(body, { status: upstream.status, headers });
 }

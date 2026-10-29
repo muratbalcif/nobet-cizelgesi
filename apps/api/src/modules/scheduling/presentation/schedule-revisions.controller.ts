@@ -5,6 +5,8 @@ import { RequestContext } from '../../../shared/http/request-context';
 import { ScheduleRevisionService } from '../application/schedule-revision.service';
 import {
   CreateScheduleDto,
+  AssignmentCommandDto,
+  CompareScheduleRevisionsDto,
   ForkScheduleRevisionDto,
   PublishScheduleRevisionDto,
   ScheduleRevisionPageDto,
@@ -35,6 +37,13 @@ export class ScheduleRevisionsController {
     return this.revisions.listRevisions(workspaceId, scheduleId, query.page, query.pageSize);
   }
 
+  @Get('schedules/:scheduleId/revisions/compare')
+  @WorkspacePermission('schedule:read')
+  compareRevisions(@Param('workspaceId') workspaceId: string, @Param('scheduleId', ParseUUIDPipe) scheduleId: string,
+    @Query() query: CompareScheduleRevisionsDto) {
+    return this.revisions.compareRevisions(workspaceId, scheduleId, query.baseRevisionId, query.targetRevisionId);
+  }
+
   @Post('schedules/:scheduleId/revisions')
   @WorkspacePermission('schedule:edit')
   forkRevision(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string, @Param('scheduleId', ParseUUIDPipe) scheduleId: string, @Body() body: ForkScheduleRevisionDto, @Req() request: RequestContext) {
@@ -47,6 +56,14 @@ export class ScheduleRevisionsController {
     return this.revisions.updateDraftRevision(actor, workspaceId, scheduleId, revisionId, body.expectedVersion, body, request);
   }
 
+  @Patch('schedules/:scheduleId/revisions/:revisionId/assignments')
+  @WorkspacePermission('schedule:edit')
+  changeAssignments(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string,
+    @Param('scheduleId', ParseUUIDPipe) scheduleId: string, @Param('revisionId', ParseUUIDPipe) revisionId: string,
+    @Body() body: AssignmentCommandDto, @Req() request: RequestContext) {
+    return this.revisions.changeAssignments(actor, workspaceId, scheduleId, revisionId, body, request);
+  }
+
   @Post('schedules/:scheduleId/revisions/:revisionId/transitions')
   @WorkspacePermission('schedule:edit')
   transition(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string, @Param('scheduleId', ParseUUIDPipe) scheduleId: string, @Param('revisionId', ParseUUIDPipe) revisionId: string, @Body() body: TransitionScheduleRevisionDto, @Req() request: RequestContext) {
@@ -56,6 +73,6 @@ export class ScheduleRevisionsController {
   @Post('schedules/:scheduleId/revisions/:revisionId/publish')
   @WorkspacePermission('schedule:publish')
   publish(@CurrentActor() actor: ActorContext, @Param('workspaceId') workspaceId: string, @Param('scheduleId', ParseUUIDPipe) scheduleId: string, @Param('revisionId', ParseUUIDPipe) revisionId: string, @Body() body: PublishScheduleRevisionDto, @Req() request: RequestContext) {
-    return this.revisions.transitionRevision(actor, workspaceId, scheduleId, revisionId, body.expectedVersion, 'PUBLISHED', request);
+    return this.revisions.publishRevision(actor, workspaceId, scheduleId, revisionId, body.expectedVersion, body.idempotencyKey, request);
   }
 }

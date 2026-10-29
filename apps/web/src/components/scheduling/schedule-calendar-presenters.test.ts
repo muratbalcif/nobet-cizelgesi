@@ -16,14 +16,14 @@ const personnel: ScheduleCalendarPersonnel[] = [
 const shifts: ScheduleCalendarItem[] = [
   {
     localDate: '2026-11-02', shiftId: 'day-shift', scheduleId: 'schedule-1', scheduleName: 'Kasım', departmentId: 'unit-1', departmentName: 'Acil',
-    revisionId: 'revision-1', revisionNumber: 1, revisionStatus: 'PUBLISHED', startsAt: '2026-11-02T05:00:00.000Z', endsAt: '2026-11-02T13:00:00.000Z',
+    revisionId: 'revision-1', revisionNumber: 1, revisionVersion: 1, revisionStatus: 'PUBLISHED', startsAt: '2026-11-02T05:00:00.000Z', endsAt: '2026-11-02T13:00:00.000Z',
     shiftTypeId: 'day', shiftTypeName: 'Gündüz', shiftPeriod: 'DAY', requiredCount: 1,
     assignments: [{ employeeId: 'employee-1', fullName: 'Ayşe Hemşire', profession: 'NURSE', source: 'MANUAL', departmentName: 'Acil', skills: [], verificationStatus: 'VERIFIED' }],
     assignedCount: 1, openCount: 0, warningCodes: [],
   },
   {
     localDate: '2026-11-02', shiftId: 'night-shift', scheduleId: 'schedule-1', scheduleName: 'Kasım', departmentId: 'unit-1', departmentName: 'Acil',
-    revisionId: 'revision-1', revisionNumber: 1, revisionStatus: 'PUBLISHED', startsAt: '2026-11-02T17:00:00.000Z', endsAt: '2026-11-03T05:00:00.000Z',
+    revisionId: 'revision-1', revisionNumber: 1, revisionVersion: 1, revisionStatus: 'PUBLISHED', startsAt: '2026-11-02T17:00:00.000Z', endsAt: '2026-11-03T05:00:00.000Z',
     shiftTypeId: 'night', shiftTypeName: 'Gece', shiftPeriod: 'NIGHT', requiredCount: 1,
     assignments: [{ employeeId: 'employee-2', fullName: 'Mehmet Doktor', profession: 'DOCTOR', source: 'GENERATED', departmentName: null, skills: [], verificationStatus: 'VERIFIED' }],
     assignedCount: 1, openCount: 0, warningCodes: ['UNVERIFIED_EXTERNAL'],

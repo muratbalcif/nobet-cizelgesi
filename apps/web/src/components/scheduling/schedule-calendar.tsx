@@ -19,6 +19,9 @@ import {
 import { calendarDayMarkers } from './schedule-calendar-presenters';
 import { SchedulePersonnelMatrix } from './schedule-personnel-matrix';
 import { ScheduleCalendarMobile } from './schedule-calendar-mobile';
+import { ScheduleAssignmentEditor, ScheduleAssignmentEmployeePool } from './schedule-assignment-editor';
+import { ScheduleRevisionHistory } from './revision-history';
+import { useSession } from '@/components/auth/session-provider';
 
 const weekdays = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
 const months = Array.from({ length: 12 }, (_, index) => index + 1);
@@ -47,6 +50,8 @@ function professionLabel(value: string): string {
 }
 
 export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: string; timezone: string }) {
+  const { workspaces } = useSession();
+  const role = workspaces.find(({ id }) => id === workspaceId)?.role ?? 'VIEWER';
   const today = currentLocalDate(timezone);
   const [year, setYear] = useState(Number(today.slice(0, 4)));
   const [month, setMonth] = useState(Number(today.slice(5, 7)));
@@ -58,6 +63,14 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiProblemError>();
   const [attempt, setAttempt] = useState(0);
+  const [exportRevisionId, setExportRevisionId] = useState('');
+  const [exportPaper, setExportPaper] = useState<'A4' | 'A3'>('A4');
+  const [exportLayout, setExportLayout] = useState<'detail' | 'matrix'>('detail');
+  const [exportingFormat, setExportingFormat] = useState<'pdf' | 'xlsx' | ''>('');
+  const [exportingRevisionId, setExportingRevisionId] = useState('');
+  const [exportError, setExportError] = useState('');
+  const [dropIntent, setDropIntent] = useState<{ shiftId: string; employeeId: string; sourceShiftId: string | null } | null>(null);
+  const [preview, setPreview] = useState<{ shiftId: string; label: string } | null>(null);
 
   const monthDates = useMemo(() => calendarMonthDates(year, month, timezone), [year, month, timezone]);
   const dates = useMemo(() => view === 'week' ? calendarWeekDates(activeDate) : monthDates, [view, monthDates, activeDate]);
@@ -80,7 +93,8 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
         if (!controller.signal.aborted) {
           const primary = results.find((result) => result.year === year && result.month === month) ?? results[0];
           const uniqueItems = new Map(results.flatMap((result) => result.items).map((item) => [item.shiftId, item]));
-          setData({ ...primary, items: [...uniqueItems.values()].sort((left, right) => left.localDate.localeCompare(right.localDate) || left.startsAt.localeCompare(right.startsAt)) });
+          const uniqueSchedules = new Map(results.flatMap((result) => result.schedules).map((schedule) => [schedule.scheduleId, schedule]));
+          setData({ ...primary, schedules: [...uniqueSchedules.values()], items: [...uniqueItems.values()].sort((left, right) => left.localDate.localeCompare(right.localDate) || left.startsAt.localeCompare(right.startsAt)) });
         }
       })
       .catch((cause: unknown) => {
@@ -128,6 +142,57 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
     next.setUTCDate(next.getUTCDate() + delta);
     changeActiveDate(next.toISOString().slice(0, 10));
   }, [activeDate, changeActiveDate]);
+  const canEdit = role === 'OWNER' || role === 'SCHEDULER';
+  const exportSchedules = data?.schedules ?? [];
+  const selectedExportSchedule = exportSchedules.find(({ revisionId }) => revisionId === exportRevisionId) ?? exportSchedules[0];
+  const downloadExport = useCallback(async (format: 'pdf' | 'xlsx', revisionId?: string, scheduleId?: string) => {
+    const schedule = exportSchedules.find((item) => item.scheduleId === scheduleId) ?? selectedExportSchedule;
+    const targetRevisionId = revisionId ?? selectedExportSchedule?.revisionId;
+    if (!canEdit || !schedule || !targetRevisionId) return;
+    setExportingFormat(format);
+    setExportingRevisionId(targetRevisionId);
+    setExportError('');
+    try {
+      const query = format === 'pdf' ? `?${new URLSearchParams({ paper: exportPaper, layout: exportLayout })}` : '';
+      const path = `/api/backend/workspaces/${workspaceId}/schedules/${schedule.scheduleId}/revisions/${targetRevisionId}/${format}${query}`;
+      const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store' });
+      if (response.status === 401) {
+        window.location.assign(`/login?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`);
+        return;
+      }
+      if (!response.ok) throw new Error('SCHEDULE_EXPORT_FAILED');
+      const url = URL.createObjectURL(await response.blob());
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = response.headers.get('content-disposition')?.match(/filename="([^"]+)"/u)?.[1] ?? `nobet-cizelgesi.${format}`;
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setExportError('Dışa aktarma tamamlanamadı. Yeniden deneyin.');
+    } finally { setExportingFormat(''); setExportingRevisionId(''); }
+  }, [canEdit, exportLayout, exportPaper, exportSchedules, selectedExportSchedule, workspaceId]);
+  const onDropEmployee = useCallback((target: ScheduleCalendarItem, event: React.DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    if (!canEdit || target.revisionStatus === 'PUBLISHED' || target.revisionStatus === 'GENERATING' || target.revisionStatus === 'ARCHIVED'
+      || target.warningCodes.includes('UNVERIFIED_EXTERNAL')) return;
+    try {
+      const raw = event.dataTransfer.getData('application/x-nobet-employee') || event.dataTransfer.getData('text/plain');
+      const payload = JSON.parse(raw) as { employeeId?: unknown; sourceShiftId?: unknown };
+      if (typeof payload.employeeId !== 'string') return;
+      const sourceShiftId = typeof payload.sourceShiftId === 'string' ? payload.sourceShiftId : null;
+      if (sourceShiftId === target.shiftId) return;
+      if (sourceShiftId) {
+        const source = items.find((item) => item.shiftId === sourceShiftId);
+        if (!source || source.revisionId !== target.revisionId || source.scheduleId !== target.scheduleId) return;
+      }
+      setDropIntent({ shiftId: target.shiftId, employeeId: payload.employeeId, sourceShiftId });
+    } catch { /* Ignore data not created by this calendar. */ }
+  }, [canEdit, items]);
+  const onAssignmentPreviewChange = useCallback((shiftId: string | null, label?: string) => {
+    setPreview(shiftId ? { shiftId, label: label ?? '' } : null);
+  }, []);
 
   if (loading && !data) return <LoadingState label="Nöbet çizelgesi yükleniyor" />;
   if (error && !data) return <ErrorState message="Nöbet çizelgesi alınamadı. Bağlantıyı kontrol edip yeniden deneyin." correlationId={error.correlationId} onRetry={retry} />;
@@ -159,8 +224,18 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
       </div>
     </section>
 
+    {canEdit && exportSchedules.length > 0 ? <section aria-label="PDF ve Excel dışa aktarma" className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 xl:grid-cols-[minmax(14rem,1fr)_8rem_12rem_auto_auto] xl:items-end">
+      <label className="text-sm font-medium text-slate-700">Çizelge revizyonu<select aria-label="Dışa aktarma revizyonu" value={selectedExportSchedule?.revisionId ?? ''} onChange={(event) => setExportRevisionId(event.target.value)} className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3">{exportSchedules.map((schedule) => <option key={schedule.revisionId} value={schedule.revisionId}>{schedule.scheduleName} · Revizyon {schedule.revisionNumber} · {revisionStatusLabel(schedule.revisionStatus)}</option>)}</select></label>
+      <label className="text-sm font-medium text-slate-700">Kağıt<select aria-label="PDF kağıt boyutu" value={exportPaper} onChange={(event) => setExportPaper(event.target.value as 'A4' | 'A3')} className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3"><option value="A4">A4 yatay</option><option value="A3">A3 yatay</option></select></label>
+      <label className="text-sm font-medium text-slate-700">Düzen<select aria-label="PDF düzeni" value={exportLayout} onChange={(event) => setExportLayout(event.target.value as 'detail' | 'matrix')} className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3"><option value="detail">Vardiya ayrıntıları</option><option value="matrix">Personel matrisi</option></select></label>
+      <button type="button" onClick={() => void downloadExport('pdf')} disabled={Boolean(exportingFormat) || !selectedExportSchedule} className="min-h-11 rounded-lg bg-teal-800 px-4 font-semibold text-white hover:bg-teal-900 disabled:cursor-wait disabled:opacity-60">{exportingFormat === 'pdf' ? 'PDF hazırlanıyor…' : 'PDF indir'}</button>
+      <button type="button" onClick={() => void downloadExport('xlsx')} disabled={Boolean(exportingFormat) || !selectedExportSchedule} className="min-h-11 rounded-lg border border-teal-800 px-4 font-semibold text-teal-900 hover:bg-teal-50 disabled:cursor-wait disabled:opacity-60">{exportingFormat === 'xlsx' ? 'Excel hazırlanıyor…' : 'Excel indir'}</button>
+      {exportError ? <p role="alert" className="text-sm text-rose-700 sm:col-span-2 xl:col-span-4">{exportError}</p> : null}
+    </section> : null}
+
     <div className="flex flex-wrap items-end justify-between gap-2"><h2 className="text-xl font-semibold capitalize text-slate-950" aria-live="polite">{view === 'week' ? `${localDateLabel(dates[0] ?? activeDate)} – ${localDateLabel(dates.at(-1) ?? activeDate)}` : monthLabel}</h2><p className="text-sm text-slate-600">{filtered.length} vardiya · {loading ? 'Güncelleniyor…' : 'Güncel görünüm'}</p></div>
     {items.length === 0 && !loading ? <EmptyState title="Bu ay için nöbet kaydı yok" description="Seçilen dönem için bir çizelge revizyonunda vardiya bulunmuyor." /> : null}
+    {data ? <ScheduleAssignmentEmployeePool role={role} items={items} personnel={data.personnel ?? []} /> : null}
 
     {view === 'matrix' && data ? <SchedulePersonnelMatrix dates={matrixDates} selectedDate={activeDate} personnel={data.personnel ?? []} holidays={data.holidays ?? []} items={filtered} timezone={data.timezone ?? timezone} onDateChange={(value) => changeActiveDate(value)} onDayMove={moveDay} /> : null}
 
@@ -189,22 +264,37 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
           <button ref={(element) => { if (element) dateButtonRefs.current.set(date, element); else dateButtonRefs.current.delete(date); }} type="button" data-calendar-date={date} tabIndex={activeDate === date ? 0 : -1} onClick={() => changeActiveDate(date)} aria-label={`${localDateLabel(date)} seç`} className={`grid size-7 place-items-center rounded-full text-xs font-semibold sm:size-8 sm:text-sm ${activeDate === date ? 'bg-teal-800 text-white' : 'text-slate-900 hover:bg-slate-100'}`}>{Number(date.slice(-2))}</button>
           {markers.labels.map((label) => <span key={label} title={label} className={`mt-1 block truncate rounded px-1 py-0.5 text-[9px] font-semibold sm:text-[10px] ${label.startsWith('Tatil:') ? 'bg-amber-100 text-amber-950' : 'bg-slate-200 text-slate-900'}`}>{label}</span>)}
           <ul className="mt-1 space-y-1">{dateItems.map((item) => <li key={item.shiftId}>
-            <CalendarShiftCard item={item} timezone={data?.timezone ?? timezone} />
+            <CalendarShiftCard item={item} timezone={data?.timezone ?? timezone} editable={canEdit} previewLabel={preview?.shiftId === item.shiftId ? preview.label : undefined}
+              onDropEmployee={(event) => onDropEmployee(item, event)}
+              onDragAssignment={(event, employeeId) => { const payload = JSON.stringify({ employeeId, sourceShiftId: item.shiftId }); event.dataTransfer.setData('application/x-nobet-employee', payload); event.dataTransfer.setData('text/plain', payload); event.dataTransfer.effectAllowed = 'move'; }} />
           </li>)}</ul>
         </div>;
       })}</div>)}
     </section> : null}
     {view !== 'matrix' ? <ScheduleCalendarMobile date={activeDate} holidays={data?.holidays ?? []} items={byDate.get(activeDate) ?? []} timezone={data?.timezone ?? timezone} onDateChange={(value) => { if (value) changeActiveDate(value); }} onDayMove={moveDay} /> : null}
+    {data ? <ScheduleAssignmentEditor workspaceId={workspaceId} role={role} items={items} personnel={data.personnel ?? []} dropIntent={dropIntent}
+      onPreviewChange={onAssignmentPreviewChange} onChanged={retry} /> : null}
+    {data ? <ScheduleRevisionHistory workspaceId={workspaceId} role={role} schedules={data.schedules ?? []}
+      unverifiedExternalScheduleIds={uniqueBy(items.filter((item) => item.warningCodes.includes('UNVERIFIED_EXTERNAL')), ({ scheduleId }) => scheduleId).map(({ scheduleId }) => scheduleId)}
+      onExportRevision={(format, revisionId, scheduleId) => void downloadExport(format, revisionId, scheduleId)} exportingRevisionKey={exportingFormat ? `${exportingFormat}:${exportingRevisionId}` : ''} onChanged={retry} /> : null}
   </section>;
 }
 
-function CalendarShiftCard({ item, timezone }: { item: ScheduleCalendarItem; timezone: string }) {
-  return <article aria-label={`${item.shiftTypeName}, ${item.scheduleName}`} className="min-w-0 rounded-lg border border-slate-200 bg-white p-1.5 text-[10px] shadow-sm sm:p-2 sm:text-xs">
+function CalendarShiftCard({ item, timezone, editable, previewLabel, onDropEmployee, onDragAssignment }: {
+  item: ScheduleCalendarItem; timezone: string; editable: boolean; previewLabel?: string;
+  onDropEmployee(event: React.DragEvent<HTMLElement>): void;
+  onDragAssignment(event: React.DragEvent<HTMLElement>, employeeId: string): void;
+}) {
+  const canAcceptDrop = editable && item.revisionStatus !== 'PUBLISHED' && item.revisionStatus !== 'GENERATING' && item.revisionStatus !== 'ARCHIVED' && !item.warningCodes.includes('UNVERIFIED_EXTERNAL');
+  return <article aria-label={`${item.shiftTypeName}, ${item.scheduleName}`} onDragOver={(event) => { if (canAcceptDrop) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; } }} onDrop={canAcceptDrop ? onDropEmployee : undefined}
+    className={`min-w-0 rounded-lg border p-1.5 text-[10px] shadow-sm sm:p-2 sm:text-xs ${previewLabel ? 'border-sky-500 bg-sky-50 ring-2 ring-sky-200' : 'border-slate-200 bg-white'}`}>
     <p className="truncate font-semibold text-slate-950" title={item.shiftTypeName}>{item.shiftTypeName}</p>
     <p className="mt-0.5 truncate text-slate-600">{localTime(item.startsAt, timezone)}–{localTime(item.endsAt, timezone)}</p>
     <span className={`mt-1 inline-block max-w-full truncate rounded-full px-1.5 py-0.5 font-semibold ${item.revisionStatus === 'PUBLISHED' ? 'bg-emerald-50 text-emerald-800' : item.revisionStatus === 'DRAFT' ? 'bg-amber-50 text-amber-900' : 'bg-sky-50 text-sky-900'}`}>{revisionStatusLabel(item.revisionStatus)}</span>
     {item.shiftPeriod ? <p className={`mt-1 rounded px-1 py-0.5 font-semibold ${item.shiftPeriod === 'NIGHT' ? 'bg-indigo-100 text-indigo-950' : 'bg-slate-100 text-slate-800'}`}>{item.shiftPeriod === 'NIGHT' ? 'Gece vardiyası' : 'Gündüz vardiyası'}</p> : null}
-    {item.assignments.map((assignment) => <p key={assignment.employeeId} className="mt-1 truncate text-slate-700" title={`${assignment.fullName}, ${professionLabel(assignment.profession)}`}>{assignment.fullName}</p>)}
+    {item.assignments.map((assignment) => <p key={assignment.employeeId} draggable={canAcceptDrop} onDragStart={canAcceptDrop ? (event) => onDragAssignment(event, assignment.employeeId) : undefined}
+      className={`mt-1 truncate text-slate-700 ${canAcceptDrop ? 'cursor-grab active:cursor-grabbing' : ''}`} title={`${assignment.fullName}, ${professionLabel(assignment.profession)}`}>{assignment.fullName}</p>)}
+    {previewLabel ? <p className="mt-1 rounded bg-sky-100 px-1 py-1 font-semibold text-sky-950" aria-label="Atama önizlemesi">{previewLabel}</p> : null}
     {item.openCount > 0 ? <p className="mt-1 rounded bg-rose-50 px-1 py-1 font-semibold text-rose-800">Açık kadro: {item.openCount}</p> : null}
     {item.warningCodes.includes('UNVERIFIED_EXTERNAL') ? <p title="UNVERIFIED_EXTERNAL: Kaynak birimden doğrulama yapılmadı." className="mt-1 break-words rounded bg-amber-50 px-1 py-1 font-semibold text-amber-900">{verificationStatusLabel('UNVERIFIED_EXTERNAL')}</p> : null}
   </article>;

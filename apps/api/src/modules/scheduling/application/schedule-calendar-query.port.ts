@@ -3,11 +3,23 @@ export interface CalendarHolidayEntry {
   name: string;
 }
 
+export interface ScheduleCalendarSchedule {
+  scheduleId: string;
+  scheduleName: string;
+  departmentId: string;
+  departmentName: string;
+  revisionId: string;
+  revisionNumber: number;
+  revisionStatus: string;
+  revisionVersion: number;
+}
+
 export interface ScheduleCalendarProjection {
   workspaceId: string;
   timezone: string;
   year: number;
   month: number;
+  schedules: ScheduleCalendarSchedule[];
   items: unknown[];
   holidays: CalendarHolidayEntry[];
 }
