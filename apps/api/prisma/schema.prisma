@@ -194,6 +194,7 @@ model Organization {
   holidays                  WorkspaceHoliday[]
   externalPeople            ExternalPerson[]
   temporaryStaffingRequests TemporaryStaffingRequest[]
+  solverInputSnapshots      SolverInputSnapshot[]
   ruleSet                   RuleSet?
 }
 
@@ -438,29 +439,31 @@ model Schedule {
 }
 
 model ScheduleRevision {
-  id                 String                 @id @default(uuid())
-  organizationId     String
-  scheduleId         String
-  revisionNumber     Int
-  status             ScheduleRevisionStatus @default(DRAFT)
-  version            Int                    @default(1)
-  startDate          DateTime               @db.Date
-  endDate            DateTime               @db.Date
-  parentRevisionId   String?
-  rulesetVersionId   String?
-  publishedAt        DateTime?
-  createdAt          DateTime               @default(now())
-  updatedAt          DateTime               @updatedAt
-  organization       Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  schedule           Schedule               @relation("ScheduleToRevision", fields: [scheduleId, organizationId], references: [id, organizationId], onDelete: Cascade)
-  parentRevision     ScheduleRevision?      @relation("ScheduleRevisionLineage", fields: [parentRevisionId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  childRevisions     ScheduleRevision[]     @relation("ScheduleRevisionLineage")
-  currentForSchedule Schedule?              @relation("ScheduleCurrentRevision")
-  ruleSetVersion     RuleSetVersion?        @relation(fields: [rulesetVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  shifts             ShiftInstance[]
-  assignments        Assignment[]
+  id                   String                 @id @default(uuid())
+  organizationId       String
+  scheduleId           String
+  revisionNumber       Int
+  status               ScheduleRevisionStatus @default(DRAFT)
+  version              Int                    @default(1)
+  startDate            DateTime               @db.Date
+  endDate              DateTime               @db.Date
+  parentRevisionId     String?
+  rulesetVersionId     String?
+  publishedAt          DateTime?
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+  organization         Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  schedule             Schedule               @relation("ScheduleToRevision", fields: [scheduleId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  parentRevision       ScheduleRevision?      @relation("ScheduleRevisionLineage", fields: [parentRevisionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  childRevisions       ScheduleRevision[]     @relation("ScheduleRevisionLineage")
+  currentForSchedule   Schedule?              @relation("ScheduleCurrentRevision")
+  ruleSetVersion       RuleSetVersion?        @relation(fields: [rulesetVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  shifts               ShiftInstance[]
+  assignments          Assignment[]
+  solverInputSnapshots SolverInputSnapshot[]
 
   @@unique([id, organizationId])
+  @@unique([id, scheduleId, organizationId])
   @@unique([scheduleId, revisionNumber])
   @@index([organizationId, scheduleId, status])
 }
@@ -527,21 +530,47 @@ model RuleSet {
 }
 
 model RuleSetVersion {
-  id                String             @id @default(uuid())
+  id                String                @id @default(uuid())
   organizationId    String
   ruleSetId         String
   version           Int
-  schemaVersion     Int                @default(1)
-  checksum          String             @db.Char(64)
+  schemaVersion     Int                   @default(1)
+  checksum          String                @db.Char(64)
   snapshot          Json
   createdBy         String
-  createdAt         DateTime           @default(now())
-  ruleSet           RuleSet            @relation(fields: [ruleSetId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  createdAt         DateTime              @default(now())
+  ruleSet           RuleSet               @relation(fields: [ruleSetId, organizationId], references: [id, organizationId], onDelete: Cascade)
   scheduleRevisions ScheduleRevision[]
+  solverSnapshots   SolverInputSnapshot[]
 
   @@unique([ruleSetId, version], map: "RuleSetVersion_ruleSetId_version_key")
   @@unique([id, organizationId], map: "RuleSetVersion_id_organizationId_key")
   @@index([organizationId, version, createdAt], map: "RuleSetVersion_orgId_version_createdAt_idx")
+}
+
+model SolverInputSnapshot {
+  id                    String           @id @default(uuid())
+  jobId                 String           @unique
+  organizationId        String
+  scheduleId            String
+  revisionId            String
+  sourceRevisionVersion Int
+  rulesetVersionId      String
+  snapshotHash          String           @db.Char(71)
+  encryptionKeyId       String           @db.VarChar(64)
+  nonce                 String           @db.Char(16)
+  authenticationTag     String           @db.Char(24)
+  ciphertext            String           @db.Text
+  createdAt             DateTime         @default(now())
+  expiresAt             DateTime
+  organization          Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  revision              ScheduleRevision @relation(fields: [scheduleId, revisionId, organizationId], references: [scheduleId, id, organizationId], onDelete: Cascade)
+  ruleSetVersion        RuleSetVersion   @relation(fields: [rulesetVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@unique([jobId, organizationId])
+  @@index([organizationId, revisionId, createdAt])
+  @@index([expiresAt])
 }
 
 model AuthThrottle {

@@ -11,7 +11,7 @@ import time
 from datetime import datetime, timezone, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from solver_contract import validate_input_v1, validate_output_v1
+from solver_contract import validate_input_v1, validate_input_v2, validate_output_v1, validate_output_v2
 
 VERSION = "ortools-cpsat-v1"
 STATUSES = {"OPTIMAL", "FEASIBLE", "INFEASIBLE", "UNKNOWN", "CANCELLED", "INVALID_INPUT", "ENGINE_ERROR"}
@@ -32,8 +32,9 @@ def overlaps(start_a: datetime, end_a: datetime, start_b: datetime, end_b: datet
 
 def response(data: dict, status: str, assignments: list | None = None, diagnostics: list | None = None,
              objective: dict | None = None, runtime_ms: int = 0) -> dict:
+    schema_version = data.get("schemaVersion") if data.get("schemaVersion") in {"1.0", "2.0"} else "1.0"
     result = {
-        "schemaVersion": "1.0", "jobId": data.get("jobId", ""),
+        "schemaVersion": schema_version, "jobId": data.get("jobId", ""),
         "tenantId": data.get("tenantId", ""), "scheduleId": data.get("scheduleId", ""),
         "revisionId": data.get("revisionId", ""), "snapshotHash": data.get("snapshotHash", ""),
         "rulesetVersionId": data.get("rulesetVersionId", ""),
@@ -42,11 +43,11 @@ def response(data: dict, status: str, assignments: list | None = None, diagnosti
         "objective": objective or {"value": 0, "components": {}},
         "diagnostics": diagnostics or [], "runtimeMs": runtime_ms, "seed": data.get("seed", 0),
     }
-    return validate_output_v1(result)
+    return validate_output_v2(result) if result["schemaVersion"] == "2.0" else validate_output_v1(result)
 
 
 def _validate(data: dict) -> tuple[list, list, dict, dict, int, int, dict, dict, int]:
-    data = validate_input_v1(data)
+    data = validate_input_v2(data) if isinstance(data, dict) and data.get("schemaVersion") == "2.0" else validate_input_v1(data)
     timezone_name = data.get("timezone")
     if timezone_name is not None:
         if not isinstance(timezone_name, str) or not timezone_name:
@@ -141,6 +142,8 @@ def solve(data: dict) -> dict:
                 begin, end = windows[shift["id"]]
                 eligible = p.get("eligible", True) is True
                 eligible = eligible and (not shift.get("skillCode") or shift["skillCode"] in p.get("skillCodes", []))
+                if data["schemaVersion"] == "2.0":
+                    eligible = eligible and p["profession"] == shift["profession"]
                 eligible = eligible and not any(overlaps(begin, end, a, b) for a, b in absences.get(p["id"], []))
                 eligible = eligible and not any(overlaps(begin, end, a, b) for a, b in unavailable.get(p["id"], []))
                 if key in locked and not eligible:

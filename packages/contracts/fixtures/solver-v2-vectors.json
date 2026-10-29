@@ -1,0 +1,66 @@
+{
+  "valid": {
+    "input": {
+      "schemaVersion": "2.0",
+      "jobId": "job-synthetic-v2",
+      "tenantId": "workspace-synthetic-v2",
+      "scheduleId": "schedule-synthetic-v2",
+      "revisionId": "revision-synthetic-v2",
+      "snapshotHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "rulesetVersionId": "ruleset-synthetic-v2",
+      "rulesetSchemaVersion": 2,
+      "rulesetChecksum": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "timezone": "Europe/Istanbul",
+      "seed": 42,
+      "timeLimitSeconds": 30,
+      "minimumRestMinutes": 660,
+      "maximumWorkMinutesPerRolling7Days": 2700,
+      "maximumConsecutiveShiftDays": 4,
+      "employees": [
+        { "id": "employee-synthetic-1", "profession": "NURSE", "skillCodes": ["ICU"], "fte": 0.8, "eligible": true }
+      ],
+      "shifts": [
+        {
+          "id": "shift-synthetic-1",
+          "startsAt": "2026-11-01T05:00:00Z",
+          "endsAt": "2026-11-01T17:00:00Z",
+          "requiredCount": 1,
+          "profession": "NURSE",
+          "skillCode": "ICU",
+          "localDate": "2026-11-01",
+          "dayType": "WEEKEND",
+          "period": "DAY"
+        }
+      ],
+      "approvedAbsences": [],
+      "unavailablePeriods": [],
+      "preferences": [],
+      "lockedAssignments": [],
+      "historicalWorkload": [
+        { "employeeId": "employee-synthetic-1", "workMinutes": 1200, "nightMinutes": 720, "weekendMinutes": 720, "holidayMinutes": 0 }
+      ],
+      "fairnessWeights": { "night": 20, "weekend": 30, "holiday": 10, "preference": 5 }
+    },
+    "output": {
+      "schemaVersion": "2.0",
+      "jobId": "job-synthetic-v2",
+      "tenantId": "workspace-synthetic-v2",
+      "scheduleId": "schedule-synthetic-v2",
+      "revisionId": "revision-synthetic-v2",
+      "snapshotHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "rulesetVersionId": "ruleset-synthetic-v2",
+      "solverVersion": "ortools-cpsat-v1",
+      "status": "FEASIBLE",
+      "assignments": [{ "employeeId": "employee-synthetic-1", "shiftId": "shift-synthetic-1" }],
+      "objective": { "value": 0, "components": {} },
+      "diagnostics": [],
+      "runtimeMs": 5,
+      "seed": 42
+    }
+  },
+  "invalid": {
+    "missingHistoricalWorkload": { "remove": "historicalWorkload", "errorCode": "SOLVER_INPUT_V2_SCHEMA_INVALID" },
+    "employeeName": { "add": { "employees": [{ "id": "employee-synthetic-1", "profession": "NURSE", "skillCodes": ["ICU"], "fte": 0.8, "eligible": true, "name": "must-not-be-here" }] }, "errorCode": "SOLVER_INPUT_V2_SCHEMA_INVALID" },
+    "unknownVersion": { "add": { "schemaVersion": "3.0" }, "errorCode": "UNSUPPORTED_SOLVER_SCHEMA_VERSION" }
+  }
+}

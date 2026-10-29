@@ -5,10 +5,14 @@
   "description": "Shared JSON Schema contracts for the Nöbet Çizelgesi solver protocol.",
   "files": [
     "solver-input-v1.schema.json",
-    "solver-output-v1.schema.json"
+    "solver-output-v1.schema.json",
+    "solver-input-v2.schema.json",
+    "solver-output-v2.schema.json"
   ],
   "exports": {
     "./solver-input-v1.schema.json": "./solver-input-v1.schema.json",
-    "./solver-output-v1.schema.json": "./solver-output-v1.schema.json"
+    "./solver-output-v1.schema.json": "./solver-output-v1.schema.json",
+    "./solver-input-v2.schema.json": "./solver-input-v2.schema.json",
+    "./solver-output-v2.schema.json": "./solver-output-v2.schema.json"
   }
 }

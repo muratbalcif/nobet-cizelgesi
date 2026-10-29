@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nobet.local/contracts/solver-input-v2.schema.json",
+  "title": "Nobet solver request V2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "jobId", "tenantId", "scheduleId", "revisionId", "snapshotHash", "rulesetVersionId", "rulesetSchemaVersion", "rulesetChecksum", "timezone", "seed", "timeLimitSeconds", "minimumRestMinutes", "maximumWorkMinutesPerRolling7Days", "maximumConsecutiveShiftDays", "employees", "shifts", "approvedAbsences", "unavailablePeriods", "preferences", "lockedAssignments", "historicalWorkload", "fairnessWeights"],
+  "properties": {
+    "schemaVersion": { "const": "2.0" },
+    "jobId": { "type": "string", "minLength": 1 },
+    "tenantId": { "type": "string", "minLength": 1 },
+    "scheduleId": { "type": "string", "minLength": 1 },
+    "revisionId": { "type": "string", "minLength": 1 },
+    "snapshotHash": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+    "rulesetVersionId": { "type": "string", "minLength": 1 },
+    "rulesetSchemaVersion": { "type": "integer", "enum": [1, 2] },
+    "rulesetChecksum": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "timezone": { "type": "string", "minLength": 1 },
+    "seed": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+    "timeLimitSeconds": { "type": "integer", "minimum": 1, "maximum": 300 },
+    "minimumRestMinutes": { "type": "integer", "minimum": 0, "maximum": 10080 },
+    "maximumWorkMinutesPerRolling7Days": { "type": "integer", "minimum": 60, "maximum": 10080 },
+    "maximumConsecutiveShiftDays": { "type": "integer", "minimum": 1, "maximum": 14 },
+    "employees": {
+      "type": "array", "maxItems": 1000,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "profession", "skillCodes", "fte", "eligible"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "profession": { "enum": ["DOCTOR", "NURSE", "MIDWIFE", "TECHNICIAN", "OTHER"] },
+          "skillCodes": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+          "fte": { "type": "number", "minimum": 0.01, "maximum": 1 },
+          "eligible": { "type": "boolean" }
+        }
+      }
+    },
+    "shifts": {
+      "type": "array", "maxItems": 5000,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "startsAt", "endsAt", "requiredCount", "profession", "localDate", "dayType", "period"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "startsAt": { "type": "string", "format": "date-time", "pattern": "Z$" },
+          "endsAt": { "type": "string", "format": "date-time", "pattern": "Z$" },
+          "requiredCount": { "type": "integer", "minimum": 1 },
+          "profession": { "enum": ["DOCTOR", "NURSE", "MIDWIFE", "TECHNICIAN", "OTHER"] },
+          "skillCode": { "type": ["string", "null"] },
+          "localDate": { "type": "string", "format": "date" },
+          "dayType": { "enum": ["WEEKDAY", "WEEKEND", "HOLIDAY"] },
+          "period": { "enum": ["DAY", "NIGHT"] }
+        }
+      }
+    },
+    "approvedAbsences": { "$ref": "#/$defs/periods" },
+    "unavailablePeriods": { "$ref": "#/$defs/periods" },
+    "preferences": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["employeeId", "code", "startsAt", "endsAt", "weight"],
+        "properties": {
+          "employeeId": { "type": "string", "minLength": 1 },
+          "code": { "enum": ["DAY", "NIGHT", "WEEKEND"] },
+          "startsAt": { "type": "string", "format": "date-time", "pattern": "Z$" },
+          "endsAt": { "type": "string", "format": "date-time", "pattern": "Z$" },
+          "weight": { "type": "integer", "minimum": 1, "maximum": 5 }
+        }
+      }
+    },
+    "lockedAssignments": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["employeeId", "shiftId"],
+        "properties": { "employeeId": { "type": "string", "minLength": 1 }, "shiftId": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "historicalWorkload": {
+      "type": "array", "maxItems": 1000,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["employeeId", "workMinutes", "nightMinutes", "weekendMinutes", "holidayMinutes"],
+        "properties": {
+          "employeeId": { "type": "string", "minLength": 1 },
+          "workMinutes": { "type": "integer", "minimum": 0 },
+          "nightMinutes": { "type": "integer", "minimum": 0 },
+          "weekendMinutes": { "type": "integer", "minimum": 0 },
+          "holidayMinutes": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "fairnessWeights": {
+      "type": "object", "additionalProperties": false,
+      "required": ["night", "weekend", "holiday", "preference"],
+      "properties": {
+        "night": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "weekend": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "holiday": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "preference": { "type": "integer", "minimum": 0, "maximum": 100 }
+      }
+    }
+  },
+  "$defs": {
+    "periods": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["employeeId", "startsAt", "endsAt"],
+        "properties": {
+          "employeeId": { "type": "string", "minLength": 1 },
+          "startsAt": { "type": "string", "format": "date-time", "pattern": "Z$" },
+          "endsAt": { "type": "string", "format": "date-time", "pattern": "Z$" }
+        }
+      }
+    }
+  }
+}
