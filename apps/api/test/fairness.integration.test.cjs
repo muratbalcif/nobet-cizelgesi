@@ -5,9 +5,11 @@ const { ScheduleFairnessService }=require('../dist/modules/scheduling/applicatio
 
 test('fairness read is workspace-scoped and totals match calendar projection',async()=>{
   const db=new PrismaClient();
+  const workspaceIds=[];
   try {
     const orgA=await db.organization.create({data:{name:'Synthetic fairness A',unitName:'ER'}});
     const orgB=await db.organization.create({data:{name:'Synthetic fairness B',unitName:'ER'}});
+    workspaceIds.push(orgA.id,orgB.id);
     const a=await db.employee.create({data:{organizationId:orgA.id,fullName:'Synthetic A',profession:'NURSE',fte:1}});
     const b=await db.employee.create({data:{organizationId:orgB.id,fullName:'Synthetic B',profession:'NURSE',fte:1}});
     const calendar={
@@ -34,7 +36,13 @@ test('fairness read is workspace-scoped and totals match calendar projection',as
     assert.equal(resultB.rows.length,1);
     assert.equal(resultB.rows[0].employeeId,b.id);
     assert.equal(resultB.rows.some(r=>r.employeeId===a.id),false);
-  }finally{await db.$disconnect();}
+  }finally{
+    if(workspaceIds.length){
+      await db.employee.deleteMany({where:{organizationId:{in:workspaceIds}}});
+      await db.organization.deleteMany({where:{id:{in:workspaceIds}}});
+    }
+    await db.$disconnect();
+  }
 });
 
 test('rule versions are resolved by revision, inactive assignment is counted, preferences come from DB',async()=>{
