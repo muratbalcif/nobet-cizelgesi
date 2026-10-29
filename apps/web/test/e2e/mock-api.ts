@@ -259,7 +259,7 @@ const server = createServer(async (request, response) => {
       name: String(body.hospitalName ?? ''),
       unitName: String(body.unitName ?? ''),
       timezone: String(body.timezone ?? 'Europe/Istanbul'),
-      role: body.unitName === 'İkinci Birim' ? 'VIEWER' : 'OWNER',
+      role: body.unitName === 'İkinci Birim' ? 'VIEWER' : body.unitName === 'E2E Scheduler Birimi' ? 'SCHEDULER' : 'OWNER',
     };
     userWorkspaces.push(workspace);
     workspaces.set(session.accessToken, userWorkspaces);
@@ -333,12 +333,12 @@ const server = createServer(async (request, response) => {
         scheduleName: 'Kasım çizelgesi', departmentId: `department-${workspace.id}`, departmentName: workspace.unitName,
         revisionId: draftRevisionId, revisionNumber: 2, revisionStatus: 'DRAFT', revisionVersion: 4,
         startsAt: '2026-11-03T17:00:00.000Z', endsAt: '2026-11-04T05:00:00.000Z', shiftTypeId: `night-${workspace.id}`,
-        shiftTypeName: 'Nöbet', shiftPeriod: 'NIGHT', requiredCount: workspace.unitName === 'Sürükle Bırak Birimi' || workspace.unitName === 'Geçersiz Atama' ? 2 : 1,
+        shiftTypeName: 'Nöbet', shiftPeriod: 'NIGHT', requiredCount: workspace.unitName === 'Sürükle Bırak Birimi' || workspace.unitName === 'Geçersiz Atama' || workspace.unitName === 'Eski Revizyon' ? 2 : 1,
         assignments: [
           { employeeId: calendarEmployees[1]?.id ?? 'employee-2', fullName: calendarEmployees[1]?.fullName ?? 'Sentetik personel', profession: 'NURSE', source: 'GENERATED', departmentName: workspace.unitName, skills: ['ACLS'], verificationStatus: 'VERIFIED' },
         ],
-        assignedCount: 1, openCount: workspace.unitName === 'Sürükle Bırak Birimi' || workspace.unitName === 'Geçersiz Atama' ? 1 : 0,
-        warningCodes: workspace.unitName === 'Sürükle Bırak Birimi' || workspace.unitName === 'Geçersiz Atama' ? [] : ['UNVERIFIED_EXTERNAL'],
+        assignedCount: 1, openCount: workspace.unitName === 'Sürükle Bırak Birimi' || workspace.unitName === 'Geçersiz Atama' || workspace.unitName === 'Eski Revizyon' ? 1 : 0,
+        warningCodes: workspace.unitName === 'Sürükle Bırak Birimi' || workspace.unitName === 'Geçersiz Atama' || workspace.unitName === 'Eski Revizyon' ? [] : ['UNVERIFIED_EXTERNAL'],
       },
     ];
     if (workspace.unitName === 'Sürükle Bırak Birimi') {
@@ -445,6 +445,7 @@ const server = createServer(async (request, response) => {
     if (!workspace) { response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' })); return; }
     if (workspace.role === 'VIEWER') { response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_PERMISSION_DENIED' })); return; }
     if (workspace.unitName === 'Geçersiz Atama') { response.writeHead(409).end(JSON.stringify({ status: 409, code: 'EMPLOYEE_SHIFT_OVERLAP' })); return; }
+    if (workspace.unitName === 'Eski Revizyon') { response.writeHead(409).end(JSON.stringify({ status: 409, code: 'SCHEDULE_REVISION_VERSION_CONFLICT' })); return; }
     const rows = calendarsByWorkspace.get(workspaceId) ?? [];
     if (assignmentMatch) {
       const scheduleId = assignmentMatch[2];
@@ -509,6 +510,71 @@ const server = createServer(async (request, response) => {
     response.writeHead(201).end(JSON.stringify({ id: revisionId, status: 'DRAFT', version: 1 })); return;
   }
   const calendarMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/schedules\/calendar$/);
+  // F3-11 fixture: published-only read/export contract. All identifiers are synthetic.
+  // No employee names, bearer tokens, or file bytes are written to logs.
+  const publishedMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/schedules\/([^/]+)\/revisions\/([^/]+)\/published(?:\/(pdf|xlsx))?$/);
+  if (publishedMatch && request.method === 'GET') {
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
+    const session = sessionsByAccess.get(token);
+    if (!session || session.accessExpiresAt.getTime() <= Date.now()) {
+      response.writeHead(401).end(JSON.stringify({ status:401, code:'AUTH_REQUIRED' })); return;
+    }
+    const workspace = (workspaces.get(token) ?? []).find(item=>item.id===publishedMatch[1]);
+    if (!workspace) {
+      response.writeHead(403).end(JSON.stringify({ status:403, code:'WORKSPACE_ACCESS_DENIED' })); return;
+    }
+    const format=publishedMatch[4];
+    if (format && workspace.role==='VIEWER') {
+      response.writeHead(403).end(JSON.stringify({ status:403, code:'WORKSPACE_PERMISSION_DENIED' })); return;
+    }
+    const rows=(calendarsByWorkspace.get(workspace.id) ?? []);
+    const revision=rows.find(item=>item.scheduleId===publishedMatch[2] &&
+      item.revisionId===publishedMatch[3] && item.revisionStatus==='PUBLISHED');
+    const current=rows.filter(item=>item.scheduleId===publishedMatch[2])
+      .filter(item=>item.revisionStatus==='PUBLISHED')
+      .sort((a,b)=>b.revisionNumber-a.revisionNumber)[0];
+    if (!revision || !current || current.revisionId!==revision.revisionId) {
+      response.writeHead(404).end(JSON.stringify({ status:404, code:'PUBLISHED_SCHEDULE_NOT_FOUND' })); return;
+    }
+    const secureHeaders = {
+      'cache-control':'private, no-store, no-cache, max-age=0, must-revalidate',
+      'x-content-type-options':'nosniff',
+      'x-correlation-id':randomUUID(),
+    };
+    if (!format) {
+      response.writeHead(200, {...secureHeaders,'content-type':'application/json; charset=utf-8'})
+        .end(JSON.stringify({ workspaceId:workspace.id,scheduleId:revision.scheduleId,
+          revisionId:revision.revisionId,revisionNumber:revision.revisionNumber,
+          publishedAt:'2026-10-29T10:00:00.000Z',
+          timezone:workspace.timezone,
+          shifts:rows.filter(item=>item.revisionId===revision.revisionId).map(item=>({
+            id:item.shiftId,localDate:item.localDate,
+            startsAt:item.startsAt,endsAt:item.endsAt,shiftName:item.shiftTypeName,
+            requiredCount:item.requiredCount,assignments:item.assignments,
+            warningCodes:item.warningCodes,
+          })),
+          temporaryStaffing:[],notice:'Application publication is not institutional administrative approval.' }));
+      return;
+    }
+    if (format==='xlsx') {
+      const filename=`nobet-cizelgesi-r${revision.revisionNumber}.xlsx`;
+      response.writeHead(200,{...secureHeaders,
+        'content-type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'content-disposition':`attachment; filename="${filename}"`})
+        .end(Buffer.from([0x50,0x4b,0x03,0x04,0x14,0x00,0x00,0x00]));
+      return;
+    }
+    const paper=url.searchParams.get('paper')??'A4';
+    const layout=url.searchParams.get('layout')??'detail';
+    if (!['A4','A3'].includes(paper) || !['detail','matrix'].includes(layout)) {
+      response.writeHead(400).end(JSON.stringify({status:400,code:'VALIDATION_FAILED'})); return;
+    }
+    const filename=`nobet-cizelgesi-r${revision.revisionNumber}-${paper.toLowerCase()}-${layout}.pdf`;
+    response.writeHead(200,{...secureHeaders,'content-type':'application/pdf',
+      'content-disposition':`attachment; filename="${filename}"`})
+      .end(Buffer.from(`%PDF-1.7\n% Synthetic revision ${revision.revisionNumber}; test bytes only\n`));
+    return;
+  }
   const schedulePdfMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/schedules\/([^/]+)\/revisions\/([^/]+)\/pdf$/);
   const scheduleXlsxMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/schedules\/([^/]+)\/revisions\/([^/]+)\/xlsx$/);
   if ((schedulePdfMatch || scheduleXlsxMatch) && request.method === 'GET') {

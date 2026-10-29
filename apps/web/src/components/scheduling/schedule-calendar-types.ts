@@ -125,3 +125,19 @@ function parseLocalDate(value: string): Date {
 function isoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
+
+/** Tolerate an older calendar API omitting schedules for an empty month.
+ * Keep core fields strict: malformed month/item payloads should surface as errors.
+ */
+export function normalizeCalendarResponse(value: ScheduleCalendarResponse): ScheduleCalendarResponse {
+  if (!value || !Array.isArray(value.items) || !Number.isInteger(value.year) ||
+      !Number.isInteger(value.month) || typeof value.timezone !== 'string') {
+    throw new Error('SCHEDULE_CALENDAR_RESPONSE_INVALID');
+  }
+  return {
+    ...value,
+    schedules: Array.isArray(value.schedules) ? value.schedules : [],
+    holidays: Array.isArray(value.holidays) ? value.holidays : [],
+    personnel: Array.isArray(value.personnel) ? value.personnel : [],
+  };
+}

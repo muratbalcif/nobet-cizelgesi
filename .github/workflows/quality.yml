@@ -97,6 +97,10 @@ jobs:
         run: npm exec --workspace @nobet/web -- playwright install --with-deps chromium
       - name: Web panel browser end-to-end tests
         run: npm run test:web:e2e
+      - name: Install PDF text verifier
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils
       - name: Real PostgreSQL and API integration tests
         env:
           F2_E2E_PERFORMANCE_REPORT_PATH: ${{ github.workspace }}/artifacts/f2-11-performance.json

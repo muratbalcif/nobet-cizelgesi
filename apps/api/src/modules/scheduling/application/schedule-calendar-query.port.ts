@@ -12,6 +12,7 @@ export interface ScheduleCalendarSchedule {
   revisionNumber: number;
   revisionStatus: string;
   revisionVersion: number;
+  rulesetVersionId: string | null;
 }
 
 export interface ScheduleCalendarProjection {

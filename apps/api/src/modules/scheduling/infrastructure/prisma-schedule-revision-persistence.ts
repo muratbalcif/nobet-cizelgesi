@@ -539,8 +539,11 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
         let solverProjection: ReturnType<typeof verifiedSolverAssignments>;
         if (latestJob) {
           solverProjection = await this.currentSolverProjection(tx, organizationId, scheduleId, revision);
-          if (latestJob.status !== 'COMPLETED' || !solverProjection) throw new ConflictException('SCHEDULE_SOLVER_RESULT_NOT_VALIDATED');
-          this.assertNoUnverifiedExternalWarning(solverProjection);
+          if (latestJob.status !== 'COMPLETED'
+            || !hasIndependentValidation(latestJob.result, latestJob.jobId, organizationId, scheduleId, revisionId, latestJob.snapshotHash)) {
+            throw new ConflictException('SCHEDULE_SOLVER_RESULT_NOT_VALIDATED');
+          }
+          if (solverProjection) this.assertNoUnverifiedExternalWarning(solverProjection);
         }
 
         const storedAssignments = revision.shifts.flatMap((shift) => shift.assignments.map((assignment) => ({

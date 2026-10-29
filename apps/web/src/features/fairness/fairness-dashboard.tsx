@@ -3,16 +3,17 @@
 import { useEffect, useMemo, useState } from 'react';
 
 type FairnessRow = {
-  employeeId:string; fullName:string; fte:number; shiftCount:number; totalMinutes:number;
+  employeeId:string; fullName:string; fte:number; active:boolean; targetEligible:boolean; shiftCount:number; totalMinutes:number;
   nightCount:number; weekendCount:number; holidayCount:number; historicalMinutes:number;
-  targetMinutes:number; deviationMinutes:number; deviationPercent:number|null;
-  preferenceSatisfactionPercent:number|null; weightedImbalanceScore:number;
+  targetMinutes:number|null; deviationMinutes:number|null; deviationPercent:number|null;
+  preferenceSatisfactionPercent:number|null; preferenceCount:number; preferenceSatisfiedCount:number; weightedImbalanceScore:number;
   verificationStatus:'VERIFIED'|'UNVERIFIED'; imbalanceComponents:Record<string,number>;
 };
 type Report = {
   workspaceId:string;year:number;month:number;timezone:string;
   totals:{assignments:number;minutes:number;night:number;weekend:number;holiday:number};
-  rows:FairnessRow[];weights:Record<string,number>;
+  rows:FairnessRow[];weights:Record<string,number>|null;
+  byRevision:{scheduleId:string;revisionId:string;revisionNumber:number;ruleSetVersion:{id:string;version:number}|null;weights:Record<string,number>;rows:FairnessRow[]}[];
   revisionRefs:{scheduleId:string;revisionId:string;revisionNumber:number;revisionStatus:string}[];
   ruleSetVersion:{id:string;version:number}|null;
   limitations:string[];externalStaff:{verificationStatus:string;rows:{requestId:string;displayName:string;sourceUnitLabel:string;status:string;startsAt:string;endsAt:string}[];note:string};
@@ -95,21 +96,23 @@ export function FairnessDashboard({workspaceId}:{workspaceId:string}) {
       <section style={{...cardStyle,marginTop:16,overflowX:'auto'}}>
         <h2 style={{fontSize:18,margin:'0 0 12px'}}>Personel bazlı ayrıntılar</h2>
         <table style={{width:'100%',borderCollapse:'collapse',fontSize:13,minWidth:780}}>
-          <thead><tr>{['Personel','FTE','Nöbet','Saat','Hedef saat','Sapma','Gece','Hafta sonu','Tatil','Geçmiş saat','Denge puanı'].map(v=><th key={v} scope="col" style={{padding:9,textAlign:'left',borderBottom:'1px solid #ddd'}}>{v}</th>)}</tr></thead>
+          <thead><tr>{['Personel','Durum','FTE','Nöbet','Saat','Hedef saat','Sapma','Gece','Hafta sonu','Tatil','Geçmiş saat','Tercih','Denge puanı'].map(v=><th key={v} scope="col" style={{padding:9,textAlign:'left',borderBottom:'1px solid #ddd'}}>{v}</th>)}</tr></thead>
           <tbody>{filtered.map(row=><tr key={row.employeeId}>
-            {[row.fullName,shortNumber(row.fte),row.shiftCount,shortNumber(row.totalMinutes/60),shortNumber(row.targetMinutes/60),shortNumber(row.deviationMinutes/60),row.nightCount,row.weekendCount,row.holidayCount,shortNumber(row.historicalMinutes/60),shortNumber(row.weightedImbalanceScore)].map((v,i)=>
+            {[row.fullName,row.active?'Aktif':'Pasif · geçmiş atama',shortNumber(row.fte),row.shiftCount,shortNumber(row.totalMinutes/60),row.targetMinutes===null?'—':shortNumber(row.targetMinutes/60),row.deviationMinutes===null?'—':shortNumber(row.deviationMinutes/60),row.nightCount,row.weekendCount,row.holidayCount,shortNumber(row.historicalMinutes/60),row.preferenceSatisfactionPercent===null?'Veri yok':`${shortNumber(row.preferenceSatisfactionPercent)}% (${row.preferenceSatisfiedCount}/${row.preferenceCount})`,row.targetEligible?shortNumber(row.weightedImbalanceScore):'—'].map((v,i)=>
               <td key={i} style={{padding:9,borderBottom:'1px solid #eee'}}>{v}</td>)}
           </tr>)}</tbody>
         </table>
       </section>
       <section style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(260px,1fr))',gap:12,marginTop:16}}>
         <div style={cardStyle}><h2 style={{fontSize:18,marginTop:0}}>Kural ağırlıkları</h2>
-          {Object.entries(report.weights).map(([key,value])=><p key={key} style={{display:'flex',justifyContent:'space-between',margin:'8px 0'}}><span>{labels[key]??key}</span><strong>{value}</strong></p>)}
+          {Object.entries(report.weights??{}).map(([key,value])=><p key={key} style={{display:'flex',justifyContent:'space-between',margin:'8px 0'}}><span>{labels[key]??key}</span><strong>{value}</strong></p>)}
+          {report.weights===null&&<p style={spanStyle}>Bu ay farklı kural sürümleri var. Ağırlıklar aşağıda revizyon bazında gösteriliyor.</p>}
+          {report.byRevision.map(rev=><div key={rev.revisionId} style={{borderTop:'1px solid #eee',paddingTop:8,marginTop:8}}><strong>Revizyon #{rev.revisionNumber} · Kural v{rev.ruleSetVersion?.version??'tanımsız'}</strong><p style={spanStyle}>{Object.entries(rev.weights).map(([key,value])=>`${labels[key]??key}: ${value}`).join(' · ')}</p></div>)}
           <p style={spanStyle}>Bu puan karşılaştırma amaçlıdır; solver'ın optimizasyon puanı veya mevzuat uygunluğu değildir.</p></div>
         <div style={cardStyle}><h2 style={{fontSize:18,marginTop:0}}>Kaynak ve doğrulama</h2>
           <p style={spanStyle}>Kural sürümü: {report.ruleSetVersion?.version??'Tanımlı değil'}</p>
           <p style={spanStyle}>Kullanılan revizyon: {report.revisionRefs.map(r=>`#${r.revisionNumber} (${r.revisionStatus})`).join(', ')||'Yok'}</p>
-          <p style={spanStyle}>Tercih karşılanma oranı: Hesaplanamıyor (güvenilir veri yok).</p>
+          <p style={spanStyle}>Tercih karşılanma oranı: Yalnız kaydedilmiş ve vardiya ile doğrulanmış DAY/NIGHT/WEEKEND tercihleri üzerinden.</p>
           <p style={spanStyle}>Geçici personel: {report.externalStaff.verificationStatus} — kurumlar arası çakışmalar doğrulanmadı.</p>
           <p style={spanStyle}>Geçici görevlendirme talebi: {report.externalStaff.rows.length} (nöbet toplamlarına dahil değil)</p>
           {report.externalStaff.rows.map(x=><p key={x.requestId} style={spanStyle}>⚠ {x.displayName} · {x.sourceUnitLabel} · {x.status}</p>)}

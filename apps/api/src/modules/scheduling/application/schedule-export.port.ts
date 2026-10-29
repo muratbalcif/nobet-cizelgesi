@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 export type ScheduleExportPaper = 'A4' | 'A3';
 export type ScheduleExportLayout = 'detail' | 'matrix';
 
@@ -35,7 +36,7 @@ export interface ScheduleExportSnapshot {
 }
 
 export interface ScheduleExportSnapshotQuery {
-  load(workspaceId: string, scheduleId: string, revisionId: string): Promise<ScheduleExportSnapshot>;
+  load(workspaceId: string, scheduleId: string, revisionId: string, tx?: Prisma.TransactionClient): Promise<ScheduleExportSnapshot>;
 }
 
 export interface SchedulePdfRenderer {

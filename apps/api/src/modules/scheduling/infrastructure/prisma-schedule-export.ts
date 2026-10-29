@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../shared/database/prisma.service';
@@ -9,8 +10,9 @@ import { localCalendarDate, verifiedSolverAssignments } from '../domain/schedule
 export class PrismaScheduleExportSnapshotQuery implements ScheduleExportSnapshotQuery {
   constructor(private readonly db: PrismaService) {}
 
-  async load(workspaceId: string, scheduleId: string, revisionId: string): Promise<ScheduleExportSnapshot> {
-    const schedule = await this.db.schedule.findFirst({
+  async load(workspaceId: string, scheduleId: string, revisionId: string, tx?: Prisma.TransactionClient): Promise<ScheduleExportSnapshot> {
+    const client = tx ?? this.db;
+    const schedule = await client.schedule.findFirst({
       where: { id: scheduleId, organizationId: workspaceId },
       select: {
         id: true, name: true, startDate: true, endDate: true, department: { select: { name: true } },
@@ -44,14 +46,14 @@ export class PrismaScheduleExportSnapshotQuery implements ScheduleExportSnapshot
       })
       : undefined;
     const employeeIds = [...new Set(solver?.assignments.map((assignment) => assignment.employeeId) ?? [])];
-    const solverEmployees = employeeIds.length ? await this.db.employee.findMany({
+    const solverEmployees = employeeIds.length ? await client.employee.findMany({
       where: { organizationId: workspaceId, id: { in: employeeIds } },
       select: { id: true, fullName: true, profession: true },
     }) : [];
     const employeesById = new Map(solverEmployees.map((employee) => [employee.id, employee]));
     const from = localDayBoundary(dateOnly(revision.startDate), schedule.organization.timezone);
     const until = localDayBoundary(nextDate(dateOnly(revision.endDate)), schedule.organization.timezone);
-    const temporary = await this.db.temporaryStaffingRequest.findMany({
+    const temporary = await client.temporaryStaffingRequest.findMany({
       where: { organizationId: workspaceId, status: { not: 'CANCELLED' }, startsAt: { lt: until }, endsAt: { gte: from } },
       orderBy: [{ startsAt: 'asc' }, { createdAt: 'asc' }],
       select: { startsAt: true, endsAt: true, sourceUnitLabel: true, status: true, externalPerson: { select: { displayName: true } } },

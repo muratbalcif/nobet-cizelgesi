@@ -35,7 +35,10 @@ export function safeProblemResponse(error: unknown): NextResponse {
 
 export async function safeUpstreamResponse(upstream: Response): Promise<NextResponse> {
   const headers = new Headers({
-    'cache-control': 'no-store',
+    'cache-control': 'private, no-store, no-cache, max-age=0, must-revalidate',
+    'pragma': 'no-cache',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
     'content-type': upstream.headers.get('content-type') ?? 'application/json; charset=utf-8',
   });
   const correlationId = upstream.headers.get('x-correlation-id');

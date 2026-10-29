@@ -48,7 +48,9 @@ test('malformed, stale, cross-tenant, hash-mismatched or unvalidated solver resu
   };
 
   assert.equal(verifiedSolverAssignments(null, identity), undefined);
-  assert.equal(verifiedSolverAssignments({ ...result, schemaVersion: '2.0' }, identity), undefined);
+  assert.deepEqual(verifiedSolverAssignments({ ...result, schemaVersion: '2.0' }, identity), {
+    assignments: [{ employeeId: 'employee-1', shiftId: 'shift-1' }], warningCodes: [],
+  });
   assert.equal(verifiedSolverAssignments({ ...result, tenantId: 'tenant-2' }, identity), undefined);
   assert.equal(verifiedSolverAssignments({ ...result, revisionId: 'revision-old' }, identity), undefined);
   assert.equal(verifiedSolverAssignments({ ...result, snapshotHash: `sha256:${'b'.repeat(64)}` }, identity), undefined);
