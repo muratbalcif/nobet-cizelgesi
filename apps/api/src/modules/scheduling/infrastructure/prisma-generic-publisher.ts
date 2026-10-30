@@ -38,6 +38,8 @@ export async function publishGenericRevision(
     snapshotHash:job.snapshotHash,ruleProfileVersionId:profile.id,
   });
   if(!projection)throw new ConflictException('SCHEDULE_V3_ATTESTATION_MISSING');
+  const selectedProfile=await tx.workspaceRuleProfile.findFirst({where:{id:profile.profileId,organizationId:tenantId}});
+  if(selectedProfile?.currentVersion!==profile.version)throw new ConflictException('SCHEDULE_V3_PROFILE_STALE');
   const policy=verifyGenericRuleProfileV3(profile);
   if(!revision.shifts.length)throw new ConflictException('SCHEDULE_REVISION_EMPTY');
 
