@@ -55,7 +55,7 @@ export async function createGenericGeneration(
   const holidaySet=new Set(holidays.map(h=>h.date.toISOString().slice(0,10)));
   const shifts=revision.shifts.map(shift=>{
     const day=local(shift.startsAt,organization.timezone);
-    const weekday=new Date(day.date+'T00:00:00Z').getUTCDay();
+    const weekday=(new Date(day.date+'T00:00:00Z').getUTCDay()||7);
     const dayType=holidaySet.has(day.date)?'HOLIDAY':
       day.weekday==='Sat'||day.weekday==='Sun'?'WEEKEND':'WEEKDAY';
     const matching=(kind:string)=>needs.filter(rule=>
