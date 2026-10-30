@@ -37,7 +37,7 @@ function localDate(value: string): string {
 
 function eventSummary(leaves: LeaveRequestRecord[], records: AvailabilityRecord[], day: Date): string[] {
   return [
-    ...leaves.filter((entry) => isPeriodOnUtcDay(entry, day)).map((entry) => `${entry.employee.fullName} · ${leaveStatusLabel(entry.status)}`),
+    ...leaves.filter((entry) => isPeriodOnUtcDay(entry, day)).map((entry) => `${entry.employee.fullName} · ${leaveTypeLabel(entry.leaveType)} · ${leaveStatusLabel(entry.status)}`),
     ...records.filter((entry) => isPeriodOnUtcDay(entry, day)).map((entry) => entry.kind === 'UNAVAILABLE'
       ? `${entry.employee.fullName} · Uygun değil`
       : `${entry.employee.fullName} · ${entry.preferenceCode} tercihi`),

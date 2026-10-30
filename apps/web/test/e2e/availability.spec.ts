@@ -32,6 +32,7 @@ test('manager creates and approves leave, adds unavailable days, and sees overla
   await page.getByLabel('Bitiş tarihi').fill(monthDate(2));
   await page.getByRole('button', { name: 'Kaydı ekle' }).click();
   await expect(page.getByText('Onay bekliyor', { exact: true })).toBeVisible();
+  await expect(page.locator('li[title]').filter({ hasText: 'Test Hemşire 01 · Yıllık izin · Onay bekliyor' }).first()).toBeVisible();
   await page.getByRole('button', { name: 'İzni onayla' }).click();
   await expect(page.getByText('Onaylandı', { exact: true })).toBeVisible();
 
