@@ -56,6 +56,17 @@ export class PrismaWorkspacePersistence implements WorkspacePersistence {
         data: { name, unitName, timezone, industryProfileId: profile.id },
         select: { id: true, name: true, unitName: true, timezone: true },
       });
+      if (industryCode === 'HEALTHCARE') {
+        await tx.jobCategory.createMany({
+          data: [
+            { organizationId: workspace.id, code: 'DOCTOR', displayName: 'Doktor' },
+            { organizationId: workspace.id, code: 'NURSE', displayName: 'Hemşire' },
+            { organizationId: workspace.id, code: 'MIDWIFE', displayName: 'Ebe' },
+            { organizationId: workspace.id, code: 'TECHNICIAN', displayName: 'Teknisyen' },
+            { organizationId: workspace.id, code: 'OTHER', displayName: 'Diğer sağlık personeli' },
+          ],
+        });
+      }
       const defaultDepartment = await tx.department.create({
         data: { organizationId: workspace.id, name: workspace.unitName },
         select: { id: true },
