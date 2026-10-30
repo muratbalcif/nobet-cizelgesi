@@ -9,10 +9,45 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: nobet
+          POSTGRES_PASSWORD: localdev
+          POSTGRES_DB: gp05_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nobet -d gp05_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+    env:
+      DATABASE_URL: postgresql://nobet:localdev@127.0.0.1:5432/gp05_ci?schema=public
+      REDIS_URL: redis://127.0.0.1:6379
+      API_HOST: 127.0.0.1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
       - run: npm ci --no-audit --no-fund
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --require-hashes -r apps/solver/requirements.lock
+      - run: npm exec --workspace @nobet/api -- prisma generate
+      - run: npm exec --workspace @nobet/api -- prisma validate
+      - run: npm run db:preflight
+      - run: npm exec --workspace @nobet/api -- prisma migrate deploy
+      - run: npm run db:check-integrity
       - run: npm run typecheck --workspace @nobet/api
+      - run: npm run build --workspace @nobet/api
+      - run: node --test apps/api/test/solver-contract-v3.test.cjs apps/api/test/gp05-generic-projection.test.cjs apps/api/test/gp05-generic-migration.test.cjs
+      - run: python -m unittest discover -s apps/solver/tests -p test_generic_solver_v3.py -v
+      - run: npm run test:integration --workspace @nobet/api
