@@ -19,7 +19,7 @@ CREATE TABLE "WorkspaceSubscription" (
 CREATE UNIQUE INDEX "WorkspaceSubscription_organizationId_key" ON "WorkspaceSubscription"("organizationId");
 CREATE INDEX "WorkspaceSubscription_status_periodEndsAt_idx" ON "WorkspaceSubscription"("status", "periodEndsAt");
 ALTER TABLE "WorkspaceSubscription" ADD CONSTRAINT "WorkspaceSubscription_organizationId_fkey"
- FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 CREATE TABLE "BillingUsageCounter" (
   "id" TEXT NOT NULL,
@@ -33,7 +33,7 @@ CREATE TABLE "BillingUsageCounter" (
 CREATE UNIQUE INDEX "BillingUsageCounter_organizationId_metric_periodKey_key"
  ON "BillingUsageCounter"("organizationId", "metric", "periodKey");
 ALTER TABLE "BillingUsageCounter" ADD CONSTRAINT "BillingUsageCounter_organizationId_fkey"
- FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 CREATE TABLE "BillingWebhookReceipt" (
   "id" TEXT NOT NULL,
