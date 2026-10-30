@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PrismaClient } from '@prisma/client';
+import { loadProjectEnv } from './load-project-env.mjs';
 
 const migrationsDirectory = join(process.cwd(), 'apps/api/prisma/migrations');
 
@@ -42,6 +43,7 @@ export function isApprovedHistoricalMismatch({ name, appliedChecksum, currentChe
 }
 
 async function main() {
+  loadProjectEnv();
   if (!process.env.DATABASE_URL) {
     throw new Error('DATABASE_URL is required; no database changes are performed by this check.');
   }

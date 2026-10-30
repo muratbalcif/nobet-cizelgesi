@@ -2,6 +2,7 @@ import { PrismaClient } from '@prisma/client';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isApprovedHistoricalMismatch, sha256 } from './check-prisma-migration-integrity.mjs';
+import { loadProjectEnv } from './load-project-env.mjs';
 
 export function assertNoDuplicateGroups(count) {
   if (count > 0) {
@@ -10,6 +11,7 @@ export function assertNoDuplicateGroups(count) {
 }
 
 async function main() {
+  loadProjectEnv();
   if (!process.env.DATABASE_URL) {
     throw new Error('DATABASE_URL is required; no database changes are performed by this check.');
   }
