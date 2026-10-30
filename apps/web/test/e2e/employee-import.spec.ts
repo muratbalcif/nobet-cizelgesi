@@ -5,7 +5,7 @@ test('owner previews CSV, maps columns, imports valid rows, and safely replays t
   await page.getByLabel('E-posta').fill('personnel@example.test');
   await page.getByLabel('Parola').fill('Password123!');
   await page.getByRole('button', { name: 'Giriş yap' }).click();
-  await page.getByLabel('Hastane adı').fill('Personel Hastanesi');
+  await page.getByLabel('Kurum adı').fill('Personel Hastanesi');
   await page.getByLabel('Birim adı').fill('Acil Servis');
   await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
   await page.getByRole('link', { name: 'Personel durumunu incele' }).click();
