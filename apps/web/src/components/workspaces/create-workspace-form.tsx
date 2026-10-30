@@ -6,6 +6,15 @@ import { ApiProblemError } from '@/shared/api/api-error';
 import { ErrorState } from '@/components/ui/error-state';
 import { useSession, type WorkspaceSummary } from '@/components/auth/session-provider';
 
+const industryOptions = [
+  { code: 'HEALTHCARE', label: 'Sağlık' },
+  { code: 'SECURITY', label: 'Güvenlik' },
+  { code: 'PUBLIC_SERVICES', label: 'Kamu ve belediye' },
+  { code: 'MANUFACTURING', label: 'Üretim ve sanayi' },
+  { code: 'RETAIL_SERVICES', label: 'Hizmet ve perakende' },
+  { code: 'CUSTOM', label: 'Diğer' },
+] as const;
+
 const TIME_ZONE_FALLBACK = ['Europe/Istanbul', 'Europe/London', 'UTC'];
 const timeZones = typeof Intl.supportedValuesOf === 'function'
   ? [...new Set(['Europe/Istanbul', ...Intl.supportedValuesOf('timeZone')])].sort()
@@ -26,7 +35,8 @@ export function CreateWorkspaceForm() {
       await webApi<WorkspaceSummary>('/workspaces', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          hospitalName: form.get('hospitalName'),
+          organizationName: form.get('organizationName'),
+          industryCode: form.get('industryCode'),
           unitName: form.get('unitName'),
           timezone: form.get('timezone'),
         }),
@@ -40,10 +50,11 @@ export function CreateWorkspaceForm() {
 
   return <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
     {error && <div className="sm:col-span-2"><ErrorState message="Çalışma alanı oluşturulamadı. Birim bilgilerini kontrol edip yeniden deneyin." correlationId={error.correlationId} /></div>}
-    <label className="space-y-2 text-sm font-medium text-slate-700"><span>Hastane adı</span><input name="hospitalName" minLength={2} maxLength={120} required autoComplete="organization" className="w-full rounded-xl border border-slate-300 px-4 py-3" /></label>
+    <label className="space-y-2 text-sm font-medium text-slate-700"><span>Kurum adı</span><input name="organizationName" minLength={2} maxLength={120} required autoComplete="organization" className="w-full rounded-xl border border-slate-300 px-4 py-3" /></label>
+    <label className="space-y-2 text-sm font-medium text-slate-700"><span>Sektör</span><select name="industryCode" defaultValue="HEALTHCARE" required className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3">{industryOptions.map((industry) => <option key={industry.code} value={industry.code}>{industry.label}</option>)}</select></label>
     <label className="space-y-2 text-sm font-medium text-slate-700"><span>Birim adı</span><input name="unitName" minLength={2} maxLength={120} required autoComplete="organization-title" className="w-full rounded-xl border border-slate-300 px-4 py-3" /></label>
     <label className="space-y-2 text-sm font-medium text-slate-700 sm:col-span-2"><span>Saat dilimi</span><select name="timezone" required defaultValue="Europe/Istanbul" className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3">{timeZones.map((timezone) => <option key={timezone} value={timezone}>{timezone === 'Europe/Istanbul' ? 'Türkiye saati (Europe/Istanbul)' : timezone}</option>)}</select></label>
-    <p className="text-sm leading-6 text-slate-600 sm:col-span-2">Hastane adı yalnızca çalışma alanı etiketidir. Aynı adı kullanan birimler ayrı kalır; hastane yöneticisi onayı gerekmez.</p>
+    <p className="text-sm leading-6 text-slate-600 sm:col-span-2">Kurum adı çalışma alanınızın etiketidir. Sektöre özgü görev ve vardiya şablonları sonraki adımlarda önerilecektir; mevcut sağlık planlama kuralları diğer sektörler için otomatik uygulanmaz.</p>
     <div className="sm:col-span-2"><button disabled={pending} className="w-full rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white disabled:opacity-70 sm:w-auto">{pending ? 'Oluşturuluyor…' : 'Birim çalışma alanı oluştur'}</button></div>
   </form>;
 }
