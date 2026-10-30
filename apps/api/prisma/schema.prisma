@@ -595,10 +595,12 @@ model SolverInputSnapshot {
   organization          Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   revision              ScheduleRevision @relation(fields: [scheduleId, revisionId, organizationId], references: [scheduleId, id, organizationId], onDelete: Cascade)
   ruleSetVersion        RuleSetVersion?  @relation(fields: [rulesetVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  ruleProfileVersion    RuleProfileVersion? @relation("SnapshotRuleProfile", fields: [ruleProfileVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
 
   @@unique([id, organizationId])
   @@unique([jobId, organizationId])
   @@index([organizationId, revisionId, createdAt])
+  @@index([organizationId, ruleProfileVersionId])
   @@index([expiresAt])
 }
 
@@ -629,10 +631,12 @@ model GenerationJob {
   updatedAt             DateTime           @updatedAt
   organization          Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   revision              ScheduleRevision   @relation(fields: [scheduleId, revisionId, organizationId], references: [scheduleId, id, organizationId], onDelete: Cascade)
+  ruleProfileVersion    RuleProfileVersion? @relation("GenerationRuleProfile", fields: [ruleProfileVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
 
   @@unique([jobId, organizationId])
   @@unique([organizationId, idempotencyKey])
   @@index([organizationId, revisionId, createdAt])
+  @@index([organizationId, contractVersion])
   @@index([status, createdAt])
 }
 
@@ -743,7 +747,10 @@ model RuleProfileVersion {
   createdBy       String
   createdAt       DateTime              @default(now())
   profile         WorkspaceRuleProfile  @relation(fields: [profileId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  solverInputSnapshots SolverInputSnapshot[] @relation("SnapshotRuleProfile")
+  generationJobs GenerationJob[] @relation("GenerationRuleProfile")
 
   @@unique([profileId, version])
+  @@unique([id, organizationId])
   @@index([organizationId, createdAt])
 }
