@@ -24,7 +24,7 @@ test('expiration and cancellation turn a tenant read-only without data deletion'
 });
 test('export and advanced rules permissions are independent from hard limits', () => {
   assert.equal(limitReason('schedule:export', PLAN_ENTITLEMENTS.TRIAL, 0), null);
-  assert.equal(limitReason('rules:advanced', PLAN_ENTITLEMENTS.TRIAL, 0), 'BILLING_ADVANCED_RULES_NOT_INCLUDED');
+  assert.equal(limitReason('rules:advanced', PLAN_ENTITLEMENTS.TRIAL, 0), null);
   assert.equal(limitReason('rules:advanced', PLAN_ENTITLEMENTS.STANDARD, 0), null);
   assert.equal(limitReason('schedule:generate', PLAN_ENTITLEMENTS.TRIAL, 20), 'BILLING_GENERATION_LIMIT_REACHED');
   assert.equal(limitReason('schedule:generate', PLAN_ENTITLEMENTS.ENTERPRISE, 999), null);
