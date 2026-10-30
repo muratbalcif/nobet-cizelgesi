@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from jsonschema import Draft202012Validator, FormatChecker
+from solver_resource_limits import apply_resource_limits
 
 CONTRACTS = Path(__file__).resolve().parents[2] / "packages" / "contracts"
 with (CONTRACTS / "solver-input-v3.schema.json").open(encoding="utf8") as handle:
@@ -217,18 +218,51 @@ def solve(payload: dict) -> dict:
     assignments = [{"employeeId": person["id"], "shiftId": shift["id"]}
                    for person in people for shift in shifts
                    if solver.Value(variables[(person["id"],shift["id"])]) == 1]
-    # Report a neutral, correctly shaped fairness ledger; detailed FTE target and
-    # preference accounting must be completed before worker dispatch is enabled.
+    # Report observed category-specific workload using FTE weighted targets.
+    # Reporting is separate from feasibility checks; no hard rule is relaxed.
+    selected = {(a["employeeId"], a["shiftId"]) for a in assignments}
+    history = {h["employeeId"]: h for h in data["historicalWorkload"]}
+    metric_config = [
+        ("TOTAL_WORK_MINUTES","workMinutes",100,lambda s:True),
+        ("HISTORICAL_WORKLOAD_MINUTES","workMinutes",100,lambda s:False),
+        ("NIGHT_MINUTES","nightMinutes",data["fairnessWeights"]["night"],lambda s:s["period"]=="NIGHT"),
+        ("WEEKEND_MINUTES","weekendMinutes",data["fairnessWeights"]["weekend"],lambda s:s["dayType"]=="WEEKEND"),
+        ("HOLIDAY_MINUTES","holidayMinutes",data["fairnessWeights"]["holiday"],lambda s:s["dayType"]=="HOLIDAY"),
+    ]
     report = []
-    for person in people:
-        for component,weight in (
-            ("TOTAL_WORK_MINUTES",100),("HISTORICAL_WORKLOAD_MINUTES",100),
-            ("NIGHT_MINUTES",data["fairnessWeights"]["night"]),
-            ("WEEKEND_MINUTES",data["fairnessWeights"]["weekend"]),
-            ("HOLIDAY_MINUTES",data["fairnessWeights"]["holiday"]),
-            ("PREFERENCE",data["fairnessWeights"]["preference"])):
+    fte_total = sum(p["fte"] for p in people)
+    for component,history_key,weight,shift_filter in metric_config:
+        actual = {}
+        for person in people:
+            historic = history.get(person["id"],{}).get(history_key,0)
+            planned = sum(int((windows[s["id"]][1]-windows[s["id"]][0]).total_seconds()//60)
+                          for s in shifts if shift_filter(s) and (person["id"],s["id"]) in selected)
+            actual[person["id"]] = historic + planned
+        total = sum(actual.values())
+        for person in people:
+            target = total*person["fte"]/fte_total if fte_total else 0.0
+            deviation = abs(actual[person["id"]]-target)
             report.append({"employeeId":person["id"],"component":component,
-                           "target":0,"actual":0,"deviation":0,"weight":weight,"objectiveComponent":0})
+                           "target":round(target,3),"actual":actual[person["id"]],
+                           "deviation":round(deviation,3),"weight":weight,
+                           "objectiveComponent":round(deviation*weight,3)})
+    for person in people:
+        matching_assignments=[s for s in shifts if (person["id"],s["id"]) in selected]
+        desired=0
+        fulfilled=0
+        for preference in data["preferences"]:
+            if preference["employeeId"]!=person["id"]: continue
+            desired+=preference["weight"]
+            pstart,pend=instant(preference["startsAt"]),instant(preference["endsAt"])
+            eligible=[s for s in matching_assignments if overlap(*windows[s["id"]],pstart,pend)]
+            matching=any(preference["code"]==s["period"] or
+                         (preference["code"]=="WEEKEND" and s["dayType"]=="WEEKEND") for s in eligible)
+            if matching: fulfilled+=preference["weight"]
+        deviation=desired-fulfilled
+        weight=data["fairnessWeights"]["preference"]
+        report.append({"employeeId":person["id"],"component":"PREFERENCE",
+                       "target":desired,"actual":fulfilled,"deviation":deviation,
+                       "weight":weight,"objectiveComponent":deviation*weight})
     return answer(data,status,assignments=assignments,runtime_ms=runtime_ms,
                   objective={"value":float(solver.ObjectiveValue()),"components":{}},
                   fairness_report=report)
@@ -236,6 +270,7 @@ def solve(payload: dict) -> dict:
 
 def main() -> int:
     try:
+        apply_resource_limits()
         payload = json.load(sys.stdin)
         result = solve(payload)
         sys.stdout.write(json.dumps(result,separators=(",",":"))+"\n")
