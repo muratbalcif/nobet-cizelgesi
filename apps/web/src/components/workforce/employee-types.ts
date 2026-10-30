@@ -3,7 +3,9 @@ export type Profession = 'DOCTOR' | 'NURSE' | 'MIDWIFE' | 'TECHNICIAN' | 'OTHER'
 export interface Employee {
   id: string;
   fullName: string;
-  profession: Profession;
+  profession: Profession | null;
+  jobCategoryId?: string | null;
+  jobCategory?: { code: string; displayName: string } | null;
   fte: string;
   active: boolean;
   skills: string[];
@@ -22,7 +24,8 @@ export interface EmployeePage {
 
 export interface EmployeeValues {
   fullName: string;
-  profession: Profession;
+  profession?: Profession;
+  jobCategoryId?: string;
   skills: string[];
   fte: number;
 }
