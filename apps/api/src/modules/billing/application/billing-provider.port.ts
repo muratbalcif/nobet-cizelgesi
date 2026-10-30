@@ -4,6 +4,8 @@ export interface VerifiedBillingEvent {
   eventId: string;
   subscriptionReference: string;
   occurredAt: Date;
+  periodEndsAt?: Date;
+  planCode?: 'TRIAL' | 'STANDARD' | 'ENTERPRISE';
   kind: 'PERIOD_STARTED' | 'PERIOD_ENDED' | 'CANCELLATION_SCHEDULED' | 'CANCELED';
 }
 export interface BillingProviderPort {
