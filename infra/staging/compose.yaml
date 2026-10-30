@@ -1,0 +1,210 @@
+name: nobet-staging
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    cpus: 1.0
+    mem_limit: 1536m
+    environment:
+      POSTGRES_DB: ${STAGING_DB_NAME:?Set STAGING_DB_NAME}
+      POSTGRES_USER: ${STAGING_DB_USER:?Set STAGING_DB_USER}
+      POSTGRES_PASSWORD: ${STAGING_DB_PASSWORD:?Set STAGING_DB_PASSWORD}
+    volumes:
+      - staging_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    networks: [backend]
+    security_opt: [no-new-privileges:true]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    cpus: 0.5
+    mem_limit: 256m
+    environment:
+      REDIS_PASSWORD: ${STAGING_REDIS_PASSWORD:?Set STAGING_REDIS_PASSWORD}
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - staging_redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [backend]
+    security_opt: [no-new-privileges:true]
+
+  migrate:
+    image: nobet-staging/api-migrate:local
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+      target: migrator
+    restart: "no"
+    command: ["./node_modules/.bin/prisma", "migrate", "deploy", "--schema", "apps/api/prisma/schema.prisma"]
+    environment:
+      DATABASE_URL: ${STAGING_DATABASE_URL:?Set STAGING_DATABASE_URL}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [backend]
+    security_opt: [no-new-privileges:true]
+
+  api:
+    image: nobet-staging/api:local
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+      target: runtime
+    restart: unless-stopped
+    init: true
+    cpus: 1.0
+    mem_limit: 768m
+    pids_limit: 256
+    environment: &api_environment
+      NODE_ENV: production
+      API_HOST: 0.0.0.0
+      PORT: 3000
+      DATABASE_URL: ${STAGING_DATABASE_URL:?Set STAGING_DATABASE_URL}
+      REDIS_URL: ${STAGING_REDIS_URL:?Set STAGING_REDIS_URL}
+      AUTH_RATE_LIMIT_SECRET: ${STAGING_AUTH_RATE_LIMIT_SECRET:?Set STAGING_AUTH_RATE_LIMIT_SECRET}
+      METRICS_BEARER_TOKEN: ${STAGING_METRICS_BEARER_TOKEN:?Set STAGING_METRICS_BEARER_TOKEN}
+      APP_BASE_URL: ${STAGING_BASE_URL:?Set STAGING_BASE_URL}
+      API_INTERNAL_BASE_URL: http://api:3000/v1
+      SOLVER_PYTHON_BIN: python3
+      SOLVER_SCRIPT_PATH: /workspace/apps/solver/solver.py
+      SOLVER_MAX_CPU_SECONDS: ${STAGING_SOLVER_MAX_CPU_SECONDS:-300}
+      SOLVER_MAX_MEMORY_MB: ${STAGING_SOLVER_MAX_MEMORY_MB:-2048}
+      SOLVER_SNAPSHOT_ENCRYPTION_KEY: ${STAGING_SOLVER_SNAPSHOT_ENCRYPTION_KEY:?Set a distinct staging encryption key}
+      SOLVER_SNAPSHOT_ENCRYPTION_KEY_ID: ${STAGING_SOLVER_SNAPSHOT_ENCRYPTION_KEY_ID:?Set staging key id}
+      SOLVER_SNAPSHOT_RETENTION_DAYS: ${STAGING_SOLVER_SNAPSHOT_RETENTION_DAYS:-30}
+      SOLVER_WORKER_TOKEN: ${STAGING_SOLVER_WORKER_TOKEN:?Set STAGING_SOLVER_WORKER_TOKEN}
+      GENERATION_WORKER_ENABLED: "false"
+      OUTBOX_WORKER_ENABLED: "false"
+      SMTP_HOST: ${STAGING_SMTP_HOST:-}
+      SMTP_PORT: ${STAGING_SMTP_PORT:-587}
+      SMTP_SECURE: ${STAGING_SMTP_SECURE:-true}
+      SMTP_USER: ${STAGING_SMTP_USER:-}
+      SMTP_PASSWORD: ${STAGING_SMTP_PASSWORD:-}
+      SMTP_FROM: ${STAGING_SMTP_FROM:-noreply@staging.invalid}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks: [backend, egress]
+    security_opt: [no-new-privileges:true]
+
+  solver-worker:
+    image: nobet-staging/api:local
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+      target: runtime
+    restart: unless-stopped
+    init: true
+    cpus: 2.0
+    mem_limit: 3g
+    pids_limit: 256
+    command: ["node", "apps/api/dist/main.js"]
+    environment:
+      <<: *api_environment
+      API_INTERNAL_BASE_URL: http://solver-worker:3000/v1
+      GENERATION_WORKER_ENABLED: "true"
+      GENERATION_WORKER_CONCURRENCY: ${STAGING_GENERATION_WORKER_CONCURRENCY:-2}
+      OUTBOX_WORKER_ENABLED: "true"
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks: [backend, egress]
+    security_opt: [no-new-privileges:true]
+
+  web:
+    image: nobet-staging/web:local
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    init: true
+    cpus: 1.0
+    mem_limit: 768m
+    pids_limit: 256
+    environment:
+      NODE_ENV: production
+      API_INTERNAL_BASE_URL: http://api:3000/v1
+      API_INTERNAL_ALLOW_HTTP: "true"
+      APP_BASE_URL: ${STAGING_BASE_URL:?Set STAGING_BASE_URL}
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks: [backend]
+    security_opt: [no-new-privileges:true]
+
+  ingress:
+    image: nginx:1.30.6-alpine3.24
+    restart: unless-stopped
+    cpus: 0.5
+    mem_limit: 256m
+    environment:
+      STAGING_HOST: ${STAGING_HOST:?Set STAGING_HOST}
+      NGINX_ENVSUBST_FILTER: STAGING_HOST
+    ports:
+      - "${STAGING_HTTP_PORT:-8080}:80"
+      - "${STAGING_HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./nginx/staging.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ${STAGING_TLS_DIR:?Set STAGING_TLS_DIR}:/etc/nginx/tls:ro
+      - ${STAGING_HTPASSWD_FILE:?Set STAGING_HTPASSWD_FILE}:/etc/nginx/auth/.htpasswd:ro
+      - ${STAGING_IP_ALLOWLIST_FILE:?Set STAGING_IP_ALLOWLIST_FILE}:/etc/nginx/auth/allowlist.conf:ro
+    depends_on:
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+      solver-worker:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "nginx", "-t"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks: [backend]
+    security_opt: [no-new-privileges:true]
+
+volumes:
+  staging_postgres_data:
+    name: nobet-staging-postgres-data
+  staging_redis_data:
+    name: nobet-staging-redis-data
+
+networks:
+  backend:
+    name: nobet-staging-backend
+    internal: true
+  egress:
+    name: nobet-staging-egress

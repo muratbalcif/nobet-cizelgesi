@@ -6,12 +6,12 @@ test('workspace request rotates a refresh token once and retries with the new ac
   const previousBase = process.env.API_INTERNAL_BASE_URL;
   const previousFetch = globalThis.fetch;
   process.env.API_INTERNAL_BASE_URL = 'https://api.example.test/v1';
-  const calls: Array<{ url: string; authorization: string | null; body: string | undefined }> = [];
+  const calls: Array<{ url: string; authorization: string | null; body: string | undefined; requestId: string | null; correlationId: string | null }> = [];
   let workspaceAttempts = 0;
   globalThis.fetch = async (input, init) => {
     const url = String(input);
     const headers = new Headers(init?.headers);
-    calls.push({ url, authorization: headers.get('authorization'), body: typeof init?.body === 'string' ? init.body : undefined });
+    calls.push({ url, authorization: headers.get('authorization'), body: typeof init?.body === 'string' ? init.body : undefined, requestId: headers.get('x-request-id'), correlationId: headers.get('x-correlation-id') });
     if (url.endsWith('/auth/refresh')) {
       return Response.json({
         accessToken: 'b'.repeat(64),
@@ -45,6 +45,10 @@ test('workspace request rotates a refresh token once and retries with the new ac
     assert.equal(calls[1]?.url, 'https://api.example.test/v1/auth/refresh');
     assert.match(calls[1]?.body ?? '', /"refreshToken":"r{64}"/);
     assert.equal(calls[2]?.authorization, `Bearer ${'b'.repeat(64)}`);
+    assert.equal(calls[0]?.requestId, calls[1]?.requestId);
+    assert.equal(calls[1]?.requestId, calls[2]?.requestId);
+    assert.equal(calls[0]?.correlationId, calls[1]?.correlationId);
+    assert.equal(calls[1]?.correlationId, calls[2]?.correlationId);
   } finally {
     globalThis.fetch = previousFetch;
     if (previousBase === undefined) delete process.env.API_INTERNAL_BASE_URL;
@@ -161,5 +165,31 @@ test('multipart requests above the API upload cap are rejected before upstream o
     assert.deepEqual(calls, []);
   } finally {
     globalThis.fetch = previousFetch;
+  }
+});
+
+test('session proxy carries browser correlation IDs through refresh and retry', async () => {
+  const previousBase = process.env.API_INTERNAL_BASE_URL;
+  const previousFetch = globalThis.fetch;
+  process.env.API_INTERNAL_BASE_URL = 'https://api.example.test/v1';
+  const observed: Array<[string | null, string | null]> = [];
+  let protectedCalls = 0;
+  globalThis.fetch = async (input, init) => {
+    const headers = new Headers(init?.headers);
+    observed.push([headers.get('x-request-id'), headers.get('x-correlation-id')]);
+    if (String(input).endsWith('/auth/refresh')) return Response.json({ accessToken: 'b'.repeat(64), refreshToken: 'c'.repeat(64),
+      tokenType: 'Bearer', expiresAt: '2026-10-30T12:00:00.000Z', refreshExpiresAt: '2026-11-30T12:00:00.000Z' });
+    protectedCalls += 1;
+    return protectedCalls === 1 ? Response.json({ code: 'SESSION_INVALID' }, { status: 401 }) : Response.json({ ok: true });
+  };
+  try {
+    await fetchWithSessionRefresh(new Request('http://localhost:3001/api/backend/workspaces', { headers: {
+      'x-request-id': 'request-12345678', 'x-correlation-id': 'correlation-12345678',
+    } }), '/workspaces', { accessToken: 'a'.repeat(64), refreshToken: 'r'.repeat(64) });
+    assert.deepEqual(observed, Array(3).fill(['request-12345678', 'correlation-12345678']));
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousBase === undefined) delete process.env.API_INTERNAL_BASE_URL;
+    else process.env.API_INTERNAL_BASE_URL = previousBase;
   }
 });

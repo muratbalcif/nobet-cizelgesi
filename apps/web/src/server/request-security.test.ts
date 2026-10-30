@@ -221,3 +221,12 @@ test('proxy forwards content metadata but never browser authorization or cookie 
   assert.equal(headers.has('cookie'), false);
   assert.equal(headers.has('host'), false);
 });
+
+test('billing proxy permits only tenant-scoped subscription read, never browser-side mutations', () => {
+  const workspace = '9f3ea773-ade3-492a-9b1f-930c74683840';
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'billing'], 'GET'), `/workspaces/${workspace}/billing`);
+  for (const method of ['POST', 'PATCH', 'DELETE']) {
+    assert.equal(workspaceApiPath(['workspaces', workspace, 'billing'], method), null);
+  }
+  assert.equal(workspaceApiPath(['workspaces', '..', 'billing'], 'GET'), null);
+});

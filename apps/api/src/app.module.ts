@@ -1,6 +1,7 @@
-import { Controller, Get, MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/common';
+import { Controller, Get, MiddlewareConsumer, Module, NestModule, RequestMethod, ServiceUnavailableException } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { DatabaseModule } from './shared/database/database.module';
+import { BillingModule } from './modules/billing/billing.module';
 import { IdentityService } from './modules/identity/application/identity.service';
 import { IDENTITY_EMAIL_SENDER } from './modules/identity/application/identity-email-sender.port';
 import { IDENTITY_PERSISTENCE } from './modules/identity/application/identity-persistence.port';
@@ -28,18 +29,61 @@ import { SchedulingModule } from './modules/scheduling/scheduling.module';
 import { TemporaryStaffingModule } from './modules/temporary-staffing/temporary-staffing.module';
 import { PoliciesModule } from './modules/policies/policies.module';
 import { OptimizationModule } from './modules/optimization/optimization.module';
+import { PrismaService } from './shared/database/prisma.service';
+import { BullMqGenerationQueue } from './modules/optimization/infrastructure/bullmq-generation-queue';
+import { GenerationWorker } from './modules/optimization/infrastructure/generation.worker';
+import { observabilityMetrics } from './shared/observability/observability-metrics';
+import { timingSafeEqual } from 'node:crypto';
+import { Header, Req, UnauthorizedException } from '@nestjs/common';
+import { writeStructuredLog } from './shared/observability/structured-log';
 
 @Controller('health')
 @Public()
-class HealthController {
+export class HealthController {
+  constructor(private readonly db: PrismaService, private readonly queue: BullMqGenerationQueue, private readonly worker: GenerationWorker) {}
+
   @Get()
   check() {
     return { status: 'ok', service: 'nobet-api', pilot: 'healthcare' };
   }
+
+  @Get('metrics')
+  @Header('Content-Type', 'text/plain; version=0.0.4; charset=utf-8')
+  async metrics(@Req() request: { headers: Record<string, string | string[] | undefined> }): Promise<string> {
+    if (process.env.NODE_ENV === 'production') {
+      const expected = process.env.METRICS_BEARER_TOKEN ?? '';
+      const authorization = request.headers.authorization;
+      const supplied = typeof authorization === 'string' && authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
+      const expectedBytes = Buffer.from(expected);
+      const suppliedBytes = Buffer.from(supplied);
+      if (!expected || expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes)) throw new UnauthorizedException();
+    }
+    try { await this.queue.refreshMetrics(); } catch {
+      writeStructuredLog('warn', 'metrics.queue.refresh_failed', { dependency: 'redis', errorCode: 'REDIS_METRICS_REFRESH_FAILED' });
+    }
+    return observabilityMetrics.render();
+  }
+
+  @Get('ready')
+  async ready() {
+    try { await this.db.$queryRaw`SELECT 1`; } catch {
+      writeStructuredLog('error', 'health.dependency.failed', { dependency: 'postgres', errorCode: 'POSTGRES_NOT_READY' });
+      throw new ServiceUnavailableException({ status: 'not_ready', code: 'DEPENDENCY_NOT_READY' });
+    }
+    try { await this.queue.checkConnection(); } catch {
+      writeStructuredLog('error', 'health.dependency.failed', { dependency: 'redis', errorCode: 'REDIS_NOT_READY' });
+      throw new ServiceUnavailableException({ status: 'not_ready', code: 'DEPENDENCY_NOT_READY' });
+    }
+    if (!this.worker.isReady()) {
+      writeStructuredLog('error', 'health.dependency.failed', { dependency: 'worker', errorCode: 'WORKER_NOT_READY' });
+      throw new ServiceUnavailableException({ status: 'not_ready', code: 'DEPENDENCY_NOT_READY' });
+    }
+    return { status: 'ready', service: 'nobet-api' };
+  }
 }
 
 @Module({
-  imports: [DatabaseModule, AuditOutboxModule, WorkforceModule, AvailabilityModule, SchedulingModule, TemporaryStaffingModule, PoliciesModule, OptimizationModule],
+  imports: [DatabaseModule, BillingModule, AuditOutboxModule, WorkforceModule, AvailabilityModule, SchedulingModule, TemporaryStaffingModule, PoliciesModule, OptimizationModule],
   controllers: [HealthController, IdentityController, WorkspacesController],
   providers: [
     IdentityService,

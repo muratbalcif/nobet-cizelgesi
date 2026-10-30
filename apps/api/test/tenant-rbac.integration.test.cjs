@@ -118,6 +118,7 @@ after(async () => {
     await prisma.auditEvent.deleteMany({ where: { aggregateId: { in: organizationIds } } });
     await prisma.outboxEvent.deleteMany({ where: { aggregateId: { in: organizationIds } } });
     await prisma.workspaceMembership.deleteMany({ where: { userId: { in: users.map((user) => user.id) } } });
+    await prisma.department.deleteMany({ where: { organizationId: { in: organizationIds } } });
     await prisma.organization.deleteMany({ where: { id: { in: organizationIds } } });
     await prisma.user.deleteMany({ where: { id: { in: users.map((user) => user.id) } } });
     await prisma.authRateLimitBucket.deleteMany({

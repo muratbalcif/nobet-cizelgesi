@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { SubscriptionSummary } from '@/components/billing/subscription-summary';
 import { useCallback, useEffect, useState } from 'react';
 import { webApi } from '@/client/api';
 import { useSession } from '@/components/auth/session-provider';
@@ -82,6 +83,7 @@ export function WorkspaceDashboard() {
   });
 
   return <section className="space-y-8">
+    {workspace.role === 'OWNER' ? <SubscriptionSummary workspaceId={workspace.id} /> : null}
     <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
         <p className="text-sm font-semibold text-teal-800">BİRİM YÖNETİMİ</p>

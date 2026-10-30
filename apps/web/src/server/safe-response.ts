@@ -24,12 +24,14 @@ export function safeProblemResponse(error: unknown): NextResponse {
     'content-type': 'application/problem+json; charset=utf-8',
   });
   if (problem.correlationId) headers.set('x-correlation-id', problem.correlationId);
+  if (problem.requestId) headers.set('x-request-id', problem.requestId);
   return NextResponse.json({
     type: 'about:blank',
     title: titles[problem.status] ?? (problem.status >= 500 ? 'Internal Server Error' : 'Request Failed'),
     status: problem.status,
     code: problem.code,
     ...(problem.correlationId ? { correlationId: problem.correlationId } : {}),
+    ...(problem.requestId ? { requestId: problem.requestId } : {}),
   }, { status: problem.status, headers });
 }
 
@@ -43,6 +45,8 @@ export async function safeUpstreamResponse(upstream: Response): Promise<NextResp
   });
   const correlationId = upstream.headers.get('x-correlation-id');
   if (correlationId) headers.set('x-correlation-id', correlationId);
+  const requestId = upstream.headers.get('x-request-id');
+  if (requestId) headers.set('x-request-id', requestId);
   const disposition = upstream.headers.get('content-disposition');
   if (disposition && (/^attachment; filename="nobet-cizelgesi-r\d+-a[34]-(?:detail|matrix)\.pdf"$/u.test(disposition)
     || /^attachment; filename="nobet-cizelgesi-r\d+\.xlsx"$/u.test(disposition))) {

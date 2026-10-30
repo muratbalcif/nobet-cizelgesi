@@ -22,6 +22,10 @@
     "build": "npm run build --workspace @nobet/api",
     "typecheck": "npm run typecheck --workspace @nobet/api",
     "test:unit": "npm run test:unit --workspace @nobet/api",
+    "db:check-integrity": "node scripts/check-prisma-migration-integrity.mjs",
+    "db:preflight": "node scripts/check-prisma-migration-preflight.mjs",
+    "db:test-integrity": "node --test scripts/check-prisma-migration-integrity.test.mjs",
+    "docker:production:check": "node scripts/check-production-compose.mjs",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "check": "npm run check:boundaries && npm run typecheck && npm run build && npm run test:unit && npm run typecheck:web && npm run build:web && npm run test:web:unit && npm run test:web:e2e",
     "dev:web": "npm run dev --workspace @nobet/web",
@@ -32,6 +36,13 @@
     "smoke:web:api": "npm run smoke:api --workspace @nobet/web"
   },
   "overrides": {
-    "uuid": "11.1.1"
+    "uuid": "11.1.1",
+    "body-parser": "1.20.9",
+    "glob@>=10 <11": "10.5.0",
+    "multer": "2.5.0",
+    "picomatch@>=4 <5": "4.0.7",
+    "qs": "6.17.1",
+    "tmp": "0.2.7",
+    "webpack": "5.112.2"
   }
 }

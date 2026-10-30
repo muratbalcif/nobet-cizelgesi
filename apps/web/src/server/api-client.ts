@@ -1,4 +1,5 @@
 import { ApiProblemError, parseApiResponse } from '../shared/api/api-error';
+import { randomUUID } from 'node:crypto';
 
 function apiBaseUrl(): URL {
   const configured = process.env.API_INTERNAL_BASE_URL ?? 'http://127.0.0.1:3000/v1';
@@ -7,7 +8,10 @@ function apiBaseUrl(): URL {
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
       throw new Error('invalid API base');
     }
-    if (process.env.NODE_ENV === 'production' && url.protocol !== 'https:') throw new Error('insecure API base');
+    const internalHttpAllowed = process.env.API_INTERNAL_ALLOW_HTTP === 'true';
+    if (process.env.NODE_ENV === 'production' && url.protocol !== 'https:' && !internalHttpAllowed) {
+      throw new Error('insecure API base');
+    }
     url.pathname = `${url.pathname.replace(/\/+$/, '')}/`;
     return url;
   } catch {
@@ -38,6 +42,11 @@ export function apiFetch(path: string, init: RequestInit = {}, accessToken?: str
   const url = apiUrl(path);
   const headers = new Headers(init.headers);
   headers.set('accept', 'application/json, application/problem+json');
+  const requestId = headers.get('x-request-id');
+  const safeRequestId = requestId && /^[A-Za-z0-9-]{8,64}$/u.test(requestId) ? requestId : randomUUID();
+  const correlationId = headers.get('x-correlation-id');
+  headers.set('x-request-id', safeRequestId);
+  headers.set('x-correlation-id', correlationId && /^[A-Za-z0-9-]{8,64}$/u.test(correlationId) ? correlationId : safeRequestId);
   headers.delete('authorization');
   if (accessToken) headers.set('authorization', `Bearer ${accessToken}`);
   return fetch(url, { ...init, headers, cache: 'no-store' });

@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "syntheticOnly": true,
+  "complianceStatus": "LOCAL_REVIEW_REQUIRED",
+  "profiles": [
+    {
+      "id": "public-hospital",
+      "label": "Sentetik devlet hastanesi senaryosu",
+      "hospitalName": "Sentetik Pilot Hastanesi",
+      "unitName": "Sentetik Devlet Acil Birimi",
+      "syntheticOnly": true,
+      "legalComplianceClaim": false,
+      "staffCount": 5,
+      "fteValues": [1, 0.8, 0.6, 1, 0.5],
+      "policy": {
+        "minimumRestMinutes": 660,
+        "maximumWorkMinutesPerRolling7Days": 2880,
+        "maximumConsecutiveShiftDays": 6,
+        "fairnessWeights": { "weekend": 60, "night": 40, "holiday": 20, "preference": 10 },
+        "requiredQualifications": [{ "profession": "NURSE", "skillCode": "RN" }]
+      },
+      "coverage": { "day": true, "night": true, "weekend": true, "holiday": true }
+    },
+    {
+      "id": "private-hospital",
+      "label": "Sentetik özel hastane senaryosu",
+      "hospitalName": "Sentetik Pilot Hastanesi",
+      "unitName": "Sentetik Özel Yoğun Bakım Birimi",
+      "syntheticOnly": true,
+      "legalComplianceClaim": false,
+      "staffCount": 5,
+      "fteValues": [1, 1, 0.5, 0.8, 0.6],
+      "policy": {
+        "minimumRestMinutes": 720,
+        "maximumWorkMinutesPerRolling7Days": 2520,
+        "maximumConsecutiveShiftDays": 5,
+        "fairnessWeights": { "weekend": 45, "night": 55, "holiday": 35, "preference": 15 },
+        "requiredQualifications": [{ "profession": "NURSE", "skillCode": "RN" }]
+      },
+      "coverage": { "day": true, "night": true, "weekend": true, "holiday": true }
+    }
+  ]
+}

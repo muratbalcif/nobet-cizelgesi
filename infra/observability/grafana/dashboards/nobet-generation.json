@@ -1,0 +1,19 @@
+{
+  "id": null,
+  "uid": "nobet-generation-ops",
+  "title": "Nöbet Çizelgesi — Operasyon",
+  "tags": ["nobet-cizelgesi", "operations"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "panels": [
+    { "id": 1, "title": "API istek/sn", "type": "timeseries", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 }, "targets": [{ "expr": "sum by (status_class) (rate(http_requests_total[5m]))", "legendFormat": "{{status_class}}" }] },
+    { "id": 2, "title": "API p95 (saniye)", "type": "timeseries", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 }, "targets": [{ "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))", "legendFormat": "p95" }] },
+    { "id": 3, "title": "Generation kuyruğu p95 (saniye)", "type": "timeseries", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 }, "targets": [{ "expr": "histogram_quantile(0.95, sum by (le) (rate(generation_queue_delay_seconds_bucket[5m])))", "legendFormat": "p95" }] },
+    { "id": 4, "title": "Solver süresi p95 (saniye)", "type": "timeseries", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 }, "targets": [{ "expr": "histogram_quantile(0.95, sum by (le) (rate(generation_solver_duration_seconds_bucket[10m])))", "legendFormat": "p95" }] },
+    { "id": 5, "title": "Kuyruk derinliği", "type": "timeseries", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 }, "targets": [{ "expr": "generation_queue_depth", "legendFormat": "{{state}}" }] },
+    { "id": 6, "title": "Generation sonuçları", "type": "timeseries", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 }, "targets": [{ "expr": "sum by (outcome) (rate(generation_events_total[10m]))", "legendFormat": "{{outcome}}" }] }
+  ]
+}

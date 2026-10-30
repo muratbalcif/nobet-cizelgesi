@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import { Prisma, Profession } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../shared/database/prisma.service';
+import { assertTenantQuota } from '../../billing/infrastructure/prisma-billing-quota';
 import { AUDIT_OUTBOX_WRITER, AuditOutboxRecord, AuditOutboxWriter } from '../../audit/application/audit-outbox.port';
 import { EmployeeImportMapping, EmployeeImportSourceRow, validateEmployeeImportRows } from '../domain/employee-import';
 import { EmployeeAuditContext, EmployeeImportAuditContext, EmployeeImportResult, EmployeeImportSnapshot, EmployeeImportStoredRow, EmployeeInput, EmployeeListQuery, EmployeePatch, WorkforcePersistence } from '../application/workforce-persistence.port';
@@ -42,6 +43,7 @@ export class PrismaWorkforcePersistence implements WorkforcePersistence {
 
   async create(organizationId: string, input: EmployeeInput, audit: EmployeeAuditContext) {
     return this.db.$transaction(async (tx) => {
+      await assertTenantQuota(tx, organizationId, 'employee:create');
       const departmentId = input.departmentId ?? await this.defaultDepartmentId(tx, organizationId);
       await this.assertDepartmentTenant(tx, organizationId, departmentId);
       const row = await tx.employee.create({
@@ -111,6 +113,10 @@ export class PrismaWorkforcePersistence implements WorkforcePersistence {
 
   async setActive(organizationId: string, employeeId: string, active: boolean, audit: EmployeeAuditContext) {
     return this.db.$transaction(async (tx) => {
+      if (active) {
+        const current = await tx.employee.findFirst({ where: { id: employeeId, organizationId }, select: { active: true } });
+        if (current && !current.active) await assertTenantQuota(tx, organizationId, 'employee:create');
+      }
       try {
         const row = await tx.employee.update({
           where: { id_organizationId: { id: employeeId, organizationId } },
@@ -160,6 +166,7 @@ export class PrismaWorkforcePersistence implements WorkforcePersistence {
         const defaultDepartmentId = departments.find(({ name }) => name === organization?.unitName)?.id;
         const validation = validateEmployeeImportRows(rows, mapping, employees, departments);
         const ready = validation.filter((row) => row.status === 'READY');
+        if (ready.length) await assertTenantQuota(tx, organizationId, 'employee:create', ready.length);
         const employeeIds = new Map<number, string>(ready.map(({ sourceRow }) => [sourceRow, randomUUID()]));
 
         if (ready.length) {

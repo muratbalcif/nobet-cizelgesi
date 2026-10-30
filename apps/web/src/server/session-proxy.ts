@@ -1,4 +1,5 @@
 import { ApiProblemError } from '../shared/api/api-error';
+import { randomUUID } from 'node:crypto';
 import { apiFetch, apiRequest } from './api-client';
 import { filteredApiHeaders } from './request-security';
 import { safeProblemResponse } from './safe-response';
@@ -50,6 +51,12 @@ export async function fetchWithSessionRefresh(
 ): Promise<SessionProxyResult> {
   const method = request.method.toUpperCase();
   const headers = filteredApiHeaders(request.headers);
+  const suppliedRequestId = request.headers.get('x-request-id')?.trim() ?? '';
+  const requestId = /^[A-Za-z0-9-]{8,64}$/u.test(suppliedRequestId) ? suppliedRequestId : randomUUID();
+  const suppliedCorrelationId = request.headers.get('x-correlation-id')?.trim() ?? '';
+  const correlationId = /^[A-Za-z0-9-]{8,64}$/u.test(suppliedCorrelationId) ? suppliedCorrelationId : requestId;
+  headers.set('x-request-id', requestId);
+  headers.set('x-correlation-id', correlationId);
   let body: ArrayBuffer | undefined;
   if (!['GET', 'HEAD'].includes(method)) {
     const isMultipart = request.headers.get('content-type')?.toLowerCase().startsWith('multipart/form-data') ?? false;
@@ -75,7 +82,7 @@ export async function fetchWithSessionRefresh(
   try {
     const value: unknown = await apiRequest('/auth/refresh', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-request-id': requestId, 'x-correlation-id': correlationId },
       body: JSON.stringify({ refreshToken: credentials.refreshToken }),
     });
     rotatedTokens = parseSessionTokenPair(value);

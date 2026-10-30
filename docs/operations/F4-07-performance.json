@@ -1,0 +1,113 @@
+{
+  "generatedAt": "2026-10-30T07:08:10.613Z",
+  "syntheticOnly": true,
+  "runtime": {
+    "node": "v22.23.4",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "scenario": {
+    "staff": 50,
+    "days": 31,
+    "shiftsPerDay": 3,
+    "shiftsPerSchedule": 93,
+    "repetitions": 3,
+    "concurrentTenants": 2
+  },
+  "completedScaleRuns": 6,
+  "p95": {
+    "fiftyPersonSolverRuntimeMs": 20481,
+    "fiftyPersonBullQueueDelayMs": 30747,
+    "fiftyPersonGenerationQueueLatencyMs": 30765,
+    "fiftyPersonEndToEndMs": 50609,
+    "mixedScaleSolverRuntimeMs": 30743,
+    "mixedScaleBullQueueDelayMs": 30747
+  },
+  "solverProcessResources": {
+    "launches": 9,
+    "totalCpuSeconds": 138.043,
+    "peakRssMb": 198.03
+  },
+  "measurements": [
+    {
+      "staff": 20,
+      "days": 30,
+      "shifts": 90,
+      "outcome": "FEASIBLE",
+      "bullQueueDelayMs": 6,
+      "generationQueueLatencyMs": 17,
+      "solverRuntimeMs": 30743,
+      "endToEndMs": 31522
+    },
+    {
+      "staff": 50,
+      "days": 31,
+      "shifts": 93,
+      "outcome": "OPTIMAL",
+      "bullQueueDelayMs": 1,
+      "generationQueueLatencyMs": 13,
+      "solverRuntimeMs": 20481,
+      "endToEndMs": 21236
+    },
+    {
+      "staff": 50,
+      "days": 31,
+      "shifts": 93,
+      "outcome": "OPTIMAL",
+      "bullQueueDelayMs": 0,
+      "generationQueueLatencyMs": 24,
+      "solverRuntimeMs": 5326,
+      "endToEndMs": 5591
+    },
+    {
+      "staff": 20,
+      "days": 30,
+      "shifts": 90,
+      "outcome": "FEASIBLE",
+      "bullQueueDelayMs": 1,
+      "generationQueueLatencyMs": 25,
+      "solverRuntimeMs": 30518,
+      "endToEndMs": 30775
+    },
+    {
+      "staff": 20,
+      "days": 30,
+      "shifts": 90,
+      "outcome": "FEASIBLE",
+      "bullQueueDelayMs": 5568,
+      "generationQueueLatencyMs": 5588,
+      "solverRuntimeMs": 30441,
+      "endToEndMs": 36224
+    },
+    {
+      "staff": 50,
+      "days": 31,
+      "shifts": 93,
+      "outcome": "OPTIMAL",
+      "bullQueueDelayMs": 30747,
+      "generationQueueLatencyMs": 30765,
+      "solverRuntimeMs": 19603,
+      "endToEndMs": 50609
+    },
+    {
+      "staff": 1,
+      "days": 0.6666666666666666,
+      "shifts": 2,
+      "outcome": "INFEASIBLE",
+      "bullQueueDelayMs": 1,
+      "generationQueueLatencyMs": 4,
+      "solverRuntimeMs": 332,
+      "endToEndMs": 508
+    },
+    {
+      "staff": 20,
+      "days": 0.3333333333333333,
+      "shifts": 1,
+      "outcome": "OPTIMAL",
+      "bullQueueDelayMs": 1,
+      "generationQueueLatencyMs": 109,
+      "solverRuntimeMs": 292,
+      "endToEndMs": 586
+    }
+  ]
+}

@@ -30,6 +30,6 @@ import { WorkspaceGenerationJobsController } from './presentation/workspace-gene
     GenerationWorker,
     SolverSnapshotRetentionWorker,
   ],
-  exports: [GenerationOutboxPublisher],
+  exports: [GenerationOutboxPublisher, BullMqGenerationQueue, GenerationWorker],
 })
 export class OptimizationModule {}

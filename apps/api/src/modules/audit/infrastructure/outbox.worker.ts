@@ -1,9 +1,9 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { OutboxProcessor } from '../application/outbox-processor';
+import { writeStructuredLog } from '../../../shared/observability/structured-log';
 
 @Injectable()
 export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(OutboxWorker.name);
   private timer?: NodeJS.Timeout;
   private running = false;
 
@@ -24,9 +24,9 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
     try {
       const onlyGeneration = process.env.OUTBOX_WORKER_ENABLED !== 'true';
       const result = await this.processor.runBatch(25, onlyGeneration ? 'generation.job.%' : undefined);
-      if (result.claimed > 0) this.logger.log(JSON.stringify({ event: 'outbox.batch.finished', ...result }));
+      if (result.claimed > 0) writeStructuredLog('info', 'outbox.batch.finished', { count: result.claimed });
     } catch {
-      this.logger.error(JSON.stringify({ event: 'outbox.batch.failed', errorCode: 'OUTBOX_BATCH_FAILED' }));
+      writeStructuredLog('error', 'outbox.batch.failed', { errorCode: 'OUTBOX_BATCH_FAILED' });
     } finally {
       this.running = false;
     }

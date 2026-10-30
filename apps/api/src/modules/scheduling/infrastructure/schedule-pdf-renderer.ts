@@ -107,30 +107,85 @@ function renderDetail(doc: PDFKit.PDFDocument, snapshot: ScheduleExportSnapshot,
 }
 
 function renderMatrix(doc: PDFKit.PDFDocument, snapshot: ScheduleExportSnapshot, paper: 'A4' | 'A3'): void {
-  const days = [...new Set(snapshot.shifts.map(({ localDate }) => localDate))].sort();
-  const employees = employeeDutyCounts(snapshot.shifts, snapshot.personnel);
-  const daysPerPage = paper === 'A3' ? 14 : 7;
-  for (let offset = 0; offset < Math.max(days.length, 1); offset += daysPerPage) {
-    if (offset > 0) doc.addPage();
-    drawHeader(doc, snapshot, { paper, layout: 'matrix' });
-    const pageDays = days.slice(offset, offset + daysPerPage);
-    const available = doc.page.width - doc.page.margins.left - doc.page.margins.right;
-    const nameWidth = paper === 'A3' ? 125 : 115;
-    const dayWidth = (available - nameWidth) / Math.max(1, pageDays.length);
-    const widths = [nameWidth, ...pageDays.map(() => dayWidth)];
-    drawTableHeader(doc, doc.page.margins.left, widths, ['Personel / nöbet sayısı', ...pageDays.map((date) => date.slice(8, 10) + '.' + date.slice(5, 7))]);
-    for (const employee of employees) {
-      const cells = [`${employee.fullName}\nToplam: ${employee.count} nöbet`, ...pageDays.map((date) => snapshot.shifts.filter((shift) => shift.localDate === date && shift.assignments.some((assignment) => assignment.employeeId === employee.employeeId)).map((shift) => `${shift.shiftName} ${formatCompactTime(shift, snapshot.workspace.timezone)}`).join('\n') || '—')];
-      doc.font('noto').fontSize(6.5);
-      const rowHeight = Math.max(paper === 'A3' ? 34 : 42, ...cells.map((cell, index) => doc.heightOfString(cell, { width: widths[index] - 8 }) + 8));
-      if (doc.y + rowHeight > doc.page.height - doc.page.margins.bottom) {
-        doc.addPage(); drawHeader(doc, snapshot, { paper, layout: 'matrix' });
-        drawTableHeader(doc, doc.page.margins.left, widths, ['Personel / nöbet sayısı', ...pageDays.map((date) => date.slice(8, 10) + '.' + date.slice(5, 7))]);
+  const monthlyDays = groupDaysByMonth(periodDays(snapshot.schedule.startDate, snapshot.schedule.endDate));
+  const daysPerPage = paper === 'A3' ? 31 : 15;
+  let pageStarted = false;
+
+  for (const [monthKey, days] of monthlyDays) {
+    const monthShifts = snapshot.shifts.filter((shift) => shift.localDate.startsWith(`${monthKey}-`));
+    const employees = employeeDutyCounts(monthShifts, snapshot.personnel);
+    for (let offset = 0; offset < Math.max(days.length, 1); offset += daysPerPage) {
+      if (pageStarted) doc.addPage();
+      pageStarted = true;
+      drawHeader(doc, snapshot, { paper, layout: 'matrix' });
+      const pageDays = days.slice(offset, offset + daysPerPage);
+      const available = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+      const nameWidth = paper === 'A3' ? 132 : 124;
+      const totalWidth = paper === 'A3' ? 45 : 42;
+      const dayWidth = (available - nameWidth - totalWidth) / Math.max(1, pageDays.length);
+      const widths = [nameWidth, ...pageDays.map(() => dayWidth), totalWidth];
+      const headers = ['Personel', ...pageDays.map((date) => `${date.slice(8, 10)} ${weekdayShort(date)}`), 'Nöbet'];
+      drawMatrixTableHeader(doc, doc.page.margins.left, widths, headers);
+
+      for (const employee of employees) {
+        const cells = [employee.fullName, ...pageDays.map((date) => monthShifts
+          .filter((shift) => shift.localDate === date && shift.assignments.some((assignment) => assignment.employeeId === employee.employeeId))
+          .map((shift) => compactShiftTime(shift, snapshot.workspace.timezone))
+          .join('\n') || '—'), String(employee.count)];
+        doc.font('noto').fontSize(paper === 'A3' ? 6.5 : 6);
+        const rowHeight = Math.max(paper === 'A3' ? 24 : 26, ...cells.map((cell, index) => doc.heightOfString(cell, { width: widths[index] - 6 }) + 6));
+        if (doc.y + rowHeight > doc.page.height - doc.page.margins.bottom - 24) {
+          doc.addPage();
+          drawHeader(doc, snapshot, { paper, layout: 'matrix' });
+          drawMatrixTableHeader(doc, doc.page.margins.left, widths, headers);
+        }
+        drawTableRow(doc, doc.page.margins.left, widths, cells, rowHeight, true, [false, ...pageDays.map(isWeekend), false]);
       }
-      drawTableRow(doc, doc.page.margins.left, widths, cells, rowHeight, true);
     }
   }
-  doc.moveDown(0.4).fontSize(8).fillColor(ink).text(`Personel nöbet toplamı: ${employees.map(({ fullName, count }) => `${fullName} ${count}`).join(' · ') || '—'}`);
+}
+
+function drawMatrixTableHeader(doc: PDFKit.PDFDocument, x: number, widths: number[], cells: string[]): void {
+  const y = doc.y;
+  let currentX = x;
+  doc.font('noto').fontSize(6.5).fillColor('#FFFFFF');
+  for (let index = 0; index < widths.length; index++) {
+    doc.rect(currentX, y, widths[index], 22).fill(blue);
+    doc.fillColor('#FFFFFF').text(cells[index], currentX + 2, y + 6, { width: widths[index] - 4, height: 14, align: index > 0 && index < widths.length - 1 ? 'center' : 'left', ellipsis: true });
+    currentX += widths[index];
+  }
+  doc.y = y + 22;
+}
+
+function periodDays(startDate: string, endDate: string): string[] {
+  const start = new Date(`${startDate.slice(0, 10)}T00:00:00.000Z`);
+  const end = new Date(`${endDate.slice(0, 10)}T00:00:00.000Z`);
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || start > end) return [];
+  const result: string[] = [];
+  for (const cursor = new Date(start); cursor <= end; cursor.setUTCDate(cursor.getUTCDate() + 1)) result.push(cursor.toISOString().slice(0, 10));
+  return result;
+}
+
+function groupDaysByMonth(days: readonly string[]): Map<string, string[]> {
+  const grouped = new Map<string, string[]>();
+  for (const date of days) {
+    const month = date.slice(0, 7);
+    grouped.set(month, [...(grouped.get(month) ?? []), date]);
+  }
+  return grouped;
+}
+
+function weekdayShort(date: string): string {
+  return new Intl.DateTimeFormat('tr-TR', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00.000Z`));
+}
+
+function isWeekend(date: string): boolean {
+  const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay();
+  return weekday === 0 || weekday === 6;
+}
+
+function compactShiftTime(shift: ScheduleExportSnapshot['shifts'][number], timeZone: string): string {
+  return formatCompactTime(shift, timeZone).replace(/:00/gu, '').replace('–', '-');
 }
 
 function renderFootnotes(doc: PDFKit.PDFDocument, snapshot: ScheduleExportSnapshot, options: ScheduleExportOptions): void {
@@ -160,11 +215,12 @@ function drawTableHeader(doc: PDFKit.PDFDocument, x: number, widths: number[], c
   doc.y = y + 22;
 }
 
-function drawTableRow(doc: PDFKit.PDFDocument, x: number, widths: number[], cells: string[], height: number, small = false): void {
+function drawTableRow(doc: PDFKit.PDFDocument, x: number, widths: number[], cells: string[], height: number, small = false, highlightedColumns: readonly boolean[] = []): void {
   const y = doc.y;
   let currentX = x;
   doc.fontSize(small ? 6.5 : 7.5).fillColor(ink);
   for (let index = 0; index < widths.length; index++) {
+    if (highlightedColumns[index]) doc.rect(currentX, y, widths[index], height).fill('#EEF2F5');
     doc.rect(currentX, y, widths[index], height).lineWidth(0.4).strokeColor('#D6DEE6').stroke();
     doc.fillColor(ink).text(cells[index], currentX + 4, y + 4, { width: widths[index] - 8 });
     currentX += widths[index];

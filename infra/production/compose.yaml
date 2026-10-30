@@ -1,0 +1,254 @@
+name: nobet-production
+
+services:
+  postgres:
+    image: postgres:16.10-alpine3.22@sha256:029660641a0cfc575b14f336ba448fb8a75fd595d42e1fa316b9fb4378742297
+    restart: unless-stopped
+    init: true
+    cpus: 2.0
+    mem_limit: 2g
+    pids_limit: 256
+    environment:
+      POSTGRES_DB: ${PRODUCTION_DB_NAME:?Set PRODUCTION_DB_NAME}
+      POSTGRES_USER: ${PRODUCTION_DB_ADMIN_USER:?Set PRODUCTION_DB_ADMIN_USER}
+      POSTGRES_PASSWORD: ${PRODUCTION_DB_ADMIN_PASSWORD:?Set PRODUCTION_DB_ADMIN_PASSWORD}
+      PRODUCTION_DB_APP_USER: ${PRODUCTION_DB_APP_USER:?Set PRODUCTION_DB_APP_USER}
+      PRODUCTION_DB_APP_PASSWORD: ${PRODUCTION_DB_APP_PASSWORD:?Set PRODUCTION_DB_APP_PASSWORD}
+    volumes:
+      - production_postgres_data:/var/lib/postgresql/data
+      - ./postgres-init/10-create-app-role.sh:/docker-entrypoint-initdb.d/10-create-app-role.sh:ro
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+      - /var/run/postgresql:rw,noexec,nosuid,size=16m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    networks: [backend]
+    stop_grace_period: 60s
+    security_opt: [no-new-privileges:true]
+    logging: &rotated_logs
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+  redis:
+    image: redis:7.4.3-alpine3.21@sha256:f773b35a95e170d92dd4214a3ec4859b1b7960bf56896ae687646d695f311187
+    restart: unless-stopped
+    init: true
+    cpus: 1.0
+    mem_limit: 512m
+    pids_limit: 128
+    environment:
+      REDIS_PASSWORD: ${PRODUCTION_REDIS_PASSWORD:?Set PRODUCTION_REDIS_PASSWORD}
+    command: ["sh", "-c", "exec redis-server --appendonly yes --appendfsync everysec --maxmemory 384mb --maxmemory-policy noeviction --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - production_redis_data:/data
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    networks: [backend]
+    stop_grace_period: 60s
+    security_opt: [no-new-privileges:true]
+    logging: *rotated_logs
+
+  migrate:
+    image: ${PRODUCTION_IMAGE_NAMESPACE:?Set PRODUCTION_IMAGE_NAMESPACE}/api-migrate:${PRODUCTION_IMAGE_TAG:?Set immutable PRODUCTION_IMAGE_TAG}
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+      target: migrator
+    restart: "no"
+    command: ["./node_modules/.bin/prisma", "migrate", "deploy", "--schema", "apps/api/prisma/schema.prisma"]
+    environment:
+      DATABASE_URL: ${PRODUCTION_MIGRATION_DATABASE_URL:?Set PRODUCTION_MIGRATION_DATABASE_URL}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [backend]
+    security_opt: [no-new-privileges:true]
+    logging: *rotated_logs
+
+  api:
+    image: ${PRODUCTION_IMAGE_NAMESPACE:?Set PRODUCTION_IMAGE_NAMESPACE}/api:${PRODUCTION_IMAGE_TAG:?Set immutable PRODUCTION_IMAGE_TAG}
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+      target: runtime
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m,uid=1000,gid=1000,mode=1770
+    cpus: 1.5
+    mem_limit: 1g
+    pids_limit: 256
+    environment: &api_environment
+      NODE_ENV: production
+      API_HOST: 0.0.0.0
+      PORT: 3000
+      DATABASE_URL: ${PRODUCTION_DATABASE_URL:?Set PRODUCTION_DATABASE_URL}
+      REDIS_URL: ${PRODUCTION_REDIS_URL:?Set PRODUCTION_REDIS_URL}
+      AUTH_RATE_LIMIT_SECRET: ${PRODUCTION_AUTH_RATE_LIMIT_SECRET:?Set PRODUCTION_AUTH_RATE_LIMIT_SECRET}
+      METRICS_BEARER_TOKEN: ${PRODUCTION_METRICS_BEARER_TOKEN:?Set PRODUCTION_METRICS_BEARER_TOKEN}
+      APP_BASE_URL: ${PRODUCTION_BASE_URL:?Set PRODUCTION_BASE_URL}
+      API_INTERNAL_BASE_URL: http://api:3000/v1
+      SOLVER_PYTHON_BIN: python3
+      SOLVER_SCRIPT_PATH: /workspace/apps/solver/solver.py
+      SOLVER_MAX_CPU_SECONDS: ${PRODUCTION_SOLVER_MAX_CPU_SECONDS:-300}
+      SOLVER_MAX_MEMORY_MB: ${PRODUCTION_SOLVER_MAX_MEMORY_MB:-2048}
+      SOLVER_SNAPSHOT_ENCRYPTION_KEY: ${PRODUCTION_SOLVER_SNAPSHOT_ENCRYPTION_KEY:?Set a distinct production encryption key}
+      SOLVER_SNAPSHOT_ENCRYPTION_KEY_ID: ${PRODUCTION_SOLVER_SNAPSHOT_ENCRYPTION_KEY_ID:?Set production encryption key id}
+      SOLVER_SNAPSHOT_RETENTION_DAYS: ${PRODUCTION_SOLVER_SNAPSHOT_RETENTION_DAYS:-30}
+      SOLVER_WORKER_TOKEN: ${PRODUCTION_SOLVER_WORKER_TOKEN:?Set PRODUCTION_SOLVER_WORKER_TOKEN}
+      GENERATION_WORKER_ENABLED: "false"
+      OUTBOX_WORKER_ENABLED: "false"
+      SMTP_HOST: ${PRODUCTION_SMTP_HOST:-}
+      SMTP_PORT: ${PRODUCTION_SMTP_PORT:-587}
+      SMTP_SECURE: ${PRODUCTION_SMTP_SECURE:-true}
+      SMTP_USER: ${PRODUCTION_SMTP_USER:-}
+      SMTP_PASSWORD: ${PRODUCTION_SMTP_PASSWORD:-}
+      SMTP_FROM: ${PRODUCTION_SMTP_FROM:-noreply@example.invalid}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks: [backend, egress]
+    stop_grace_period: 45s
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    logging: *rotated_logs
+
+  solver-worker:
+    image: ${PRODUCTION_IMAGE_NAMESPACE:?Set PRODUCTION_IMAGE_NAMESPACE}/api:${PRODUCTION_IMAGE_TAG:?Set immutable PRODUCTION_IMAGE_TAG}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m,uid=1000,gid=1000,mode=1770
+    cpus: 2.0
+    mem_limit: 3g
+    pids_limit: 256
+    command: ["node", "apps/api/dist/main.js"]
+    environment:
+      <<: *api_environment
+      API_INTERNAL_BASE_URL: http://solver-worker:3000/v1
+      GENERATION_WORKER_ENABLED: "true"
+      GENERATION_WORKER_CONCURRENCY: ${PRODUCTION_GENERATION_WORKER_CONCURRENCY:-2}
+      OUTBOX_WORKER_ENABLED: "true"
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks: [backend, egress]
+    stop_grace_period: 90s
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    logging: *rotated_logs
+
+  web:
+    image: ${PRODUCTION_IMAGE_NAMESPACE:?Set PRODUCTION_IMAGE_NAMESPACE}/web:${PRODUCTION_IMAGE_TAG:?Set immutable PRODUCTION_IMAGE_TAG}
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,uid=1000,gid=1000,mode=1770
+      - /workspace/apps/web/.next/cache:rw,noexec,nosuid,size=128m,uid=1000,gid=1000,mode=1770
+    cpus: 1.0
+    mem_limit: 768m
+    pids_limit: 256
+    environment:
+      NODE_ENV: production
+      API_INTERNAL_BASE_URL: http://api:3000/v1
+      API_INTERNAL_ALLOW_HTTP: "true"
+      APP_BASE_URL: ${PRODUCTION_BASE_URL:?Set PRODUCTION_BASE_URL}
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks: [backend]
+    stop_grace_period: 30s
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    logging: *rotated_logs
+
+  ingress:
+    image: ${PRODUCTION_IMAGE_NAMESPACE:?Set PRODUCTION_IMAGE_NAMESPACE}/ingress:${PRODUCTION_IMAGE_TAG:?Set immutable PRODUCTION_IMAGE_TAG}
+    build:
+      context: ./nginx
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m,uid=101,gid=101,mode=1770
+      - /var/cache/nginx:rw,noexec,nosuid,size=64m,uid=101,gid=101,mode=1770
+      - /var/run:rw,noexec,nosuid,size=8m,uid=101,gid=101,mode=1770
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 128
+    ports:
+      - "${PRODUCTION_HTTP_PORT:-80}:8080"
+      - "${PRODUCTION_HTTPS_PORT:-443}:8443"
+    volumes:
+      - ${PRODUCTION_TLS_DIR:?Set PRODUCTION_TLS_DIR}:/etc/nginx/tls:ro
+    depends_on:
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+      solver-worker:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks: [backend]
+    stop_grace_period: 20s
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    logging: *rotated_logs
+
+volumes:
+  production_postgres_data:
+    name: ${PRODUCTION_POSTGRES_VOLUME:-nobet-production-postgres-data}
+  production_redis_data:
+    name: ${PRODUCTION_REDIS_VOLUME:-nobet-production-redis-data}
+
+networks:
+  backend:
+    name: nobet-production-backend
+    internal: true
+  egress:
+    name: nobet-production-egress

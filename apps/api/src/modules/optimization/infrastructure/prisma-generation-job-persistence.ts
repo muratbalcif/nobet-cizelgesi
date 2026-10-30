@@ -6,6 +6,8 @@ import { ActorContext } from '../../tenancy/application/actor-context';
 import { AUDIT_OUTBOX_WRITER, AuditOutboxWriter } from '../../audit/application/audit-outbox.port';
 import { GenerationQueue, GENERATION_QUEUE } from '../application/generation-queue.port';
 import { GenerationJobPersistence } from '../application/generation-job-persistence.port';
+import { observabilityMetrics } from '../../../shared/observability/observability-metrics';
+import { writeStructuredLog } from '../../../shared/observability/structured-log';
 
 @Injectable()
 export class PrismaGenerationJobPersistence implements GenerationJobPersistence {
@@ -18,7 +20,7 @@ export class PrismaGenerationJobPersistence implements GenerationJobPersistence 
       where: { jobId, organizationId: tenantId, scheduleId, revisionId },
       select: { jobId: true, organizationId: true, scheduleId: true, revisionId: true, snapshotHash: true, status: true,
         progress: true, attempts: true, maxAttempts: true, timeoutSeconds: true, idempotencyKey: true, errorCode: true,
-        correlationId: true, result: true, createdAt: true, startedAt: true, completedAt: true, cancelledAt: true },
+        correlationId: true, requestId: true, result: true, createdAt: true, startedAt: true, completedAt: true, cancelledAt: true },
     });
     if (!job) throw new NotFoundException('GENERATION_JOB_NOT_FOUND');
     return { ...job, correlationId: job.correlationId ?? `generation:${job.jobId}`, tenantId: job.organizationId };
@@ -58,6 +60,8 @@ export class PrismaGenerationJobPersistence implements GenerationJobPersistence 
       return tx.generationJob.findUniqueOrThrow({ where: { jobId }, select: { attempts: true } });
     });
     await this.queue.cancel(result.attempts > 0 ? `${jobId}-retry-${result.attempts}` : jobId).catch(() => undefined);
+    observabilityMetrics.observeGeneration({ outcome: 'cancelled' });
+    writeStructuredLog('info', 'generation.job.cancelled', { jobId, requestId: request.requestId, correlationId: request.correlationId, outcome: 'cancelled' });
     return this.get(tenantId, scheduleId, revisionId, jobId);
   }
 
@@ -72,10 +76,12 @@ export class PrismaGenerationJobPersistence implements GenerationJobPersistence 
       data: { status: 'QUEUED', progress: 0, errorCode: null } });
       if (changed.count !== 1) throw new ConflictException('GENERATION_JOB_NOT_RETRYABLE');
       const deliveryId = `${jobId}-retry-${job.attempts}`;
+      observabilityMetrics.observeGeneration({ outcome: 'retry' });
+      writeStructuredLog('warn', 'generation.job.retry_requested', { jobId, requestId: job.requestId ?? request.requestId, correlationId: job.correlationId ?? `generation:${jobId}`, attempt: job.attempts, outcome: 'retry' });
       await this.auditOutbox.append(tx, { eventId: randomUUID(), actorId: actor.userId, organizationId: tenantId,
         action: 'schedule.generation.retried', eventType: 'generation.job.queued', aggregateType: 'GenerationJob', aggregateId: jobId,
-        correlationId: job.correlationId ?? `generation:${jobId}`, requestId: request.requestId,
-        payload: { jobId, deliveryId, tenantId, scheduleId, revisionId, snapshotHash: job.snapshotHash, correlationId: job.correlationId ?? `generation:${jobId}` } });
+        correlationId: job.correlationId ?? `generation:${jobId}`, requestId: job.requestId ?? request.requestId,
+        payload: { jobId, deliveryId, tenantId, scheduleId, revisionId, snapshotHash: job.snapshotHash, correlationId: job.correlationId ?? `generation:${jobId}`, requestId: job.requestId ?? request.requestId } });
     });
     return this.get(tenantId, scheduleId, revisionId, jobId);
   }

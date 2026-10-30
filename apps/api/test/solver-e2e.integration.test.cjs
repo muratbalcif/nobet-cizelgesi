@@ -17,6 +17,7 @@ const { GenerationWorker } = require('../dist/modules/optimization/infrastructur
 const { AuthRateLimitGuard } = require('../dist/shared/security/auth-rate-limit.guard');
 const { hashRateLimitSubject } = require('../dist/modules/identity/domain/auth-rate-limit');
 const ExcelJS = require('exceljs');
+const pilotProfiles = require('./fixtures/healthcare-pilot-profiles.json').profiles;
 
 const prisma = new PrismaClient();
 const generatedEmails = [];
@@ -67,7 +68,8 @@ async function createOwner(label) {
   const email = `${label}-${randomUUID()}@example.test`;
   testEmails.add(email);
   const password = 'synthetic-test-password-never-used-in-production!';
-  assert.equal((await request('/auth/register', 'POST', undefined, { email, password })).status, 202);
+  const registration = await request('/auth/register', 'POST', undefined, { email, password });
+  assert.equal(registration.status, 202, JSON.stringify(registration.json));
   const verification = generatedEmails.findLast((message) => message.email === email);
   assert.ok(verification);
   assert.equal((await request('/auth/verify-email', 'POST', undefined, { token: verification.token })).status, 200);
@@ -76,9 +78,12 @@ async function createOwner(label) {
   return { email, token: login.json.accessToken };
 }
 
-async function createTenant(label, employeeCount) {
+async function createTenant(label, employeeCount, options = {}) {
   const owner = await createOwner(`${label}-owner`);
-  const created = await request('/workspaces', 'POST', owner.token, { hospitalName: `Synthetic ${label} Hospital`, unitName: 'Synthetic Unit' });
+  const created = await request('/workspaces', 'POST', owner.token, {
+    hospitalName: options.hospitalName ?? `Synthetic ${label} Hospital`,
+    unitName: options.unitName ?? 'Synthetic Unit',
+  });
   assert.equal(created.status, 201);
   const workspaceId = created.json.id;
   const user = await prisma.user.findUniqueOrThrow({ where: { email: owner.email }, select: { id: true } });
@@ -88,7 +93,7 @@ async function createTenant(label, employeeCount) {
     departmentId: department.id,
     fullName: `Synthetic ${label} Staff ${String(index + 1).padStart(3, '0')}`,
     profession: 'NURSE',
-    fte: 1,
+    fte: options.fteValues?.[index] ?? 1,
   })) });
   assert.equal(employees.count, employeeCount);
   const employeeRows = await prisma.employee.findMany({ where: { organizationId: workspaceId, departmentId: department.id }, orderBy: { fullName: 'asc' } });
@@ -106,7 +111,7 @@ async function createTenant(label, employeeCount) {
   const ruleSet = await prisma.ruleSet.create({ data: { organizationId: workspaceId, currentVersion: 1 } });
   const ruleVersion = await prisma.ruleSetVersion.create({ data: {
     organizationId: workspaceId, ruleSetId: ruleSet.id, version: 1, schemaVersion: 2,
-    checksum: checksumRuleSetSnapshot(policy, 2), snapshot: policy, createdBy: user.id,
+    checksum: checksumRuleSetSnapshot(options.policy ?? policy, 2), snapshot: options.policy ?? policy, createdBy: user.id,
   } });
   return { ...owner, workspaceId, departmentId: department.id, employeeIds: employeeRows.map(({ id }) => id), employeeNames: employeeRows.map(({ fullName }) => fullName), shiftTypes, ruleVersionId: ruleVersion.id };
 }
@@ -179,12 +184,19 @@ async function waitForTerminal(job) {
 
 async function measureJob(job, result) {
   const row = await prisma.generationJob.findUniqueOrThrow({ where: { jobId: job.jobId } });
+  const deliveryIds = Array.from({ length: Math.max(0, row.attempts) }, (_, index) => `${job.jobId}-retry-${index + 1}`).reverse().concat(job.jobId);
+  let bullJob;
+  for (const deliveryId of deliveryIds) {
+    bullJob = await queue.getJob(deliveryId);
+    if (bullJob?.processedOn && bullJob.timestamp) break;
+  }
   const measurement = {
     staff: job.employeeCount,
     days: job.shifts.length / 3,
     shifts: job.shifts.length,
     outcome: result.result?.status ?? result.errorCode,
-    queueLatencyMs: row.startedAt ? row.startedAt.getTime() - row.createdAt.getTime() : null,
+    bullQueueDelayMs: bullJob?.processedOn && bullJob.timestamp ? bullJob.processedOn - bullJob.timestamp : null,
+    generationQueueLatencyMs: row.startedAt ? row.startedAt.getTime() - row.createdAt.getTime() : null,
     solverRuntimeMs: Number(result.result?.runtimeMs ?? 0),
     endToEndMs: row.completedAt ? row.completedAt.getTime() - row.createdAt.getTime() : null,
   };
@@ -317,7 +329,8 @@ test('PostgreSQL + Redis + Python worker: synthetic load, hard rules, tenant iso
     assert.equal(snapshot.organizationId, job.tenantId);
     assert.equal(snapshot.ciphertext.includes((job === simultaneous[0] ? twenty : fifty).employeeNames[0]), false);
     const metric = await measureJob(job, result);
-    assert.ok(metric.queueLatencyMs >= 0);
+    assert.ok(metric.bullQueueDelayMs >= 0);
+    assert.ok(metric.generationQueueLatencyMs >= metric.bullQueueDelayMs);
     assert.ok(metric.endToEndMs >= metric.solverRuntimeMs);
     const outputShiftById = new Map(job.shifts.map((shift) => [shift.id, shift]));
     assert.ok(result.result.assignments.some(({ shiftId }) => {
@@ -334,11 +347,11 @@ test('PostgreSQL + Redis + Python worker: synthetic load, hard rules, tenant iso
   const scaleRuns = [...simultaneous];
   const extraRuns = await Promise.all([
     ...Array.from({ length: 2 }, async (_, index) => {
-      const schedule = await createScheduleAndShifts(twenty, { days: 30, employeeCount: 20, label: `twenty-repeat-${index}` });
+      const schedule = await createScheduleAndShifts(twenty, { days: 30, employeeCount: 20, startOffsetDays: 120 + index * 60, label: `twenty-repeat-${index}` });
       return startJob(twenty, schedule);
     }),
     ...Array.from({ length: 2 }, async (_, index) => {
-      const schedule = await createScheduleAndShifts(fifty, { days: 31, employeeCount: 50, label: `fifty-repeat-${index}` });
+      const schedule = await createScheduleAndShifts(fifty, { days: 31, employeeCount: 50, startOffsetDays: 120 + index * 60, label: `fifty-repeat-${index}` });
       return startJob(fifty, schedule);
     }),
   ]);
@@ -378,7 +391,7 @@ test('PostgreSQL + Redis + Python worker: synthetic load, hard rules, tenant iso
   assert.equal(impossibleResult.result.assignments.length, 0);
   await measureJob(impossibleJob, impossibleResult);
 
-  const retrySchedule = await createScheduleAndShifts(twenty, { days: 1, employeeCount: 20, shiftsPerDay: 1, label: 'retry' });
+  const retrySchedule = await createScheduleAndShifts(twenty, { days: 1, employeeCount: 20, shiftsPerDay: 1, startOffsetDays: 300, label: 'retry' });
   const retryJob = await startJob(twenty, retrySchedule);
   rmSync(retryMarker, { force: true });
   const retryScript = resolve(dirname(wrapperPath), 'fail-once.py');
@@ -404,14 +417,20 @@ test('PostgreSQL + Redis + Python worker: synthetic load, hard rules, tenant iso
   const resources = readFileSync(resourceLog, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
   assert.ok(resources.length >= observations.length, `expected one resource sample per solver launch; got ${resources.length}`);
   const scaleMetrics = observations.filter(({ shifts }) => shifts >= 90);
+  const fiftyPersonMetrics = observations.filter(({ staff, shifts }) => staff === 50 && shifts === 93);
   const report = {
     generatedAt: new Date().toISOString(),
     syntheticOnly: true,
+    runtime: { node: process.version, platform: process.platform, arch: process.arch },
+    scenario: { staff: 50, days: 31, shiftsPerDay: 3, shiftsPerSchedule: 93, repetitions: fiftyPersonMetrics.length, concurrentTenants: 2 },
     completedScaleRuns: scaleRuns.length,
     p95: {
-      endToEndMs: percentile95(scaleMetrics.map(({ endToEndMs }) => endToEndMs)),
-      queueLatencyMs: percentile95(scaleMetrics.map(({ queueLatencyMs }) => queueLatencyMs)),
-      solverRuntimeMs: percentile95(scaleMetrics.map(({ solverRuntimeMs }) => solverRuntimeMs)),
+      fiftyPersonSolverRuntimeMs: percentile95(fiftyPersonMetrics.map(({ solverRuntimeMs }) => solverRuntimeMs)),
+      fiftyPersonBullQueueDelayMs: percentile95(fiftyPersonMetrics.map(({ bullQueueDelayMs }) => bullQueueDelayMs)),
+      fiftyPersonGenerationQueueLatencyMs: percentile95(fiftyPersonMetrics.map(({ generationQueueLatencyMs }) => generationQueueLatencyMs)),
+      fiftyPersonEndToEndMs: percentile95(fiftyPersonMetrics.map(({ endToEndMs }) => endToEndMs)),
+      mixedScaleSolverRuntimeMs: percentile95(scaleMetrics.map(({ solverRuntimeMs }) => solverRuntimeMs)),
+      mixedScaleBullQueueDelayMs: percentile95(scaleMetrics.map(({ bullQueueDelayMs }) => bullQueueDelayMs)),
     },
     solverProcessResources: {
       launches: resources.length,
@@ -422,15 +441,22 @@ test('PostgreSQL + Redis + Python worker: synthetic load, hard rules, tenant iso
   };
   console.log(`F2-11_PERFORMANCE_REPORT ${JSON.stringify(report)}`);
   if (process.env.F2_E2E_PERFORMANCE_REPORT_PATH) {
-    const reportPath = resolve(process.env.F2_E2E_PERFORMANCE_REPORT_PATH);
+    const reportPath = resolve(process.cwd(), process.env.F2_E2E_PERFORMANCE_REPORT_PATH);
     mkdirSync(dirname(reportPath), { recursive: true });
     writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
   }
 });
 
-test('F3-12 real generate-edit-validate-publish-fork-export lifecycle preserves tenant and revision boundaries', { timeout: 180_000 }, async () => {
-  const tenant = await createTenant('f312-lifecycle', 3);
-  const foreign = await createTenant('f312-foreign', 1);
+async function runPilotScheduleLifecycle(profile) {
+  const tenant = await createTenant(`f406-${profile.id}`, profile.staffCount, profile);
+  const foreign = await createTenant(`x-${profile.id}`, 1, {
+    hospitalName: profile.hospitalName,
+    unitName: `Sentetik başka tenant ${profile.id}`,
+  });
+  assert.equal((await request(`/workspaces/${foreign.workspaceId}/employees`, 'GET', foreign.token)).status, 200);
+  assert.equal((await request(`/workspaces/${tenant.workspaceId}/employees`, 'GET', foreign.token)).status, 403);
+  assert.equal((await prisma.organization.findUniqueOrThrow({ where: { id: tenant.workspaceId } })).hospitalName,
+    (await prisma.organization.findUniqueOrThrow({ where: { id: foreign.workspaceId } })).hospitalName);
   const start = new Date();
   start.setUTCHours(0, 0, 0, 0);
   start.setUTCDate(start.getUTCDate() + 75);
@@ -439,7 +465,7 @@ test('F3-12 real generate-edit-validate-publish-fork-export lifecycle preserves 
   const startDate = start.toISOString().slice(0, 10);
   const endDate = next.toISOString().slice(0, 10);
   const created = await request(`/workspaces/${tenant.workspaceId}/schedules`, 'POST', tenant.token, {
-    departmentId: tenant.departmentId, name: 'Synthetic F3-12 overnight lifecycle', startDate, endDate,
+    departmentId: tenant.departmentId, name: `Synthetic F4-06 ${profile.id} overnight lifecycle`, startDate, endDate,
   });
   assert.equal(created.status, 201, JSON.stringify(created.json));
   const scheduleId = created.json.id;
@@ -453,12 +479,20 @@ test('F3-12 real generate-edit-validate-publish-fork-export lifecycle preserves 
     shiftTypeId: tenant.shiftTypes[2].id, startsAt: overnightStart, endsAt: overnightEnd,
     requiredCount: 1, requiredSkillCode: 'RN',
   } });
-  const external = await prisma.externalPerson.create({ data: { organizationId: tenant.workspaceId, displayName: 'Synthetic temporary cover F3-12' } });
+  const external = await prisma.externalPerson.create({ data: { organizationId: tenant.workspaceId, displayName: `Synthetic temporary cover ${profile.id}` } });
   const actor = await prisma.user.findUniqueOrThrow({ where: { email: tenant.email }, select: { id: true } });
   await prisma.temporaryStaffingRequest.create({ data: {
     organizationId: tenant.workspaceId, externalPersonId: external.id, sourceUnitLabel: 'Synthetic source unit',
     startsAt: new Date(`${endDate}T12:00:00.000Z`), endsAt: new Date(`${endDate}T20:00:00.000Z`),
     reason: 'EMERGENCY_COVER', requestedBy: actor.id, status: 'UNVERIFIED_EXTERNAL',
+  } });
+  await prisma.leaveRequest.create({ data: {
+    organizationId: tenant.workspaceId, employeeId: tenant.employeeIds[0], startsAt: overnightStart,
+    endsAt: overnightEnd, status: 'APPROVED', leaveType: 'ANNUAL',
+  } });
+  await prisma.availability.create({ data: {
+    organizationId: tenant.workspaceId, employeeId: tenant.employeeIds[1], kind: 'UNAVAILABLE',
+    startsAt: overnightStart, endsAt: overnightEnd,
   } });
 
   const job = await startJob(tenant, {
@@ -476,7 +510,7 @@ test('F3-12 real generate-edit-validate-publish-fork-export lifecycle preserves 
   assert.equal(generatedReady.status, 201, JSON.stringify(generatedReady.json));
   assert.equal(generatedReady.json.status, 'READY');
   const originalAssignment = completed.result.assignments[0].employeeId;
-  const alternatives = tenant.employeeIds.filter((id) => id !== originalAssignment);
+  const alternatives = tenant.employeeIds.slice(2).filter((id) => id !== originalAssignment);
   assert.equal(alternatives.length, 2);
   const editPath = `/workspaces/${tenant.workspaceId}/schedules/${scheduleId}/revisions/${original.id}/assignments`;
   const simultaneousEdits = await Promise.all(alternatives.map((replacementEmployeeId) => request(editPath, 'PATCH', tenant.token, {
@@ -497,6 +531,12 @@ test('F3-12 real generate-edit-validate-publish-fork-export lifecycle preserves 
   assert.equal(validatedReady.status, 201, JSON.stringify(validatedReady.json));
   assert.equal(validatedReady.json.status, 'READY');
   const publishPath = `/workspaces/${tenant.workspaceId}/schedules/${scheduleId}/revisions/${original.id}/publish`;
+  const scheduler = await createOwner(`f406-sched-${profile.id}`);
+  const schedulerRow = await prisma.user.findUniqueOrThrow({ where: { email: scheduler.email }, select: { id: true } });
+  await prisma.workspaceMembership.create({ data: { userId: schedulerRow.id, organizationId: tenant.workspaceId, role: 'SCHEDULER' } });
+  assert.equal((await request(publishPath, 'POST', scheduler.token, {
+    expectedVersion: validatedReady.json.version, idempotencyKey: randomUUID(),
+  })).status, 403, 'scheduler can prepare a schedule but cannot publish');
   const stalePublish = await request(publishPath, 'POST', tenant.token, {
     expectedVersion: validatedReady.json.version - 1, idempotencyKey: randomUUID(),
   });
@@ -530,7 +570,7 @@ test('F3-12 real generate-edit-validate-publish-fork-export lifecycle preserves 
   assert.match(pdf.headers.get('content-type') ?? '', /application\/pdf/u);
   const pdfText = execFileSync('pdftotext', ['-', '-'], { input: pdf.bytes, encoding: 'utf8' });
   assert.match(pdfText, /UNVERIFIED_EXTERNAL/u);
-  assert.match(pdfText, /Synthetic temporary cover F3-12/u);
+  assert.match(pdfText, new RegExp(`Synthetic temporary cover ${profile.id}`, 'u'));
   assert.match(pdfText, /\+1 gün/u, 'PDF preserves overnight shift end-day information');
   const pdfAudit = await prisma.auditEvent.findFirstOrThrow({ where: {
     organizationId: tenant.workspaceId, aggregateId: original.id, action: 'scheduling.schedule.pdf_exported',
@@ -544,11 +584,15 @@ test('F3-12 real generate-edit-validate-publish-fork-export lifecycle preserves 
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(xlsx.bytes);
   assert.deepEqual(workbook.worksheets.map(({ name }) => name), ['Aylık Çizelge', 'Kişi Toplamları', 'Vardiya Detayları', 'Geçici Personel Notları']);
-  assert.equal(workbook.getWorksheet('Kişi Toplamları').getCell('C6').value, 1);
+  const totalsSheet = workbook.getWorksheet('Kişi Toplamları');
+  const assignedName = tenant.employeeNames[tenant.employeeIds.indexOf(manuallyAssigned)];
+  const assignedTotalsRow = totalsSheet.getColumn(1).values.findIndex((value) => value === assignedName);
+  assert.ok(assignedTotalsRow > 0, 'person totals include the assigned synthetic employee');
+  assert.equal(totalsSheet.getCell(assignedTotalsRow, 3).value, 1);
   assert.match(String(workbook.getWorksheet('Vardiya Detayları').getCell('E6').value), /\+1 gün/u);
-  assert.equal(workbook.getWorksheet('Vardiya Detayları').getCell('F6').value, `${tenant.employeeNames[tenant.employeeIds.indexOf(manuallyAssigned)]} (Hemşire)`);
+  assert.equal(workbook.getWorksheet('Vardiya Detayları').getCell('F6').value, `${assignedName} (Hemşire)`);
   assert.equal(workbook.getWorksheet('Geçici Personel Notları').getCell('A7').value, 'UNVERIFIED_EXTERNAL');
-  assert.equal(workbook.getWorksheet('Geçici Personel Notları').getCell('B7').value, 'Synthetic temporary cover F3-12');
+  assert.equal(workbook.getWorksheet('Geçici Personel Notları').getCell('B7').value, `Synthetic temporary cover ${profile.id}`);
   assert.equal(JSON.stringify(workbook.worksheets.map((sheet) => sheet.getSheetValues())).includes(foreign.employeeNames[0]), false);
   const xlsxAudit = await prisma.auditEvent.findFirstOrThrow({ where: {
     organizationId: tenant.workspaceId, aggregateId: original.id, action: 'scheduling.schedule.xlsx_exported',
@@ -573,4 +617,8 @@ test('F3-12 real generate-edit-validate-publish-fork-export lifecycle preserves 
   }, orderBy: { createdAt: 'desc' } });
   assert.equal(repeatedExportAudit.payload.fileSha256, createHash('sha256').update(repeatedExport.bytes).digest('hex'));
   assert.equal(repeatedExportAudit.payload.fileBytes, repeatedExport.bytes.byteLength);
+}
+
+test('F4-06 public and private synthetic pilots complete secure schedule lifecycle in isolated same-name workspaces', { timeout: 360_000 }, async () => {
+  for (const profile of pilotProfiles) await runPilotScheduleLifecycle(profile);
 });

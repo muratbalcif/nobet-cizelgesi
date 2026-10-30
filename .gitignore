@@ -5,6 +5,8 @@ apps/web/.next-e2e/
 .env
 .env.*
 !.env.example
+!infra/staging/.env.staging.example
+!infra/production/.env.production.example
 __pycache__/
 .pytest_cache/
 .venv/

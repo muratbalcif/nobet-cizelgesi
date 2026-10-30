@@ -1,0 +1,55 @@
+groups:
+  - name: nobet-api
+    rules:
+      - alert: NobetApiHigh5xxRate
+        expr: sum(rate(http_requests_total{status_class="5xx"}[5m])) / clamp_min(sum(rate(http_requests_total[5m])), 0.001) > 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: API 5xx oranı %5 üzerinde
+          description: Son 5 dakikada API hata oranı eşik üstünde.
+      - alert: NobetApiHighP95Latency
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 2
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: API p95 gecikmesi 2 saniyeyi aştı
+          description: Son 10 dakikada API p95 gecikmesi eşik üstünde.
+
+  - name: nobet-generation
+    rules:
+      - alert: NobetSolverHighP95Duration
+        expr: histogram_quantile(0.95, sum by (le) (rate(generation_solver_duration_seconds_bucket[10m]))) > 120
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: Solver p95 süresi 120 saniyeyi aştı
+          description: Solver işlem süresi kuyruk bekleme süresinden ayrı ölçülür.
+      - alert: NobetGenerationQueueDelay
+        expr: histogram_quantile(0.95, sum by (le) (rate(generation_queue_delay_seconds_bucket[5m]))) > 30
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: Nöbet üretim kuyruğu p95 gecikmesi 30 saniyeyi aştı
+          description: BullMQ işlerinin bekleme süresi yüksek.
+      - alert: NobetGenerationQueueBacklog
+        expr: generation_queue_depth{state="waiting"} > 100
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: Bekleyen üretim işi sayısı 100 üzerinde
+          description: Worker kapasitesi ve Redis sağlığı incelenmeli.
+      - alert: NobetGenerationFailureRate
+        expr: sum(rate(generation_events_total{outcome=~"failed|dead_letter"}[10m])) / clamp_min(sum(rate(generation_events_total{outcome=~"completed|failed|dead_letter"}[10m])), 0.001) > 0.10
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: Generation başarısızlık oranı %10 üzerinde
+          description: Correlation ID ile uygulama loglarında errorCode aranmalı.
+      - alert: NobetGenerationDeadLetter
+        expr: increase(generation_events_total{outcome="dead_letter"}[5m]) > 0
+        for: 0m
+        labels: { severity: warning }
+        annotations:
+          summary: Generation işi tüm denemeleri tüketti
+          description: jobId, requestId ve correlationId alanlarıyla log kaydı izlenmeli.

@@ -1,6 +1,7 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { JobsOptions, Queue } from 'bullmq';
 import { GenerationQueue, GenerationQueueMessage, GENERATION_QUEUE_NAME } from '../application/generation-queue.port';
+import { observabilityMetrics } from '../../../shared/observability/observability-metrics';
 
 @Injectable()
 export class BullMqGenerationQueue implements GenerationQueue, OnModuleDestroy {
@@ -18,6 +19,16 @@ export class BullMqGenerationQueue implements GenerationQueue, OnModuleDestroy {
       removeOnFail: { age: 86_400, count: 5000 },
     };
     await this.queue.add('generate', message, options);
+  }
+
+  async refreshMetrics(): Promise<void> {
+    const counts = await this.queue.getJobCounts('waiting', 'active', 'delayed', 'failed');
+    observabilityMetrics.setQueueDepth({ waiting: counts.waiting ?? 0, active: counts.active ?? 0, delayed: counts.delayed ?? 0, failed: counts.failed ?? 0 });
+  }
+
+  async checkConnection(): Promise<void> {
+    const client = await this.queue.client;
+    await client.info();
   }
 
   async cancel(deliveryId: string): Promise<void> {
