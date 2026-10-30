@@ -93,6 +93,7 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
     try {
       const input = await this.snapshots.getForWorker(row.jobId, row.snapshotHash);
       if ((input.schemaVersion === '3.0') !== (row.contractVersion === '3.0')) throw new Error('SOLVER_CONTRACT_VERSION_MISMATCH');
+      if (input.schemaVersion === '3.0' && process.env.GP05_GENERIC_SOLVER_ENABLED !== 'true') throw new Error('SOLVER_V3_NOT_ENABLED');
       const progressed = await this.db.generationJob.updateMany({ where: { jobId: row.jobId, status: 'RUNNING' }, data: { progress: 10 } });
       if (progressed.count !== 1) return;
       const correlationId = row.correlationId ?? `generation:${row.jobId}`;
