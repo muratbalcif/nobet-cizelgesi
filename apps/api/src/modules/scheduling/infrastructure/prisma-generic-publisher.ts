@@ -14,7 +14,7 @@ export async function publishGenericRevision(
 ) {
   const revision=await tx.scheduleRevision.findFirst({
     where:{id:revisionId,scheduleId,organizationId:tenantId},
-    include:{shifts:{include:{shiftType:true,assignments:true},orderBy:{startsAt:'asc'}}},
+    include:{shifts:{include:{shiftType:true,assignments:true,jobCategory:true},orderBy:{startsAt:'asc'}}},
   });
   if(!revision||revision.status!=='READY'||revision.version!==expectedVersion)
     throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
@@ -68,15 +68,15 @@ export async function publishGenericRevision(
     const localDate=localCalendarDate(shift.startsAt,organization.timezone);
     return {id:shift.id,startsAt:shift.startsAt,endsAt:shift.endsAt,localDate,
       period:shift.shiftType.period??'DAY',requiredCount:shift.requiredCount,
-      profession:shift.jobCategoryId,requiredSkillCode:shift.requiredSkillCode};
+      profession:shift.jobCategory?.code??'__MISSING__',requiredSkillCode:shift.requiredSkillCode};
   });
   const candidate={
     policy:{minimumRestMinutes:policy.minimumRestMinutes,
       maximumWorkMinutesPerRolling7Days:policy.maximumWorkMinutesPerRolling7Days,
       maximumConsecutiveShiftDays:policy.maximumConsecutiveShiftDays,
-      requiredQualifications:[]},
+      requiredQualifications:policy.requiredQualifications.map(q=>({profession:q.jobCategoryCode,skillCode:q.skillCode}))},
     employees:employees.map(e=>({id:e.id,active:e.active,
-      profession:e.jobCategoryId??'__MISSING__',
+      profession:e.jobCategory?.code??'__MISSING__',
       fte:Number(e.fte),skills:e.skills.map(x=>x.code)})),
     shifts,assignments:projection.assignments,
     approvedAbsences:leaves,unavailablePeriods:unavailable,
