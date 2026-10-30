@@ -581,7 +581,10 @@ model SolverInputSnapshot {
   scheduleId            String
   revisionId            String
   sourceRevisionVersion Int
-  rulesetVersionId      String
+  rulesetVersionId      String?
+  contractVersion       String           @default("2.0") @db.VarChar(8)
+  ruleProfileVersionId  String?
+  ruleProfileChecksum   String?          @db.Char(64)
   snapshotHash          String           @db.Char(71)
   encryptionKeyId       String           @db.VarChar(64)
   nonce                 String           @db.Char(16)
@@ -591,7 +594,7 @@ model SolverInputSnapshot {
   expiresAt             DateTime
   organization          Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   revision              ScheduleRevision @relation(fields: [scheduleId, revisionId, organizationId], references: [scheduleId, id, organizationId], onDelete: Cascade)
-  ruleSetVersion        RuleSetVersion   @relation(fields: [rulesetVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  ruleSetVersion        RuleSetVersion?  @relation(fields: [rulesetVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
 
   @@unique([id, organizationId])
   @@unique([jobId, organizationId])
@@ -609,6 +612,8 @@ model GenerationJob {
   requestId             String?            @db.VarChar(128)
   sourceRevisionVersion Int
   snapshotHash          String             @db.Char(71)
+  contractVersion       String             @default("2.0") @db.VarChar(8)
+  ruleProfileVersionId  String?
   status                GenerationJobStatus @default(QUEUED)
   progress              Int                @default(0)
   attempts              Int                @default(0)
