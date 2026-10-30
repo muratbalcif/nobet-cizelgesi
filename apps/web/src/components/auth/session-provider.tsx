@@ -20,7 +20,7 @@ interface SessionContextValue {
   workspaces: WorkspaceSummary[];
   activeWorkspaceId?: string;
   setActiveWorkspace(id: string): void;
-  refreshSession(): Promise<void>;
+  refreshSession(preferredWorkspaceId?: string): Promise<void>;
   logout(): Promise<void>;
   error?: ApiProblemError;
 }
@@ -35,8 +35,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<ApiProblemError>();
   const refreshInFlight = useRef<Promise<void> | null>(null);
 
-  const refreshSession = useCallback(async () => {
-    if (refreshInFlight.current) return refreshInFlight.current;
+  const refreshSession = useCallback(async (preferredWorkspaceId?: string) => {
+    if (refreshInFlight.current) await refreshInFlight.current;
     const pending = (async () => {
       setStatus('loading');
       setError(undefined);
@@ -57,9 +57,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         }
         if (!Array.isArray(payload.workspaces)) throw new ApiProblemError(502, 'INVALID_API_RESPONSE');
         setWorkspaces(payload.workspaces);
-        setActiveWorkspaceId((current) => payload.workspaces!.some((workspace) => workspace.id === current)
-          ? current
-          : payload.workspaces![0]?.id);
+        setActiveWorkspaceId((current) =>
+          (preferredWorkspaceId && payload.workspaces!.some(workspace => workspace.id === preferredWorkspaceId))
+            ? preferredWorkspaceId
+            : payload.workspaces!.some(workspace => workspace.id === current) ? current : payload.workspaces![0]?.id);
         setStatus('authenticated');
       } catch (cause) {
         setError(cause instanceof ApiProblemError ? cause : new ApiProblemError(502, 'API_UNAVAILABLE'));
