@@ -264,6 +264,21 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
       status:{in:['UNVERIFIED_EXTERNAL','MANUALLY_CONFIRMED']},
       startsAt:{lt:end},endsAt:{gt:start}}});
     if(pending>0)throw new Error('SOLVER_V3_EXTERNAL_STAFF_NOT_VERIFIED');
+    const previous=await this.db.assignment.findMany({where:{organizationId:row.organizationId,
+      employeeId:{in:ids},revision:{organizationId:row.organizationId,status:'PUBLISHED'},
+      shift:{startsAt:{lt:new Date(end.getTime()+input.minimumRestMinutes*60000)},
+        endsAt:{gt:new Date(start.getTime()-input.minimumRestMinutes*60000)}}},
+      select:{employeeId:true,shift:{select:{startsAt:true,endsAt:true}}}});
+    for(const assignment of result.assignments as {employeeId:string;shiftId:string}[]){
+      const current=input.shifts.find(s=>s.id===assignment.shiftId)!;
+      const from=Date.parse(current.startsAt),until=Date.parse(current.endsAt);
+      for(const prior of previous.filter(p=>p.employeeId===assignment.employeeId)){
+        const first=prior.shift.startsAt.getTime(),last=prior.shift.endsAt.getTime();
+        const gap=first>=until?first-until:from>=last?from-last:-1;
+        if(gap<input.minimumRestMinutes*60000)
+          throw new Error('SOLVER_V3_PUBLISHED_REST_CONFLICT');
+      }
+    }
     return {valid:true,validatorVersion:'3',verifiedAt:new Date().toISOString(),
       crossUnitTemporaryStaffing:'NOT_PRESENT',warnings:[],violations:[]};
   }
