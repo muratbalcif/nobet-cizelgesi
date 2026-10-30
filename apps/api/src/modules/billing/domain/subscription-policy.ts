@@ -17,7 +17,7 @@ export interface SubscriptionState {
   cancelAtPeriodEnd: boolean;
 }
 export const PLAN_ENTITLEMENTS: Readonly<Record<PlanCode, Readonly<Entitlements>>> = Object.freeze({
-  TRIAL: Object.freeze({ maxActiveEmployees: 20, maxWorkspaces: 2, monthlyGenerations: 20, allowExport: true, allowAdvancedRules: false }),
+  TRIAL: Object.freeze({ maxActiveEmployees: 20, maxWorkspaces: 2, monthlyGenerations: 20, allowExport: true, allowAdvancedRules: true }),
   STANDARD: Object.freeze({ maxActiveEmployees: 100, maxWorkspaces: 5, monthlyGenerations: 200, allowExport: true, allowAdvancedRules: true }),
   ENTERPRISE: Object.freeze({ maxActiveEmployees: null, maxWorkspaces: null, monthlyGenerations: null, allowExport: true, allowAdvancedRules: true }),
   LEGACY: Object.freeze({ maxActiveEmployees: null, maxWorkspaces: null, monthlyGenerations: null, allowExport: true, allowAdvancedRules: true }),
