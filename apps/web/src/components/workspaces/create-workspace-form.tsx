@@ -21,7 +21,7 @@ const timeZones = typeof Intl.supportedValuesOf === 'function'
   : TIME_ZONE_FALLBACK;
 
 export function CreateWorkspaceForm() {
-  const { refreshSession, setActiveWorkspace } = useSession();
+  const { refreshSession } = useSession();
   const [error, setError] = useState<ApiProblemError>();
   const [pending, setPending] = useState(false);
   const [industries, setIndustries] = useState<ReadonlyArray<{ code: string; label: string }>>(industryOptions);
@@ -50,8 +50,7 @@ export function CreateWorkspaceForm() {
           timezone: form.get('timezone'),
         }),
       });
-      await refreshSession();
-      setActiveWorkspace(created.id);
+      await refreshSession(created.id);
       formElement.reset();
     } catch (cause) {
       setError(cause instanceof ApiProblemError ? cause : new ApiProblemError(502, 'API_UNAVAILABLE'));
