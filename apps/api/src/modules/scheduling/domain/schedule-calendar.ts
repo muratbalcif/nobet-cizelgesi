@@ -86,3 +86,27 @@ export function verifiedSolverAssignments(
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+
+export function verifiedGenericSolverAssignments(
+  value: unknown,
+  expected: Omit<CalendarSolverIdentity,'rulesetVersionId'> & {ruleProfileVersionId:string},
+): CalendarSolverProjection | undefined {
+  if (!isRecord(value) || value.schemaVersion!=='3.0'
+    || (value.status!=='OPTIMAL' && value.status!=='FEASIBLE'))return undefined;
+  if (Object.entries(expected).some(([key,wanted])=>value[key]!==wanted))return undefined;
+  const proof=value.independentValidation;
+  if(!isRecord(proof)||proof.valid!==true||proof.validatorVersion!=='3'
+    ||proof.crossUnitTemporaryStaffing!=='NOT_PRESENT'
+    ||!Array.isArray(proof.violations)||proof.violations.length!==0
+    ||!Array.isArray(proof.warnings)||proof.warnings.length!==0
+    ||!Array.isArray(value.assignments))return undefined;
+  const assigned=new Set<string>(),assignments: {employeeId:string;shiftId:string}[]=[];
+  for(const item of value.assignments){
+    if(!isRecord(item)||typeof item.employeeId!=='string'||!item.employeeId
+      ||typeof item.shiftId!=='string'||!item.shiftId)return undefined;
+    const key=item.employeeId+'|'+item.shiftId;
+    if(assigned.has(key))return undefined;
+    assigned.add(key);assignments.push({employeeId:item.employeeId,shiftId:item.shiftId});
+  }
+  return {assignments,warningCodes:[]};
+}
