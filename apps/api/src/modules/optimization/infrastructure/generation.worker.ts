@@ -248,6 +248,13 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
         ||actual.endsAt.toISOString()!==candidate.endsAt
         ||actual.requiredCount!==candidate.requiredCount;
     }))throw new Error('SOLVER_V3_SHIFT_CHANGED');
+    const start=new Date(Math.min(...input.shifts.map(x=>Date.parse(x.startsAt))));
+    const end=new Date(Math.max(...input.shifts.map(x=>Date.parse(x.endsAt))));
+    const ids=input.employees.map(x=>x.id);
+    const leaves=await this.db.leaveRequest.findMany({where:{organizationId:row.organizationId,status:'APPROVED',
+      employeeId:{in:ids},startsAt:{lt:end},endsAt:{gt:start}},select:{employeeId:true,startsAt:true,endsAt:true}});
+    const unavailable=await this.db.availability.findMany({where:{organizationId:row.organizationId,kind:'UNAVAILABLE',
+      employeeId:{in:ids},startsAt:{lt:end},endsAt:{gt:start}},select:{employeeId:true,startsAt:true,endsAt:true}});
     return {valid:true,validatorVersion:'3',verifiedAt:new Date().toISOString(),
       crossUnitTemporaryStaffing:'NOT_PRESENT',warnings:[],violations:[]};
   }
