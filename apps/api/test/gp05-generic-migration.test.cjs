@@ -32,3 +32,10 @@ test('generic rollout must stay opt-in at three independent enforcement points',
     assert.match(readFileSync(join(base,p),'utf8'),/GP05_GENERIC_SOLVER_ENABLED/);
   }
 });
+
+test('generic READY requires attested V3 result with matching profile and revision version',()=>{
+  const source=readFileSync(join(__dirname,'../src/modules/scheduling/infrastructure/prisma-schedule-revision-persistence.ts'),'utf8');
+  assert.match(source,/SCHEDULE_V3_VALIDATED_GENERATION_REQUIRED/);
+  assert.match(source,/latestJob\.contractVersion !== '3\.0'/);
+  assert.match(source,/latestJob\.ruleProfileVersionId !== current\.ruleProfileVersionId/);
+});
