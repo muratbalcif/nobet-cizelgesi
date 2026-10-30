@@ -8,16 +8,17 @@ test('protected page redirects visitors to login', async ({ page }) => {
 
 test('registration requires email verification before login', async ({ page }) => {
   await page.goto('/register');
-  await page.getByLabel('E-posta').fill('new-user@example.test');
-  await page.getByLabel('Parola').fill('Password123!');
-  await page.getByRole('button', { name: 'Hesap oluştur' }).click();
-  await expect(page.getByRole('status')).toContainText('E-postanı doğrulamak için bağlantı gönderdik.');
+  await page.getByLabel('İş e-postası').fill('new-user@example.test');
+  await page.getByLabel('Parola (en az 12 karakter)').fill('Password123!');
+  await page.getByLabel('Parolayı doğrula').fill('Password123!');
+  await page.getByRole('button', { name: 'Hesap oluştur ve doğrulamaya geç' }).click();
+  await expect(page.getByRole('heading', {name: 'E-posta adresinizi kontrol edin'})).toBeVisible();
 
   await page.goto('/login');
   await page.getByLabel('E-posta').fill('new-user@example.test');
   await page.getByLabel('Parola').fill('Password123!');
   await page.getByRole('button', { name: 'Giriş yap' }).click();
-  await expect(page.getByText('Giriş yapılamadı. E-posta veya parolayı kontrol edip yeniden deneyin.')).toBeVisible();
+  await expect(page.getByText('Giriş yapılamadı. Bilgilerinizi ve e-posta doğrulamanızı kontrol edin.')).toBeVisible();
 
   await page.goto(`/verify-email?token=${'a'.repeat(64)}`);
   await expect(page.getByRole('heading', { name: 'E-posta adresiniz doğrulandı' })).toBeVisible();
@@ -27,6 +28,22 @@ test('registration requires email verification before login', async ({ page }) =
   await page.getByRole('button', { name: 'Giriş yap' }).click();
   await expect(page).toHaveURL(/\/app$/);
   await expect(page.getByText('Henüz bir çalışma alanınız yok')).toBeVisible();
+});
+
+test('verification can be requested again without revealing whether an account exists', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('E-posta').fill('potential-member@example.test');
+  await page.getByRole('button', {name: 'E-postamı doğrulamak için yeni bağlantı gönder'}).click();
+  await expect(page.getByRole('status')).toContainText('Hesabınızın doğrulanması gerekiyorsa');
+});
+
+test('registration validates password confirmation before calling the backend', async ({ page }) => {
+  await page.goto('/register');
+  await page.getByLabel('İş e-postası').fill('confirmation@example.test');
+  await page.getByLabel('Parola (en az 12 karakter)').fill('Password123!');
+  await page.getByLabel('Parolayı doğrula').fill('NotTheSame123!');
+  await page.getByRole('button', {name:'Hesap oluştur ve doğrulamaya geç'}).click();
+  await expect(page.getByRole('alert')).toContainText('Parolaların eşleştiğinden');
 });
 
 test('login refreshes an expired access token and logout closes protected access', async ({ page, context }) => {
@@ -108,13 +125,13 @@ test('new workspace dashboard guides a manager through setup in the intended ord
   await page.getByLabel('E-posta').fill('guided-setup@example.test');
   await page.getByLabel('Parola').fill('Password123!');
   await page.getByRole('button', { name: 'Giriş yap' }).click();
-  await page.getByLabel('Hastane adı').fill('Rehber Hastanesi');
+  await page.getByLabel('Kurum adı').fill('Rehber Hastanesi');
   await page.getByLabel('Birim adı').fill('Acil Servis');
   await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
 
   const steps = page.getByRole('list', { name: 'İlk çizelge için kurulum adımları' }).getByRole('listitem');
   await expect(steps).toHaveCount(5);
-  await expect(steps.nth(0)).toContainText('Hastane ve birim');
+  await expect(steps.nth(0)).toContainText('Kurum ve birim');
   await expect(steps.nth(0)).toContainText('Tamamlandı');
   await expect(steps.nth(1)).toContainText('Personel');
   await expect(steps.nth(1)).toContainText('Personel listesine git');

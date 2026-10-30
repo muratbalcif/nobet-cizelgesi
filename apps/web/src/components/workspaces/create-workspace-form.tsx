@@ -41,7 +41,7 @@ export function CreateWorkspaceForm() {
     setError(undefined);
     const form = new FormData(event.currentTarget);
     try {
-      await webApi<WorkspaceSummary>('/workspaces', {
+      const created = await webApi<WorkspaceSummary>('/workspaces', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           organizationName: form.get('organizationName'),
@@ -50,7 +50,7 @@ export function CreateWorkspaceForm() {
           timezone: form.get('timezone'),
         }),
       });
-      await refreshSession();
+      await refreshSession(created.id);
       formElement.reset();
     } catch (cause) {
       setError(cause instanceof ApiProblemError ? cause : new ApiProblemError(502, 'API_UNAVAILABLE'));
@@ -58,6 +58,7 @@ export function CreateWorkspaceForm() {
   }
 
   return <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+    <div className="sm:col-span-2"><p className="text-sm font-semibold text-teal-800">ÜYELİK · ADIM 3/3</p><h2 className="mt-1 text-xl font-semibold text-slate-950">Kurumunuzu oluşturun</h2><p className="mt-2 text-sm text-slate-600">Sektör ve birim bilgilerinizi girin. İlk kurulum için deneme aboneliği otomatik başlatılır; ödeme bilgisi istenmez.</p></div>
     {error && <div className="sm:col-span-2"><ErrorState message="Çalışma alanı oluşturulamadı. Birim bilgilerini kontrol edip yeniden deneyin." correlationId={error.correlationId} /></div>}
     <label className="space-y-2 text-sm font-medium text-slate-700"><span>Kurum adı</span><input name="organizationName" minLength={2} maxLength={120} required autoComplete="organization" className="w-full rounded-xl border border-slate-300 px-4 py-3" /></label>
     <label className="space-y-2 text-sm font-medium text-slate-700"><span>Sektör</span><select name="industryCode" defaultValue="HEALTHCARE" required className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3">{industries.map((industry) => <option key={industry.code} value={industry.code}>{industry.label}</option>)}</select></label>

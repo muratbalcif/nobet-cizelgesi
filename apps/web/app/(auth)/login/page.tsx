@@ -6,7 +6,7 @@ import { LoadingState } from '@/components/ui/loading-state';
 export default function LoginPage() {
   return <main className="mx-auto grid min-h-[calc(100vh-88px)] max-w-6xl items-center gap-12 px-5 py-12 md:grid-cols-[1.1fr_0.9fr] md:px-8">
     <section className="max-w-xl">
-      <p className="mb-5 inline-flex rounded-full bg-teal-100 px-3 py-1 text-xs font-semibold tracking-wide text-teal-900">SAĞLIK EKİPLERİ İÇİN</p>
+      <p className="mb-5 inline-flex rounded-full bg-teal-100 px-3 py-1 text-xs font-semibold tracking-wide text-teal-900">TÜM SEKTÖRLER İÇİN</p>
       <h1 className="text-4xl font-semibold leading-tight tracking-tight text-slate-950 sm:text-5xl">Nöbet çizelgenizi yönetin</h1>
       <p className="mt-5 max-w-lg text-lg leading-8 text-slate-600">Birim ekibinizin çalışma alanını güvenle oluşturun ve nöbet planlamasına tek yerden başlayın.</p>
       <p className="mt-8 text-sm text-slate-500">Çalışma alanları üyelik ve rol bilgisine göre ayrılır.</p>

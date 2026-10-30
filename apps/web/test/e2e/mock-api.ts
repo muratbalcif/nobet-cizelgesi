@@ -201,6 +201,11 @@ const server = createServer(async (request, response) => {
     response.writeHead(202).end(JSON.stringify({ message: 'E-postanı doğrulamak için bağlantı gönderdik.' }));
     return;
   }
+  if (url.pathname === '/v1/auth/resend-verification' && request.method === 'POST') {
+    // Never reveal whether a matching account exists.
+    response.writeHead(202).end(JSON.stringify({message:'If the account needs verification, an email will be sent.'}));
+    return;
+  }
   if (url.pathname === '/v1/auth/verify-email' && request.method === 'POST') {
     const email = [...pendingVerification].find(([, token]) => token === body.token)?.[0];
     if (!email) {
