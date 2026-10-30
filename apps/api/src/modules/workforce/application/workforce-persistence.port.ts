@@ -43,7 +43,8 @@ export interface EmployeeImportResult {
 
 export interface EmployeeInput {
   fullName: string;
-  profession: Profession;
+  profession?: Profession;
+  jobCategoryId?: string;
   skills: string[];
   fte: number;
   departmentId?: string;
@@ -54,6 +55,7 @@ export type EmployeePatch = Partial<EmployeeInput>;
 export interface EmployeeListQuery {
   search?: string;
   profession?: Profession;
+  jobCategoryId?: string;
   skillCode?: string;
   active?: boolean;
   page: number;
