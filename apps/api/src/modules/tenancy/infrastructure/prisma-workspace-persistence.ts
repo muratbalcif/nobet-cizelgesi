@@ -20,6 +20,14 @@ export class PrismaWorkspacePersistence implements WorkspacePersistence {
     @Inject(AUDIT_OUTBOX_WRITER) private readonly auditOutbox: AuditOutboxWriter,
   ) {}
 
+  listIndustryProfiles(): Promise<Array<{ code: string; displayName: string }>> {
+    return this.db.industryProfile.findMany({
+      where: { active: true },
+      select: { code: true, displayName: true },
+      orderBy: { displayName: 'asc' },
+    });
+  }
+
   createForOwner(userId: string, name: string, unitName: string, timezone: string, industryCode: string, audit: WorkspaceAuditContext): Promise<WorkspaceRecord> {
     return this.db.$transaction(async (tx) => {
       // MVP workspace cap is counted against the authenticated OWNER identity.
