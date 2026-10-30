@@ -174,6 +174,7 @@ test('two self-service unit managers remain isolated and sessions can be revoked
     await prisma.auditEvent.deleteMany({ where: { aggregateId: { in: workspaceIds } } });
     await prisma.outboxEvent.deleteMany({ where: { aggregateId: { in: workspaceIds } } });
     await prisma.$transaction([
+      prisma.employee.deleteMany({ where: { organizationId: { in: workspaceIds } } }),
       prisma.workspaceMembership.deleteMany({ where: { organizationId: { in: workspaceIds } } }),
       prisma.session.deleteMany({ where: { user: { email: { in: [credsA.email, credsB.email] } } } }),
       prisma.department.deleteMany({ where: { organizationId: { in: workspaceIds } } }),
