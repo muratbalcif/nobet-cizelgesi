@@ -118,7 +118,13 @@ export function ScheduleAssignmentEditor({
       setError(cause instanceof ApiProblemError && cause.status === 409
         ? cause.code === 'SCHEDULE_REVISION_VERSION_CONFLICT' || cause.code === 'SCHEDULE_REVISION_IMMUTABLE'
           ? 'Çizelge siz düzenlerken değişti. Güncel veriyi yükleyip yeniden deneyin.'
-          : 'Atama doğrulanamadı; vardiya kuralları uygun değil. Çizelge değiştirilmedi.'
+          : cause.code === 'EMPLOYEE_SHIFT_OVERLAP'
+            ? 'Personelin başka bir vardiyasıyla çakışıyor. Çizelge değişmedi.'
+            : cause.code === 'SCHEDULE_ASSIGNMENT_CAPACITY_EXCEEDED'
+              ? 'Bu vardiyadaki tüm yerler dolu. Önce bir atamayı kaldırın.'
+              : cause.code === 'SCHEDULE_SHIFT_QUALIFICATION_INVALID'
+                ? 'Bu vardiya için gereken yetkinliğe sahip bir personel seçin.'
+                : 'Bu atama çalışma kurallarına uymuyor. Çizelge değişmedi.'
         : cause instanceof ApiProblemError && cause.code === 'SCHEDULE_UNVERIFIED_EXTERNAL_EDIT_LOCKED'
           ? 'Doğrulanmamış dış görevlendirme nedeniyle bu revizyon düzenlenemiyor.'
           : 'Atama doğrulanamadı; çizelge değişmedi. Güncel veriyi yükleyip yeniden deneyin.');

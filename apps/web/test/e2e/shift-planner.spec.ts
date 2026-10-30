@@ -10,7 +10,7 @@ async function createWorkspace(page: import('@playwright/test').Page, unitName: 
   await page.getByLabel('E-posta').fill(`shift-${unitName === 'İkinci Birim' ? 'viewer' : 'manager'}@example.test`);
   await page.getByLabel('Parola').fill('Password123!');
   await page.getByRole('button', { name: 'Giriş yap' }).click();
-  await page.getByLabel('Hastane adı').fill('Planlama Hastanesi');
+  await page.getByLabel('Kurum adı').fill('Planlama Hastanesi');
   await page.getByLabel('Birim adı').fill(unitName === 'İkinci Birim' ? 'İlk Birim' : unitName);
   await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
   return page.getByLabel('Çalışma alanı');
@@ -80,7 +80,7 @@ test('viewer sees daily needs read-only and cannot access a workspace without me
   await foreignPage.getByLabel('E-posta').fill('shift-foreign@example.test');
   await foreignPage.getByLabel('Parola').fill('Password123!');
   await foreignPage.getByRole('button', { name: 'Giriş yap' }).click();
-  await foreignPage.getByLabel('Hastane adı').fill('Başka Hastane');
+  await foreignPage.getByLabel('Kurum adı').fill('Başka Hastane');
   await foreignPage.getByLabel('Birim adı').fill('Başka Birim');
   await foreignPage.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
   const foreignWorkspaceId = await foreignPage.getByLabel('Çalışma alanı').inputValue();

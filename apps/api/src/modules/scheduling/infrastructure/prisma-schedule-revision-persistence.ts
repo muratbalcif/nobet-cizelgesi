@@ -5,6 +5,7 @@ import { PrismaService } from '../../../shared/database/prisma.service';
 import { normalizeSkillLabel } from '../../../shared/domain/skill-label';
 import { AUDIT_OUTBOX_WRITER, AuditOutboxWriter } from '../../audit/application/audit-outbox.port';
 import { verifyRuleSetVersion } from '../../policies/domain/rule-set-policy';
+import { publishGenericRevision } from './prisma-generic-publisher';
 import { dailyNeedRules } from '../domain/shift-plan-policy';
 import {
   assertDraftRevisionForUpdate,
@@ -14,7 +15,7 @@ import {
 } from '../domain/schedule-aggregate';
 import { assertMinimumRest, assertNoOverlappingDuty } from '../domain/assignment-policy';
 import { ShiftInterval } from '../domain/shift-interval';
-import { localCalendarDate, verifiedSolverAssignments } from '../domain/schedule-calendar';
+import { localCalendarDate, verifiedSolverAssignments, verifiedGenericSolverAssignments } from '../domain/schedule-calendar';
 import { ScheduleRevisionStatus } from '../domain/schedule-status';
 import { ScheduleAssignmentCommand } from '../domain/schedule-assignment';
 import { compareScheduleRevisions, RevisionDiffSnapshot } from '../domain/schedule-revision-diff';
@@ -140,7 +141,7 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
       const [schedule, revision, organization, ruleSet] = await Promise.all([
         tx.schedule.findFirst({ where: { id: scheduleId, organizationId }, select: { departmentId: true } }),
         tx.scheduleRevision.findFirst({ where: { id: revisionId, scheduleId, organizationId }, include: { _count: { select: { shifts: true } } } }),
-        tx.organization.findFirst({ where: { id: organizationId }, select: { timezone: true } }),
+        tx.organization.findFirst({ where: { id: organizationId }, select: { timezone: true, industryProfile: { select: { code: true } } } }),
         tx.ruleSet.findUnique({ where: { organizationId }, select: { id: true, currentVersion: true } }),
       ]);
       if (!schedule) throw new NotFoundException('SCHEDULE_NOT_FOUND');
@@ -152,19 +153,30 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
       const endDate = isoDate(revision.endDate);
       const days = (Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86_400_000 + 1;
       if (days < 1 || days > 93) throw new BadRequestException('SCHEDULE_GENERATION_RANGE_INVALID');
-      if (!ruleSet || ruleSet.currentVersion < 1) throw new BadRequestException('SCHEDULE_RULESET_REQUIRED');
-      const rulesetVersion = await tx.ruleSetVersion.findFirst({ where: { ruleSetId: ruleSet.id, organizationId, version: ruleSet.currentVersion } });
-      if (!rulesetVersion) throw new BadRequestException('SCHEDULE_RULESET_REQUIRED');
-      try { verifyRuleSetVersion(rulesetVersion); }
-      catch { throw new BadRequestException('SCHEDULE_RULESET_CHECKSUM_INVALID'); }
+      const isGeneric = (organization.industryProfile?.code ?? 'HEALTHCARE') !== 'HEALTHCARE';
+      if (isGeneric && process.env.GP05_GENERIC_SOLVER_ENABLED !== 'true') throw new BadRequestException('SOLVER_V3_NOT_ENABLED');
+      const selectedProfile = isGeneric ? await tx.workspaceRuleProfile.findUnique({
+        where: { organizationId }, include: { versions: { orderBy: { version: 'desc' }, take: 1 } },
+      }) : null;
+      const profileVersion = selectedProfile?.versions.find(row => row.version === selectedProfile.currentVersion) ?? null;
+      if (isGeneric && !profileVersion) throw new BadRequestException('SCHEDULE_RULE_PROFILE_REQUIRED');
+      if (!isGeneric && (!ruleSet || ruleSet.currentVersion < 1)) throw new BadRequestException('SCHEDULE_RULESET_REQUIRED');
+      const rulesetVersion = !isGeneric && ruleSet ? await tx.ruleSetVersion.findFirst({
+        where: { ruleSetId: ruleSet.id, organizationId, version: ruleSet.currentVersion },
+      }) : null;
+      if (!isGeneric && !rulesetVersion) throw new BadRequestException('SCHEDULE_RULESET_REQUIRED');
+      if (rulesetVersion) {
+        try { verifyRuleSetVersion(rulesetVersion); }
+        catch { throw new BadRequestException('SCHEDULE_RULESET_CHECKSUM_INVALID'); }
+      }
 
       const [ruleRows, holidays] = await Promise.all([
         tx.shiftNeedRule.findMany({ where: { organizationId, active: true, shiftType: { active: true } }, include: { shiftType: { select: { id: true, startMinute: true, durationMinutes: true } } } }),
         tx.workspaceHoliday.findMany({ where: { organizationId, active: true, date: { gte: revision.startDate, lte: revision.endDate } }, select: { date: true } }),
       ]);
       const rules = ruleRows.map((row) => ({ id: row.id, shiftTypeId: row.shiftTypeId, dayType: row.dayType,
-        weekday: row.weekday, requiredCount: row.requiredCount, profession: row.profession,
-        requiredSkillCode: row.requiredSkillCode, active: row.active }));
+        weekday: row.weekday, requiredCount: row.requiredCount, profession: row.profession ?? undefined,
+        jobCategoryId: row.jobCategoryId, requiredSkillCode: row.requiredSkillCode, active: row.active }));
       const needs = dailyNeedRules(rules, holidays.map(({ date }) => isoDate(date)), startDate, endDate);
       if (!needs.length) throw new BadRequestException('SCHEDULE_SHIFT_NEEDS_REQUIRED');
       const rulesById = new Map(ruleRows.map((row) => [row.id, row]));
@@ -174,19 +186,21 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
         const startsAt = zonedLocalStart(need.localDate, source.shiftType.startMinute, organization.timezone);
         const endsAt = new Date(startsAt.getTime() + source.shiftType.durationMinutes * 60_000);
         return { organizationId, scheduleId, revisionId, shiftTypeId: source.shiftTypeId, startsAt, endsAt,
-          requiredCount: need.requiredCount, requiredSkillCode: need.requiredSkillCode };
+          requiredCount: need.requiredCount, requiredSkillCode: need.requiredSkillCode,
+          ...(isGeneric ? { jobCategoryId: source.jobCategoryId } : {}) };
       });
+      if (isGeneric && rows.some(row => !('jobCategoryId' in row) || !row.jobCategoryId)) throw new BadRequestException('SCHEDULE_SHIFT_CATEGORY_REQUIRED');
       await tx.shiftInstance.createMany({ data: rows });
       const updated = await tx.scheduleRevision.updateMany({
         where: { id: revisionId, scheduleId, organizationId, status: 'DRAFT', version: expectedVersion },
-        data: { rulesetVersionId: rulesetVersion.id, version: { increment: 1 } },
+        data: { ...(isGeneric ? { ruleProfileVersionId: profileVersion!.id } : { rulesetVersionId: rulesetVersion!.id }), version: { increment: 1 } },
       });
       if (updated.count !== 1) throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
       await tx.schedule.update({ where: { id_organizationId: { id: scheduleId, organizationId } }, data: { version: { increment: 1 } } });
       await this.appendAudit(tx, audit, organizationId, revisionId, 'schedule.revision.shifts_prepared', 'ScheduleRevision', {
-        shiftCount: String(rows.length), rulesetVersionId: rulesetVersion.id, startDate, endDate,
+        shiftCount: String(rows.length), ...(isGeneric ? { ruleProfileVersionId: profileVersion!.id } : { rulesetVersionId: rulesetVersion!.id }), startDate, endDate,
       });
-      return { scheduleId, revisionId, status: 'DRAFT', version: expectedVersion + 1, shiftCount: rows.length, rulesetVersionId: rulesetVersion.id };
+      return { scheduleId, revisionId, status: 'DRAFT', version: expectedVersion + 1, shiftCount: rows.length, rulesetVersionId: rulesetVersion?.id ?? null, ruleProfileVersionId: profileVersion?.id ?? null };
     }, { maxWait: 5_000, timeout: 20_000, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
@@ -738,7 +752,11 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
       if (!current) throw new NotFoundException('SCHEDULE_REVISION_NOT_FOUND');
       if (status === 'READY' || status === 'PUBLISHED') {
         const latestJob = await tx.generationJob.findFirst({ where: { organizationId, scheduleId, revisionId },
-          orderBy: { createdAt: 'desc' }, select: { jobId: true, snapshotHash: true, result: true, status: true } });
+          orderBy: { createdAt: 'desc' }, select: { jobId: true, snapshotHash: true, result: true, status: true, contractVersion: true, ruleProfileVersionId: true, sourceRevisionVersion: true } });
+        if (current.ruleProfileVersionId && (!latestJob || latestJob.contractVersion !== '3.0'
+          || latestJob.ruleProfileVersionId !== current.ruleProfileVersionId
+          || latestJob.sourceRevisionVersion + 1 !== current.version))
+          throw new ConflictException('SCHEDULE_V3_VALIDATED_GENERATION_REQUIRED');
         if (latestJob && (latestJob.status !== 'COMPLETED'
           || !hasIndependentValidation(latestJob.result, latestJob.jobId, organizationId, scheduleId, revisionId, latestJob.snapshotHash))) {
           throw new ConflictException('SCHEDULE_SOLVER_RESULT_NOT_VALIDATED');
@@ -797,6 +815,11 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
         });
         if (!revision) throw new NotFoundException('SCHEDULE_REVISION_NOT_FOUND');
         if (revision.status !== 'READY' || revision.version !== expectedVersion) throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
+        if (revision.ruleProfileVersionId) {
+          if (process.env.GP05_GENERIC_SOLVER_ENABLED !== 'true') throw new ConflictException('SOLVER_V3_NOT_ENABLED');
+          return publishGenericRevision(tx,this.auditOutbox,organizationId,scheduleId,
+            revisionId,expectedVersion,idempotencyKey,audit);
+        }
         if (!revision.rulesetVersionId) throw new ConflictException('SCHEDULE_RULESET_REQUIRED');
         const rulesetRow = await tx.ruleSetVersion.findFirst({ where: { id: revision.rulesetVersionId, organizationId },
           select: { id: true, version: true, schemaVersion: true, checksum: true, snapshot: true,
@@ -833,8 +856,8 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
         const historicalUntil = new Date(maximumEnd.getTime() + 14 * 86_400_000);
         const revisionEndExclusive = new Date(revision.endDate.getTime()); revisionEndExclusive.setUTCDate(revisionEndExclusive.getUTCDate() + 1);
         const [organization, employees, rules, holidays, approvedRows, unavailableRows, publishedRows, temporaryRows] = await Promise.all([
-          tx.organization.findFirst({ where: { id: organizationId }, select: { timezone: true } }),
-          tx.employee.findMany({ where: { organizationId, id: { in: employeeIds } }, include: { skills: { select: { code: true } } } }),
+          tx.organization.findFirst({ where: { id: organizationId }, select: { timezone: true, industryProfile: { select: { code: true } } } }),
+          tx.employee.findMany({ where: { organizationId, id: { in: employeeIds } }, include: { skills: { select: { code: true } }, jobCategory: { select: { code: true } } } }),
           tx.shiftNeedRule.findMany({ where: { organizationId, active: true, shiftTypeId: { in: revision.shifts.map(({ shiftTypeId }) => shiftTypeId) } },
             select: { shiftTypeId: true, dayType: true, weekday: true, requiredCount: true, profession: true, requiredSkillCode: true } }),
           tx.workspaceHoliday.findMany({ where: { organizationId, active: true, date: { gte: revision.startDate, lt: revisionEndExclusive } }, select: { date: true } }),
@@ -846,6 +869,7 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
             select: { startsAt: true, endsAt: true, status: true } }),
         ]);
         if (!organization) throw new NotFoundException('WORKSPACE_NOT_FOUND');
+        if ((organization.industryProfile?.code ?? 'HEALTHCARE') !== 'HEALTHCARE') throw new ConflictException('SOLVER_V3_REQUIRED_FOR_SECTOR');
 
         const holidayDates = new Set(holidays.map(({ date }) => date.toISOString().slice(0, 10)));
         const publicationShifts = revision.shifts.map((shift) => {
@@ -878,7 +902,7 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
         const dutyLocalDate = (shift: { startsAt: Date }) => localCalendarDate(shift.startsAt, organization.timezone);
         const publicationInput: PublicationCandidate = {
           policy: ruleset.snapshot,
-          employees: employees.map((employee) => ({ id: employee.id, active: employee.active, profession: employee.profession,
+          employees: employees.map((employee) => ({ id: employee.id, active: employee.active, profession: employee.profession ?? employee.jobCategory?.code ?? '__UNCLASSIFIED__',
             fte: Number(employee.fte), skills: employee.skills.map(({ code }) => code) })),
           shifts: publicationShifts,
           assignments: candidateAssignments,
@@ -996,16 +1020,24 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
     tx: Prisma.TransactionClient,
     organizationId: string,
     scheduleId: string,
-    revision: { id: string; version: number; status: PrismaRevisionStatus; rulesetVersionId: string | null },
+    revision: { id: string; version: number; status: PrismaRevisionStatus; rulesetVersionId: string | null; ruleProfileVersionId: string | null },
   ) {
     const latestJob = await tx.generationJob.findFirst({
       where: { organizationId, scheduleId, revisionId: revision.id },
       orderBy: { createdAt: 'desc' },
-      select: { jobId: true, snapshotHash: true, sourceRevisionVersion: true, result: true, status: true },
+      select: { jobId: true, snapshotHash: true, sourceRevisionVersion: true, result: true, status: true, contractVersion: true, ruleProfileVersionId: true },
     });
-    if (!latestJob || latestJob.status !== 'COMPLETED' || !revision.rulesetVersionId) return undefined;
+    if (!latestJob || latestJob.status !== 'COMPLETED') return undefined;
     const expectedVersionOffset = revision.status === 'GENERATING' ? 1 : revision.status === 'READY' ? 2 : revision.status === 'PUBLISHED' ? 3 : 0;
     if (expectedVersionOffset === 0 || latestJob.sourceRevisionVersion + expectedVersionOffset !== revision.version) return undefined;
+    if (latestJob.contractVersion === '3.0') {
+      if (!revision.ruleProfileVersionId || latestJob.ruleProfileVersionId !== revision.ruleProfileVersionId) return undefined;
+      return verifiedGenericSolverAssignments(latestJob.result, {
+        jobId: latestJob.jobId, tenantId: organizationId, scheduleId, revisionId: revision.id,
+        snapshotHash: latestJob.snapshotHash, ruleProfileVersionId: revision.ruleProfileVersionId,
+      });
+    }
+    if (!revision.rulesetVersionId) return undefined;
     return verifiedSolverAssignments(latestJob.result, {
       jobId: latestJob.jobId,
       tenantId: organizationId,
@@ -1180,7 +1212,13 @@ function hasIndependentValidation(value: Prisma.JsonValue | null, jobId: string,
   const attestation = result.independentValidation;
   if (!attestation || typeof attestation !== 'object' || Array.isArray(attestation)) return false;
   const proof = attestation as Prisma.JsonObject;
-  return proof.valid === true && proof.validatorVersion === '1'
+  return proof.valid === true && (
+    (result.schemaVersion === '3.0' && proof.validatorVersion === '3'
+      && proof.crossUnitTemporaryStaffing === 'NOT_PRESENT'
+      && Array.isArray(proof.warnings) && proof.warnings.length === 0
+      && Array.isArray(proof.violations) && proof.violations.length === 0)
+    || (result.schemaVersion !== '3.0' && proof.validatorVersion === '1')
+  )
     && result.jobId === jobId && result.tenantId === tenantId && result.scheduleId === scheduleId
     && result.revisionId === revisionId && result.snapshotHash === snapshotHash;
 }

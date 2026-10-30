@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { LoadingState } from '@/components/ui/loading-state';
 import { ApiProblemError } from '@/shared/api/api-error';
+import { useSession } from '@/components/auth/session-provider';
 import { Employee, EmployeePage, professionLabels } from './employee-types';
 import { EmployeeForm } from './employee-form';
 import { EmployeeImport } from './employee-import';
@@ -14,6 +15,8 @@ import { displaySkillLabel } from '@/shared/skill-label';
 const PAGE_SIZE = 10;
 
 export function EmployeeList({ workspaceId, canManage }: { workspaceId: string; canManage: boolean }) {
+  const { workspaces } = useSession();
+  const generic = (workspaces.find(item => item.id === workspaceId)?.industryCode ?? 'HEALTHCARE') !== 'HEALTHCARE';
   const [result, setResult] = useState<EmployeePage>();
   const [error, setError] = useState<ApiProblemError>();
   const [loading, setLoading] = useState(true);
@@ -78,7 +81,7 @@ export function EmployeeList({ workspaceId, canManage }: { workspaceId: string; 
   return <section className="space-y-6">
     <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div><p className="text-sm font-semibold text-teal-800">BİRİM YÖNETİMİ</p><h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Personel</h1><p className="mt-2 text-slate-600">Birim personelini, mesleklerini, yetkinliklerini ve çalıştıkları birimleri yönetin.</p></div>
-      {canManage ? <div className="flex flex-col gap-2 sm:flex-row"><button type="button" onClick={() => { setImporting(true); setMutationError(undefined); }} className="min-h-11 rounded-xl border border-teal-800 px-5 font-semibold text-teal-900">Dosyadan aktar</button><button type="button" onClick={() => { setCreating(true); setMutationError(undefined); }} className="min-h-11 rounded-xl bg-teal-800 px-5 font-semibold text-white">Personel ekle</button></div> : null}
+      {canManage ? <div className="flex flex-col gap-2 sm:flex-row">{!generic ? <button type="button" onClick={() => { setImporting(true); setMutationError(undefined); }} className="min-h-11 rounded-xl border border-teal-800 px-5 font-semibold text-teal-900">Dosyadan aktar</button> : null}<button type="button" onClick={() => { setCreating(true); setMutationError(undefined); }} className="min-h-11 rounded-xl bg-teal-800 px-5 font-semibold text-white">Personel ekle</button></div> : null}
     </header>
 
     <form className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-5" onSubmit={(event) => { event.preventDefault(); applyFilters(); }}>
@@ -97,6 +100,7 @@ export function EmployeeList({ workspaceId, canManage }: { workspaceId: string; 
       <button type="submit" className="min-h-10 self-end rounded-lg border border-teal-800 px-4 font-semibold text-teal-900">Filtreleri uygula</button>
     </form>
 
+    {generic ? <p className="text-sm text-amber-900">Bu sektörde toplu personel aktarımı, görev kategorisi eşleştirmesi tamamlanana kadar kapalıdır. Personeli görev kategorisiyle tek tek ekleyebilirsiniz.</p> : null}
     {mutationError ? <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-900">{mutationError}</p> : null}
     {error ? <ErrorState message="Personel listesi yenilenemedi." correlationId={error.correlationId} onRetry={() => setAttempt((value) => value + 1)} /> : null}
 
@@ -108,7 +112,7 @@ export function EmployeeList({ workspaceId, canManage }: { workspaceId: string; 
         <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600"><tr><th scope="col" className="px-5 py-4">Ad soyad</th><th scope="col" className="px-5 py-4">Meslek</th><th scope="col" className="px-5 py-4">Yetkinlikler / çalıştığı birimler</th><th scope="col" title="FTE: tam zamanlı eşdeğer çalışma oranı" className="px-5 py-4">Çalışma oranı (FTE)</th><th scope="col" className="px-5 py-4">Durum</th><th scope="col" className="px-5 py-4">İşlemler</th></tr></thead>
           <tbody className="divide-y divide-slate-100">{result.items.map((employee) => <tr key={employee.id} className="align-top" role="row">
             <td className="px-5 py-4"><p className="font-semibold text-slate-950">{employee.fullName}</p><p className="mt-1 text-xs text-slate-500">{employee.department?.name ?? 'Birim geneli'}</p></td>
-            <td className="px-5 py-4 text-slate-700">{professionLabels[employee.profession]}</td>
+            <td className="px-5 py-4 text-slate-700">{employee.jobCategory?.displayName ?? (employee.profession ? professionLabels[employee.profession] : 'Görev kategorisi tanımlanmadı')}</td>
             <td className="px-5 py-4 text-slate-700">{employee.skills.length ? employee.skills.map(displaySkillLabel).join(', ') : '—'}</td>
             <td className="px-5 py-4 text-slate-700">{employee.fte.replace('.', ',')}</td>
             <td className="px-5 py-4"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${employee.active ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>{employee.active ? 'Aktif' : 'Pasif'}</span></td>

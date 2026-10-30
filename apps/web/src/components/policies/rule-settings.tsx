@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { webApi } from '@/client/api';
+import { useSession } from '@/components/auth/session-provider';
+import { GenericRuleTemplatePicker } from './generic-rule-template-picker';
 import { ApiProblemError } from '@/shared/api/api-error';
 import { displaySkillLabel } from '@/shared/skill-label';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -51,6 +53,8 @@ function snapshotSummary(snapshot: RuleSetSnapshot) {
 }
 
 export function RuleSettings({ workspaceId, canManage }: { workspaceId: string; canManage: boolean }) {
+  const { workspaces } = useSession();
+  const generic = (workspaces.find(item=>item.id===workspaceId)?.industryCode??'HEALTHCARE') !== 'HEALTHCARE';
   const [current, setCurrent] = useState<RuleSetVersion | null>();
   const [history, setHistory] = useState<RuleSetVersion[]>([]);
   const [form, setForm] = useState<RuleSettingsForm>(emptyRuleSettingsForm);
@@ -62,6 +66,7 @@ export function RuleSettings({ workspaceId, canManage }: { workspaceId: string; 
 
   const reload = useCallback(() => setAttempt((value) => value + 1), []);
   useEffect(() => {
+    if (generic) return;
     const controller = new AbortController();
     setLoading(true);
     setError(undefined);
@@ -79,7 +84,7 @@ export function RuleSettings({ workspaceId, canManage }: { workspaceId: string; 
       if (!controller.signal.aborted) setError(cause instanceof ApiProblemError ? cause : new ApiProblemError(502, 'API_UNAVAILABLE'));
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [workspaceId, attempt]);
+  }, [workspaceId, attempt, generic]);
 
   function update<K extends keyof RuleSettingsForm>(field: K, value: RuleSettingsForm[K]) {
     setForm((currentForm) => ({ ...currentForm, [field]: value }));
@@ -114,6 +119,7 @@ export function RuleSettings({ workspaceId, canManage }: { workspaceId: string; 
     }
   }
 
+  if (generic) return <GenericRuleTemplatePicker workspaceId={workspaceId} canManage={canManage} />;
   if (loading && current === undefined) return <LoadingState label="Kural sürümleri yükleniyor" />;
   if (error && current === undefined) return <ErrorState message="Kural ayarları alınamadı. Bağlantınızı kontrol edip yeniden deneyin." correlationId={error.correlationId} onRetry={reload} />;
 
@@ -145,8 +151,12 @@ export function RuleSettings({ workspaceId, canManage }: { workspaceId: string; 
             <label className="text-sm font-medium text-slate-700">En fazla kaç gün art arda nöbet tutulsun?<input aria-label="Ardışık nöbet üst sınırı (gün)" type="number" min="1" max="14" step="1" required value={form.maximumConsecutiveShiftDays} onChange={(event) => update('maximumConsecutiveShiftDays', event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" /><span className="mt-1 block text-xs font-normal text-slate-500">Bu sınır art arda çalışılan günleri kapsar; art arda gece nöbeti için ayrı bir kural değildir.</span></label>
           </div>
 
-          <details className="group rounded-xl border border-slate-200 bg-slate-50/40 p-4" aria-label="Kurumun yetkinlik koşulları">
-          <summary className="cursor-pointer text-base font-semibold text-slate-900">Ek personel yetkinlik koşulları (varsa) <span className="ml-2 text-xs font-normal text-slate-500">Aç / kapat</span></summary>
+          <details className="group rounded-xl border border-slate-200 bg-slate-50/40 p-4" aria-label="İsteğe bağlı ayarlar">
+          <summary className="cursor-pointer text-base font-semibold text-slate-900">İsteğe bağlı ayarlar <span className="ml-2 text-sm font-normal text-slate-600">Nöbet dağılımı ve yetkinlik tercihleri</span></summary>
+          <div className="mt-4 space-y-3">
+          <p className="text-sm leading-6 text-slate-700">Bu ayarlar çizelgenin dengesini iyileştirmeye yardımcı olur. Boş bıraksanız da temel çalışma sınırları uygulanır.</p>
+          <details className="group rounded-xl border border-slate-200 bg-white p-4" aria-label="Kurumun yetkinlik koşulları">
+          <summary className="cursor-pointer text-base font-semibold text-slate-900">Gerekli yetkinlik veya birimler <span className="ml-2 text-xs font-normal text-slate-600">İsteğe bağlı</span></summary>
           <fieldset className="mt-4 space-y-3">
             <legend className="sr-only">Gerekli yetkinlik veya birim etiketleri</legend>
             <p className="text-sm text-slate-600">Eklediğiniz her yetkinlik veya birim etiketi zorunlu atama koşulu olur. Eşleşen personel yoksa sistem bu koşulu gevşetmez. Etiket eşleşmesi belge ya da klinik yetkinlik doğrulaması değildir.</p>
@@ -159,8 +169,8 @@ export function RuleSettings({ workspaceId, canManage }: { workspaceId: string; 
           </fieldset>
           </details>
 
-          <details className="group rounded-xl border border-slate-200 bg-slate-50/40 p-4" aria-label="Esnek nöbet dağılım tercihleri">
-            <summary className="cursor-pointer text-base font-semibold text-slate-900">2. Esnek dağılım tercihleri <span className="ml-2 text-xs font-normal text-slate-500">Aç / kapat</span></summary>
+          <details className="group rounded-xl border border-slate-200 bg-white p-4" aria-label="Esnek nöbet dağılım tercihleri">
+            <summary className="cursor-pointer text-base font-semibold text-slate-900">Nöbet dağılımı tercihleri <span className="ml-2 text-xs font-normal text-slate-600">Daha dengeli çizelge için</span></summary>
             <fieldset className="mt-4 space-y-3">
             <legend className="sr-only">Denge ağırlıkları</legend>
             <p className="text-sm text-slate-600">Bu tercihler, kesin koşullar sağlandıktan sonra sistemin daha dengeli bir çizelge aramasına yardımcı olur. Değer yükseldikçe ilgili konuya daha çok önem verilir. 0: dikkate alınmaz; 100: en yüksek ağırlık. Tercihler kesin koşulları gevşetmez ve tam eşit dağılım garantisi vermez.</p>
@@ -171,6 +181,8 @@ export function RuleSettings({ workspaceId, canManage }: { workspaceId: string; 
               <label className="text-sm font-medium text-slate-700">Personel tercihlerini gözetme<input aria-label="Personel tercihlerini gözetme ağırlığı" type="number" min="0" max="100" step="1" required value={form.preferenceWeight} onChange={(event) => update('preferenceWeight', event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" /></label>
             </div>
           </fieldset>
+          </details>
+          </div>
           </details>
 
           <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">Kaydettiğinizde yeni bir kural sürümü oluşur. Önceki ayarlar ve yayımlanmış çizelgeler değişmez.</p>

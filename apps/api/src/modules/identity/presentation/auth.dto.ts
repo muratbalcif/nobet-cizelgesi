@@ -14,6 +14,12 @@ export class CredentialsDto extends EmailDto {
   password!: string;
 }
 
+export class FirebaseSessionDto {
+  @IsString()
+  @Length(100, 8192)
+  idToken!: string;
+}
+
 export class RegistrationDto extends CredentialsDto {
   @Length(12, 128)
   password = '';

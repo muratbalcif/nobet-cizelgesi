@@ -112,6 +112,85 @@ test('two self-service unit managers remain isolated and sessions can be revoked
     if (workspaceB.status === 201 && workspaceB.json.id) workspaceIds.push(workspaceB.json.id);
     assert.equal(workspaceA.status, 201);
     assert.equal(workspaceB.status, 201);
+    assert.equal(workspaceA.json.industryCode, 'HEALTHCARE');
+    assert.equal(workspaceB.json.industryCode, 'HEALTHCARE');
+    const security = await request('/workspaces', 'POST', tokenB, {
+      organizationName: 'Security Fixture', unitName: 'Guard Operations',
+      industryCode: 'SECURITY',
+    });
+    if (security.status === 201 && security.json.id) workspaceIds.push(security.json.id);
+    assert.equal(security.status, 201);
+    assert.equal(security.json.industryCode, 'SECURITY');
+    const securityPersisted = await prisma.organization.findUnique({
+      where: { id: security.json.id }, include: { industryProfile: true },
+    });
+    assert.equal(securityPersisted.industryProfile.code, 'SECURITY');
+    const guardCategory = await request('/workspaces/' + security.json.id + '/job-categories', 'POST', tokenB, {
+      code: 'GUARD', displayName: 'Güvenlik görevlisi',
+    });
+    assert.equal(guardCategory.status, 201);
+    assert.equal(guardCategory.json.code, 'GUARD');
+    assert.equal((await request('/workspaces/' + security.json.id + '/job-categories','GET',tokenA)).status,403);
+    const guard = await request('/workspaces/' + security.json.id + '/employees','POST',tokenB, {
+      fullName:'Sentetik Güvenlik Personeli',jobCategoryId:guardCategory.json.id,fte:1,
+    });
+    assert.equal(guard.status,201);
+    assert.equal(guard.json.profession,null);
+    assert.equal(guard.json.jobCategory.code,'GUARD');
+    const foreignCategory = await request('/workspaces/' + workspaceA.json.id + '/employees','POST',tokenA,{
+      fullName:'Sentetik Çapraz Kategori',jobCategoryId:guardCategory.json.id,fte:1,
+    });
+    assert.equal(foreignCategory.status,400);
+    const importedCategory = await prisma.jobCategory.findFirst({
+      where:{id:guardCategory.json.id,organizationId:security.json.id},
+    });
+    assert.ok(importedCategory);
+    const securityTemplates = await request('/workspaces/' + security.json.id + '/rule-profiles/templates', 'GET', tokenB);
+    const healthcareTemplates = await request('/workspaces/' + workspaceA.json.id + '/rule-profiles/templates', 'GET', tokenA);
+    assert.equal(securityTemplates.status,200);
+    assert.equal(healthcareTemplates.status,200);
+    assert.deepEqual(securityTemplates.json.map(item => item.industryCode),['SECURITY']);
+    assert.deepEqual(healthcareTemplates.json.map(item => item.industryCode),['HEALTHCARE']);
+    assert.equal((await request('/workspaces/' + security.json.id + '/rule-profiles/templates','GET',tokenA)).status,403);
+    const wrongIndustry = await request('/workspaces/' + security.json.id + '/rule-profiles/versions','POST',tokenB,{
+      templateCode:'HEALTHCARE',templateVersion:1,expectedVersion:0,
+    });
+    assert.equal(wrongIndustry.status,400);
+    const firstProfile = await request('/workspaces/' + security.json.id + '/rule-profiles/versions','POST',tokenB,{
+      templateCode:'BALANCED',templateVersion:1,expectedVersion:0,
+    });
+    assert.equal(firstProfile.status,201);
+    assert.equal(firstProfile.json.version,1);
+    assert.match(firstProfile.json.checksum,/^[a-f0-9]{64}$/);
+    const stale = await request('/workspaces/' + security.json.id + '/rule-profiles/versions','POST',tokenB,{
+      templateCode:'BALANCED',templateVersion:1,expectedVersion:0,
+    });
+    assert.equal(stale.status,409);
+    const secondProfile = await request('/workspaces/' + security.json.id + '/rule-profiles/versions','POST',tokenB,{
+      templateCode:'BALANCED',templateVersion:1,expectedVersion:1,
+      overrides:{fairnessWeights:{night:45,weekend:25,holiday:20,preference:10}},
+    });
+    assert.equal(secondProfile.status,201);
+    assert.equal(secondProfile.json.version,2);
+    assert.notEqual(secondProfile.json.checksum,firstProfile.json.checksum);
+    const profileHistory=await request('/workspaces/' + security.json.id + '/rule-profiles/versions','GET',tokenB);
+    assert.equal(profileHistory.status,200);
+    assert.deepEqual(profileHistory.json.items.map(item=>item.version),[2,1]);
+    assert.equal((await request('/workspaces/' + security.json.id + '/rule-profiles','GET',tokenA)).status,403);
+    assert.equal((await prisma.ruleSetVersion.count({where:{organizationId:security.json.id}})),0);
+
+
+    const invalidIndustry = await request('/workspaces', 'POST', tokenA, {
+      organizationName: 'Invalid Fixture', unitName: 'Guard Operations',
+      industryCode: 'NOT_REGISTERED',
+    });
+    assert.equal(invalidIndustry.status, 403);
+    const conflict = await request('/workspaces', 'POST', tokenA, {
+      organizationName: 'Name A', hospitalName: 'Name B', unitName: 'Emergency',
+    });
+    assert.equal(conflict.status, 400);
+    assert.equal((await request('/workspaces/' + security.json.id, 'GET', tokenA)).status, 403);
+
     assert.notEqual(workspaceA.json.id, workspaceB.json.id);
     assert.equal(workspaceA.json.timezone, 'Europe/London');
     assert.equal(workspaceB.json.timezone, 'Asia/Dubai');
@@ -129,8 +208,10 @@ test('two self-service unit managers remain isolated and sessions can be revoked
     await prisma.auditEvent.deleteMany({ where: { aggregateId: { in: workspaceIds } } });
     await prisma.outboxEvent.deleteMany({ where: { aggregateId: { in: workspaceIds } } });
     await prisma.$transaction([
+      prisma.employee.deleteMany({ where: { organizationId: { in: workspaceIds } } }),
       prisma.workspaceMembership.deleteMany({ where: { organizationId: { in: workspaceIds } } }),
       prisma.session.deleteMany({ where: { user: { email: { in: [credsA.email, credsB.email] } } } }),
+      prisma.department.deleteMany({ where: { organizationId: { in: workspaceIds } } }),
       prisma.organization.deleteMany({ where: { id: { in: workspaceIds } } }),
       prisma.user.deleteMany({ where: { email: { in: [credsA.email, credsB.email] } } }),
       prisma.authRateLimitBucket.deleteMany({
@@ -183,6 +264,7 @@ test('workspace creation commits membership, audit and outbox atomically', async
     if (workspaceId) {
       await prisma.auditEvent.deleteMany({ where: { aggregateId: workspaceId } });
       await prisma.outboxEvent.deleteMany({ where: { aggregateId: workspaceId } });
+      await prisma.department.deleteMany({ where: { organizationId: workspaceId } });
       await prisma.organization.deleteMany({ where: { id: workspaceId } });
     }
     await prisma.user.deleteMany({ where: { email: creds.email } });

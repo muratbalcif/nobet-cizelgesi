@@ -107,7 +107,8 @@ enum GenerationJobStatus {
 model User {
   id              String                @id @default(uuid())
   email           String                @unique
-  passwordHash    String
+  passwordHash    String?
+  firebaseUid     String?               @unique
   emailVerifiedAt DateTime?
   createdAt       DateTime              @default(now())
   sessions        Session[]
@@ -188,6 +189,7 @@ model Organization {
   name                      String
   unitName                  String                     @default("Main Unit")
   timezone                  String                     @default("Europe/Istanbul")
+  industryProfileId         String?
   createdAt                 DateTime                   @default(now())
   departments               Department[]
   employees                 Employee[]
@@ -207,6 +209,11 @@ model Organization {
   ruleSet                   RuleSet?
   subscription              WorkspaceSubscription?
   usageCounters             BillingUsageCounter[]
+  jobCategories             JobCategory[]
+  ruleProfile               WorkspaceRuleProfile?
+  industryProfile           IndustryProfile?           @relation(fields: [industryProfileId], references: [id], onDelete: Restrict)
+
+  @@index([industryProfileId])
 }
 
 model AuditEvent {
@@ -268,7 +275,9 @@ model Employee {
   organizationId String
   departmentId   String?
   fullName       String
-  profession     Profession
+  profession     Profession?
+  jobCategoryId  String?
+  jobCategory    JobCategory?    @relation(fields: [jobCategoryId, organizationId], references: [id, organizationId], onDelete: Restrict)
   fte            Decimal         @default(1.00) @db.Decimal(4, 2)
   active         Boolean         @default(true)
   createdAt      DateTime        @default(now())
@@ -282,6 +291,7 @@ model Employee {
 
   @@unique([id, organizationId])
   @@index([organizationId, profession, active])
+  @@index([organizationId, jobCategoryId, active])
 }
 
 model EmployeeImportReceipt {
@@ -403,7 +413,9 @@ model ShiftNeedRule {
   dayType           ShiftNeedDayType
   weekday           Int?
   requiredCount     Int
-  profession        Profession
+  profession        Profession?
+  jobCategoryId     String?
+  jobCategory       JobCategory?     @relation(fields: [jobCategoryId, organizationId], references: [id, organizationId], onDelete: Restrict)
   requiredSkillCode String?
   active            Boolean          @default(true)
   createdAt         DateTime         @default(now())
@@ -413,6 +425,7 @@ model ShiftNeedRule {
 
   @@index([organizationId, active, dayType, weekday])
   @@index([organizationId, shiftTypeId, active])
+  @@index([organizationId, jobCategoryId, active])
 }
 
 model WorkspaceHoliday {
@@ -460,6 +473,8 @@ model ScheduleRevision {
   endDate              DateTime               @db.Date
   parentRevisionId     String?
   rulesetVersionId     String?
+  ruleProfileVersionId String?
+  ruleProfileVersion   RuleProfileVersion? @relation("RevisionRuleProfile", fields: [ruleProfileVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
   publishedAt          DateTime?
   createdAt            DateTime               @default(now())
   updatedAt            DateTime               @updatedAt
@@ -478,6 +493,7 @@ model ScheduleRevision {
   @@unique([id, scheduleId, organizationId])
   @@unique([scheduleId, revisionNumber])
   @@index([organizationId, scheduleId, status])
+  @@index([organizationId, ruleProfileVersionId])
 }
 
 model ShiftInstance {
@@ -491,6 +507,8 @@ model ShiftInstance {
   endsAt            DateTime
   requiredCount     Int
   requiredSkillCode String?
+  jobCategoryId     String?
+  jobCategory       JobCategory? @relation(fields: [jobCategoryId, organizationId], references: [id, organizationId], onDelete: Restrict)
   schedule          Schedule         @relation(fields: [scheduleId, organizationId], references: [id, organizationId])
   revision          ScheduleRevision @relation(fields: [revisionId, organizationId], references: [id, organizationId], onDelete: Cascade)
   shiftType         ShiftType        @relation(fields: [shiftTypeId, organizationId], references: [id, organizationId])
@@ -501,6 +519,7 @@ model ShiftInstance {
   @@unique([revisionId, logicalShiftId])
   @@index([organizationId, revisionId, startsAt])
   @@index([organizationId, startsAt])
+  @@index([organizationId, jobCategoryId])
 }
 
 model Assignment {
@@ -569,7 +588,10 @@ model SolverInputSnapshot {
   scheduleId            String
   revisionId            String
   sourceRevisionVersion Int
-  rulesetVersionId      String
+  rulesetVersionId      String?
+  contractVersion       String           @default("2.0") @db.VarChar(8)
+  ruleProfileVersionId  String?
+  ruleProfileChecksum   String?          @db.Char(64)
   snapshotHash          String           @db.Char(71)
   encryptionKeyId       String           @db.VarChar(64)
   nonce                 String           @db.Char(16)
@@ -579,11 +601,13 @@ model SolverInputSnapshot {
   expiresAt             DateTime
   organization          Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   revision              ScheduleRevision @relation(fields: [scheduleId, revisionId, organizationId], references: [scheduleId, id, organizationId], onDelete: Cascade)
-  ruleSetVersion        RuleSetVersion   @relation(fields: [rulesetVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  ruleSetVersion        RuleSetVersion?  @relation(fields: [rulesetVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  ruleProfileVersion    RuleProfileVersion? @relation("SnapshotRuleProfile", fields: [ruleProfileVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
 
   @@unique([id, organizationId])
   @@unique([jobId, organizationId])
   @@index([organizationId, revisionId, createdAt])
+  @@index([organizationId, ruleProfileVersionId])
   @@index([expiresAt])
 }
 
@@ -597,6 +621,8 @@ model GenerationJob {
   requestId             String?            @db.VarChar(128)
   sourceRevisionVersion Int
   snapshotHash          String             @db.Char(71)
+  contractVersion       String             @default("2.0") @db.VarChar(8)
+  ruleProfileVersionId  String?
   status                GenerationJobStatus @default(QUEUED)
   progress              Int                @default(0)
   attempts              Int                @default(0)
@@ -612,10 +638,12 @@ model GenerationJob {
   updatedAt             DateTime           @updatedAt
   organization          Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   revision              ScheduleRevision   @relation(fields: [scheduleId, revisionId, organizationId], references: [scheduleId, id, organizationId], onDelete: Cascade)
+  ruleProfileVersion    RuleProfileVersion? @relation("GenerationRuleProfile", fields: [ruleProfileVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
 
   @@unique([jobId, organizationId])
   @@unique([organizationId, idempotencyKey])
   @@index([organizationId, revisionId, createdAt])
+  @@index([organizationId, contractVersion])
   @@index([status, createdAt])
 }
 
@@ -673,4 +701,65 @@ model BillingWebhookReceipt {
 
   @@unique([provider, eventId])
   @@index([status, nextAttemptAt])
+}
+
+model IndustryProfile {
+  id            String         @id
+  code          String         @unique @db.VarChar(64)
+  displayName   String         @db.VarChar(120)
+  version       Int            @default(1)
+  active        Boolean        @default(true)
+  organizations Organization[]
+}
+
+model JobCategory {
+  id             String          @id @default(uuid())
+  organizationId String
+  code           String          @db.VarChar(64)
+  displayName    String          @db.VarChar(120)
+  active         Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employees      Employee[]
+  shiftNeedRules ShiftNeedRule[]
+  shiftInstances ShiftInstance[]
+
+  @@unique([organizationId, code])
+  @@unique([id, organizationId])
+  @@index([organizationId, active])
+}
+
+model WorkspaceRuleProfile {
+  id             String               @id @default(uuid())
+  organizationId String               @unique
+  currentVersion Int                  @default(0)
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  versions       RuleProfileVersion[]
+
+  @@unique([id, organizationId])
+}
+
+model RuleProfileVersion {
+  id              String                @id @default(uuid())
+  organizationId  String
+  profileId       String
+  version         Int
+  schemaVersion   Int                   @default(3)
+  industryCode    String                @db.VarChar(64)
+  templateCode    String                @db.VarChar(64)
+  templateVersion Int
+  templateHash    String                @db.Char(64)
+  checksum        String                @db.Char(64)
+  snapshot        Json
+  createdBy       String
+  createdAt       DateTime              @default(now())
+  profile         WorkspaceRuleProfile  @relation(fields: [profileId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  solverInputSnapshots SolverInputSnapshot[] @relation("SnapshotRuleProfile")
+  generationJobs GenerationJob[] @relation("GenerationRuleProfile")
+  scheduleRevisions ScheduleRevision[] @relation("RevisionRuleProfile")
+
+  @@unique([profileId, version])
+  @@unique([id, organizationId])
+  @@index([organizationId, createdAt])
 }

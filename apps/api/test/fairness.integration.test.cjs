@@ -39,6 +39,7 @@ test('fairness read is workspace-scoped and totals match calendar projection',as
   }finally{
     if(workspaceIds.length){
       await db.employee.deleteMany({where:{organizationId:{in:workspaceIds}}});
+      await db.department.deleteMany({where:{organizationId:{in:workspaceIds}}});
       await db.organization.deleteMany({where:{id:{in:workspaceIds}}});
     }
     await db.$disconnect();

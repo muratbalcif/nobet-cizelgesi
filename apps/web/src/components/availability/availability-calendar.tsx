@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { webApi } from '@/client/api';
 import { ApiProblemError } from '@/shared/api/api-error';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { LoadingState } from '@/components/ui/loading-state';
+import { FeedbackState } from '@/components/ui/feedback-state';
 import { EmployeePage } from '@/components/workforce/employee-types';
 import {
   AvailabilityEmployee,
@@ -55,6 +56,7 @@ export function AvailabilityCalendar({ workspaceId, canManage }: { workspaceId: 
   const [error, setError] = useState<ApiProblemError>();
   const [attempt, setAttempt] = useState(0);
   const [mutationError, setMutationError] = useState<string>();
+  const [successMessage, setSuccessMessage] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [recordKind, setRecordKind] = useState<EntryKind>('LEAVE');
   const [employeeId, setEmployeeId] = useState('');
@@ -66,6 +68,11 @@ export function AvailabilityCalendar({ workspaceId, canManage }: { workspaceId: 
   const [pendingId, setPendingId] = useState<string>();
   const [entryOpen, setEntryOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState('');
+  const returnFocusRef = useRef<HTMLButtonElement | null>(null);
+  const startDateInputRef = useRef<HTMLInputElement | null>(null);
+  const dialogRef = useRef<HTMLElement | null>(null);
+  const savingRef = useRef(false);
+  savingRef.current = saving;
 
   const range = useMemo(() => monthRange(year, month), [year, month]);
   const days = useMemo(() => calendarGridDays(year, month), [year, month]);
@@ -97,6 +104,37 @@ export function AvailabilityCalendar({ workspaceId, canManage }: { workspaceId: 
     return () => controller.abort();
   }, [workspaceId, range.from, range.to, canManage, attempt]);
 
+  useEffect(() => {
+    if (!entryOpen) {
+      if (returnFocusRef.current?.isConnected) returnFocusRef.current.focus();
+      returnFocusRef.current = null;
+      return;
+    }
+    startDateInputRef.current?.focus();
+    function keepDialogKeyboardAccess(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        if (!savingRef.current) setEntryOpen(false);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), input:not(:disabled), select:not(:disabled), [href], [tabindex]:not([tabindex="-1"])',
+      );
+      if (!focusable?.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    document.addEventListener('keydown', keepDialogKeyboardAccess);
+    return () => document.removeEventListener('keydown', keepDialogKeyboardAccess);
+  }, [entryOpen]);
+
   function moveMonth(delta: number) {
     const next = new Date(Date.UTC(year, month + delta, 1));
     setYear(next.getUTCFullYear());
@@ -105,6 +143,7 @@ export function AvailabilityCalendar({ workspaceId, canManage }: { workspaceId: 
 
   function openEntry(day: Date) {
     if (!canManage) return;
+    returnFocusRef.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
     const selected = day.toISOString().slice(0, 10);
     if (day.getUTCFullYear() !== year || day.getUTCMonth() !== month) {
       setYear(day.getUTCFullYear());
@@ -116,6 +155,7 @@ export function AvailabilityCalendar({ workspaceId, canManage }: { workspaceId: 
     setRecordKind('LEAVE');
     setLeaveType('ANNUAL');
     setMutationError(undefined);
+    setSuccessMessage(undefined);
     setEntryOpen(true);
   }
 
@@ -147,6 +187,7 @@ export function AvailabilityCalendar({ workspaceId, canManage }: { workspaceId: 
       setStartsOn('');
       setEndsOn('');
       setEntryOpen(false);
+      setSuccessMessage('Kayıt başarıyla eklendi. İzin talepleri onay bekler; uygunluk kayıtları takvimde gösterilir.');
       reload();
     } catch (cause) {
       setMutationError(availabilityErrorMessage(cause));
@@ -186,6 +227,7 @@ export function AvailabilityCalendar({ workspaceId, canManage }: { workspaceId: 
 
     {error && leaves ? <ErrorState message="Takvim yenilenemedi. Gösterilen kayıtlar son başarılı yüklemedendir." correlationId={error.correlationId} onRetry={reload} /> : null}
     {mutationError ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{mutationError}</p> : null}
+    {successMessage ? <FeedbackState kind="success" message={successMessage} /> : null}
 
     {canManage ? <p className="text-sm text-slate-600">Kayıt eklemek için takvimde bir tarih seçin. Başlangıç ve bitiş tarihi otomatik doldurulur.</p> : null}
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
@@ -205,7 +247,7 @@ export function AvailabilityCalendar({ workspaceId, canManage }: { workspaceId: 
     </div>
 
     {canManage && entryOpen ? <div role="presentation" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-3 sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) closeEntry(); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="new-availability-title" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
+      <section ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="new-availability-title" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
       <div className="mb-4 flex items-start justify-between gap-3">
         <div><h2 id="new-availability-title" className="text-xl font-semibold text-slate-950">İzin veya mazeret ekle</h2><p className="mt-1 text-sm text-slate-600">Seçilen gün: {selectedDate ? localDate(`${selectedDate}T00:00:00.000Z`) : '—'}</p></div>
         <button type="button" aria-label="Pencereyi kapat" disabled={saving} onClick={closeEntry} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">Kapat</button>
@@ -232,7 +274,7 @@ export function AvailabilityCalendar({ workspaceId, canManage }: { workspaceId: 
           </label>
         </> : null}
         <label className="text-sm font-medium text-slate-700">Başlangıç tarihi
-          <input aria-label="Başlangıç tarihi" required type="date" value={startsOn} onChange={(event) => setStartsOn(event.target.value)} className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-300 px-3" />
+          <input ref={startDateInputRef} aria-label="Başlangıç tarihi" required type="date" value={startsOn} onChange={(event) => setStartsOn(event.target.value)} className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-300 px-3" />
         </label>
         <label className="text-sm font-medium text-slate-700">Bitiş tarihi
           <input aria-label="Bitiş tarihi" required type="date" value={endsOn} onChange={(event) => setEndsOn(event.target.value)} className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-300 px-3" />
@@ -244,7 +286,7 @@ export function AvailabilityCalendar({ workspaceId, canManage }: { workspaceId: 
     </div> : !canManage ? <p className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">Salt okunur görünüm. İzin veya uygunluk kaydı eklemek ve izinleri karara bağlamak için birim yöneticisine başvurun.</p> : null}
 
     {leaveRows.length === 0 && availabilityRows.length === 0 ? <EmptyState title="Bu ay için kayıt yok" description="İzin, uygun olunmayan gün veya vardiya tercihi eklendiğinde takvimde görünür." /> : <div className="grid gap-6 lg:grid-cols-2">
-      <section aria-labelledby="leave-list-title" className="space-y-3"><h2 id="leave-list-title" className="text-lg font-semibold text-slate-950">İzin talepleri</h2>{leaveRows.map((leave) => <article key={leave.id} className="rounded-xl border border-slate-200 bg-white p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-semibold text-slate-900">{leave.employee.fullName} · {leaveTypeLabel(leave.leaveType)}</h3><p className="mt-1 text-sm text-slate-600">{localDate(leave.startsAt)} – {localDate(new Date(new Date(leave.endsAt).getTime() - 1).toISOString())}</p></div><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${leave.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-800' : leave.status === 'REJECTED' ? 'bg-slate-100 text-slate-700' : 'bg-amber-50 text-amber-900'}`}>{leaveStatusLabel(leave.status)}</span></div>
+      <section aria-labelledby="leave-list-title" className="space-y-3"><h2 id="leave-list-title" className="text-lg font-semibold text-slate-950">İzin talepleri</h2>{leaveRows.map((leave) => <article key={leave.id} className="rounded-xl border border-slate-200 bg-white p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-semibold text-slate-900">{leave.employee.fullName} · {leaveTypeLabel(leave.leaveType)}</h3><p className="mt-1 text-sm text-slate-600">{localDate(leave.startsAt)} – {localDate(new Date(new Date(leave.endsAt).getTime() - 1).toISOString())}</p></div>{leave.status === 'REQUESTED' ? <FeedbackState kind="pending" message={leaveStatusLabel(leave.status)} compact /> : <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${leave.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>{leaveStatusLabel(leave.status)}</span>}</div>
         {canManage && leave.status === 'REQUESTED' ? <div className="mt-4 flex flex-wrap gap-2"><button type="button" onClick={() => void decideLeave(leave, 'APPROVED')} disabled={pendingId === leave.id} className="min-h-10 rounded-lg bg-teal-800 px-4 text-sm font-semibold text-white">İzni onayla</button><button type="button" onClick={() => void decideLeave(leave, 'REJECTED')} disabled={pendingId === leave.id} className="min-h-10 rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-800">Reddet</button></div> : null}</article>)}</section>
       <section aria-labelledby="availability-list-title" className="space-y-3"><h2 id="availability-list-title" className="text-lg font-semibold text-slate-950">Uygunluk kayıtları</h2>{availabilityRows.map((record) => <article key={record.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4"><div><h3 className="font-semibold text-slate-900">{record.employee.fullName} · {record.kind === 'UNAVAILABLE' ? 'Nöbet tutamaz' : `${record.preferenceCode} tercihi (${record.weight}/5)`}</h3><p className="mt-1 text-sm text-slate-600">{localDate(record.startsAt)} – {localDate(new Date(new Date(record.endsAt).getTime() - 1).toISOString())}</p></div>{canManage ? <button type="button" onClick={() => void removeAvailability(record)} disabled={pendingId === record.id} className="min-h-10 rounded-lg border border-rose-300 px-3 text-sm font-semibold text-rose-800">Kaydı kaldır</button> : null}</article>)}</section>
     </div>}

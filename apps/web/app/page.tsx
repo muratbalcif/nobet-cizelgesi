@@ -17,7 +17,7 @@ export default function HomePage() {
         <div>
           <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-teal-100 bg-white px-3 py-1.5 text-xs font-semibold text-teal-800 shadow-sm">
             <span aria-hidden="true" className="size-2 rounded-full bg-teal-500" />
-            Birim sorumluları için planlama alanı
+            Kurumlar ve ekipler için planlama
           </div>
           <h1 className="max-w-2xl text-4xl font-semibold leading-[1.12] tracking-tight text-slate-900 sm:text-5xl lg:text-6xl">
             Ekibinizin nöbet planı, <span className="text-teal-800">biriminizin kontrolünde.</span>
@@ -27,9 +27,9 @@ export default function HomePage() {
           </p>
           <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:items-center">
             <Link href="/register" className="inline-flex min-h-12 items-center justify-center rounded-xl bg-teal-800 px-6 text-sm font-semibold text-white shadow-lg shadow-teal-900/10 transition hover:bg-teal-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800">
-              Birimimi oluşturmaya başla <span aria-hidden="true" className="ml-2">→</span>
+              Çalışma alanımı oluştur <span aria-hidden="true" className="ml-2">→</span>
             </Link>
-            <p className="text-center text-xs leading-5 text-slate-500 sm:px-2 sm:text-left">Hastane yöneticisi daveti gerekmez.</p>
+            <p className="text-center text-xs leading-5 text-slate-500 sm:px-2 sm:text-left">Kurum yöneticisi daveti gerekmez.</p>
           </div>
           <div className="mt-12 flex flex-wrap gap-x-6 gap-y-3 border-t border-slate-200 pt-6 text-xs font-medium text-slate-500">
             <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="text-teal-700">✓</span> Biriminize özel çalışma alanı</span>
@@ -44,8 +44,8 @@ export default function HomePage() {
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.14em] text-teal-800">Çalışma alanınız</p>
-                  <p className="mt-2 text-lg font-semibold text-slate-900 sm:text-xl">Acil Servis</p>
-                  <p className="mt-1 text-sm text-slate-500">Örnek Hastane</p>
+                  <p className="mt-2 text-lg font-semibold text-slate-900 sm:text-xl">Operasyon Birimi</p>
+                  <p className="mt-1 text-sm text-slate-500">Örnek Kurum</p>
                 </div>
                 <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">Birim sahibi</span>
               </div>
@@ -70,7 +70,7 @@ export default function HomePage() {
       </section>
 
       <footer className="mx-auto flex max-w-7xl flex-col gap-2 border-t border-slate-200 py-5 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
-        <span>Nöbet Çizelgesi · Sağlık birimleri için planlama</span>
+        <span>Nöbet Çizelgesi · Her sektöre uygun nöbet ve vardiya planlama</span>
         <span>Uygulama içi yayımlama, kurum onay sürecinden ayrıdır.</span>
       </footer>
     </main>

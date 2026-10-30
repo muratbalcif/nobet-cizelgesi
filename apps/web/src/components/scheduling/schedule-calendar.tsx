@@ -354,7 +354,7 @@ function CalendarShiftCard({ item, timezone, editable, previewLabel, onDropEmplo
     {item.assignments.map((assignment) => <p key={assignment.employeeId} draggable={canAcceptDrop} onDragStart={canAcceptDrop ? (event) => onDragAssignment(event, assignment.employeeId) : undefined}
       className={`mt-1 truncate text-slate-700 ${canAcceptDrop ? 'cursor-grab active:cursor-grabbing' : ''}`} title={`${assignment.fullName}, ${professionLabel(assignment.profession)}`}>{assignment.fullName}</p>)}
     {previewLabel ? <p className="mt-1 rounded bg-sky-100 px-1 py-1 font-semibold text-sky-950" aria-label="Atama önizlemesi">{previewLabel}</p> : null}
-    {item.openCount > 0 ? <p className="mt-1 rounded bg-rose-50 px-1 py-1 font-semibold text-rose-800">Açık kadro: {item.openCount}</p> : null}
+    {item.openCount > 0 ? <p className="mt-1 rounded bg-rose-50 px-1 py-1 font-semibold text-rose-800">{item.openCount} kişi eksik</p> : null}
     {item.warningCodes.includes('UNVERIFIED_EXTERNAL') ? <p title="UNVERIFIED_EXTERNAL: Kaynak birimden doğrulama yapılmadı." className="mt-1 break-words rounded bg-amber-50 px-1 py-1 font-semibold text-amber-900">{verificationStatusLabel('UNVERIFIED_EXTERNAL')}</p> : null}
   </article>;
 }

@@ -94,6 +94,7 @@ after(async () => {
     await prisma.auditEvent.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.outboxEvent.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.workspaceMembership.deleteMany({ where: { organizationId: { in: workspaceIds } } });
+    await prisma.department.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.organization.deleteMany({ where: { id: { in: workspaceIds } } });
   }
   if (userIds.length) await prisma.user.deleteMany({ where: { id: { in: userIds } } });
@@ -178,13 +179,20 @@ test('published schedule revision stays immutable, forks into a new revision and
   await prisma.scheduleRevision.update({ where: { id: currentDataRevision.id }, data: { rulesetVersionId: ruleVersion.id } });
   assert.equal((await request(`/workspaces/${workspaceId}/schedules/${currentDataSchedule.json.id}/revisions/${currentDataRevision.id}/transitions`,
     'POST', ownerToken, { expectedVersion: 1, status: 'READY' })).status, 201);
+  const publishedBeforeRejectedUpdate = await prisma.schedule.findUniqueOrThrow({
+    where: { id_organizationId: { id: currentDataSchedule.json.id, organizationId: workspaceId } },
+    select: { currentPublishedRevisionId: true },
+  });
   await prisma.leaveRequest.create({ data: { organizationId: workspaceId, employeeId: secondEmployee.id,
     startsAt: new Date('2026-11-02T10:00:00Z'), endsAt: new Date('2026-11-02T12:00:00Z'), status: 'APPROVED' } });
   const stalePublish = await request(`/workspaces/${workspaceId}/schedules/${currentDataSchedule.json.id}/revisions/${currentDataRevision.id}/publish`,
     'POST', ownerToken, { expectedVersion: 2, idempotencyKey: randomUUID() });
   assert.equal(stalePublish.status, 409, 'a newly approved overlapping leave blocks publication');
   assert.equal((await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: currentDataRevision.id } })).status, 'READY');
-  assert.equal((await prisma.schedule.findUniqueOrThrow({ where: { id: currentDataSchedule.json.id } })).currentPublishedRevisionId, null);
+  assert.equal((await prisma.schedule.findUniqueOrThrow({
+    where: { id_organizationId: { id: currentDataSchedule.json.id, organizationId: workspaceId } },
+    select: { currentPublishedRevisionId: true },
+  })).currentPublishedRevisionId, publishedBeforeRejectedUpdate.currentPublishedRevisionId);
   await prisma.leaveRequest.updateMany({ where: { organizationId: workspaceId, employeeId: secondEmployee.id }, data: { status: 'REJECTED' } });
   const externalPerson = await prisma.externalPerson.create({ data: { organizationId: workspaceId, displayName: 'Unverified synthetic cover' } });
   await prisma.temporaryStaffingRequest.create({ data: { organizationId: workspaceId, externalPersonId: externalPerson.id,
@@ -215,7 +223,7 @@ test('published schedule revision stays immutable, forks into a new revision and
   await assert.rejects(failingPersistence.publishRevision(workspaceId, rollbackSchedule.json.id, rollbackRevision.id, 2,
     randomUUID(), { actorId: owner.id, correlationId: randomUUID(), requestId: randomUUID(), eventId: randomUUID() }), /SIMULATED_AUDIT_FAILURE/u);
   assert.equal((await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: rollbackRevision.id } })).status, 'READY');
-  assert.equal((await prisma.schedule.findUniqueOrThrow({ where: { id: rollbackSchedule.json.id } })).currentPublishedRevisionId, null);
+  assert.equal((await prisma.schedule.findUniqueOrThrow({ where: { id_organizationId: { id: rollbackSchedule.json.id, organizationId: workspaceId } } })).currentPublishedRevisionId, first.id);
   assert.equal(await prisma.auditEvent.count({ where: { organizationId: workspaceId, aggregateId: rollbackRevision.id, action: 'schedule.revision.published' } }), 0);
   assert.equal(await prisma.outboxEvent.count({ where: { organizationId: workspaceId, aggregateId: rollbackRevision.id, eventType: 'schedule.revision.published' } }), 0);
   const publishedBefore = await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: first.id }, include: { shifts: { include: { assignments: true } } } });
@@ -225,7 +233,7 @@ test('published schedule revision stays immutable, forks into a new revision and
   const fork = await request(`/workspaces/${workspaceId}/schedules/${scheduleId}/revisions`, 'POST', ownerToken, { sourceRevisionId: first.id, expectedVersion: 3 });
   assert.equal(fork.status, 201);
   assert.equal(fork.json.status, 'DRAFT');
-  assert.equal(fork.json.revisionNumber, 2);
+  assert.equal(fork.json.revisionNumber, 4);
   assert.equal(fork.json.parentRevisionId, first.id);
   assert.equal(fork.json.shifts.length, 1);
   assert.equal(fork.json.shifts[0].logicalShiftId, publishedBefore.shifts[0].logicalShiftId);
@@ -233,10 +241,10 @@ test('published schedule revision stays immutable, forks into a new revision and
   assert.equal(fork.json.shifts[0].assignments.length, 1);
   assert.equal(fork.json.shifts[0].assignments[0].revisionId, fork.json.id);
   const newestPage = await request(`/workspaces/${workspaceId}/schedules/${scheduleId}/revisions?page=1&pageSize=1`, 'GET', ownerToken);
-  const olderPage = await request(`/workspaces/${workspaceId}/schedules/${scheduleId}/revisions?page=2&pageSize=1`, 'GET', ownerToken);
+  const olderPage = await request(`/workspaces/${workspaceId}/schedules/${scheduleId}/revisions?page=4&pageSize=1`, 'GET', ownerToken);
   assert.deepEqual(newestPage.json.items.map(({ id }) => id), [fork.json.id]);
   assert.deepEqual(olderPage.json.items.map(({ id }) => id), [first.id]);
-  assert.deepEqual(newestPage.json.pagination, { page: 1, pageSize: 1, totalItems: 2, totalPages: 2 });
+  assert.deepEqual(newestPage.json.pagination, { page: 1, pageSize: 1, totalItems: 4, totalPages: 4 });
   assert.deepEqual({
     createdBy: olderPage.json.items[0].createdBy,
     updatedBy: olderPage.json.items[0].updatedBy,
@@ -315,7 +323,7 @@ test('published schedule revision stays immutable, forks into a new revision and
   assert.equal((await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: fork.json.id } })).version, 4);
   assert.equal((await request(`/workspaces/${workspaceId}/schedules/${scheduleId}`, 'GET', foreignToken)).status, 403);
   assert.equal((await request(`/workspaces/${foreignWorkspaceId}/schedules/${scheduleId}`, 'GET', ownerToken)).status, 403);
-  assert.equal(await prisma.scheduleRevision.count({ where: { scheduleId } }), 2);
+  assert.equal(await prisma.scheduleRevision.count({ where: { scheduleId } }), 4);
   assert.ok(await prisma.auditEvent.count({ where: { organizationId: workspaceId, action: { startsWith: 'schedule.' } } }) >= 5);
 });
 
@@ -603,6 +611,7 @@ test('assignment edits materialize only current verified solver output and keep 
 
   const warningTarget = await createSchedule('Warning solver roster');
   await createJob(warningTarget, [{ shiftId: warningTarget.shiftId, employeeId: employeeOne.id }], true);
+  const revisionsBeforeRejectedFork = await prisma.scheduleRevision.count({ where: { scheduleId: warningTarget.scheduleId } });
   await assert.rejects(persistence.changeAssignments(workspaceId, warningTarget.scheduleId, warningTarget.revisionId, {
     expectedVersion: 3, operation: 'ASSIGN', shiftId: warningTarget.shiftId, employeeId: employeeTwo.id,
   }, { ...audit, eventId: randomUUID() }), (error) => hasApiCode(error, 'SCHEDULE_UNVERIFIED_EXTERNAL_EDIT_LOCKED'));
@@ -614,6 +623,6 @@ test('assignment edits materialize only current verified solver output and keep 
   }, { ...audit, eventId: randomUUID() }), (error) => hasApiCode(error, 'SCHEDULE_REVISION_IMMUTABLE'));
   await assert.rejects(persistence.forkPublishedRevision(workspaceId, warningTarget.scheduleId, warningTarget.revisionId, 4, { ...audit, eventId: randomUUID() }),
     (error) => hasApiCode(error, 'SCHEDULE_UNVERIFIED_EXTERNAL_EDIT_LOCKED'));
-  assert.equal(await prisma.scheduleRevision.count({ where: { scheduleId: warningTarget.scheduleId } }), 1);
+  assert.equal(await prisma.scheduleRevision.count({ where: { scheduleId: warningTarget.scheduleId } }), revisionsBeforeRejectedFork);
   assert.equal((await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: warningTarget.revisionId } })).version, 4);
 });

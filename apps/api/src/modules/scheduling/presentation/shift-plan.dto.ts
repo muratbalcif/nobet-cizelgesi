@@ -58,8 +58,13 @@ export class CreateShiftNeedRuleDto {
   @Max(99)
   requiredCount!: number;
 
+  @IsOptional()
   @IsIn(professions)
-  profession!: typeof professions[number];
+  profession?: typeof professions[number];
+
+  @IsOptional()
+  @IsUUID('4')
+  jobCategoryId?: string;
 
   @IsOptional()
   @IsString()

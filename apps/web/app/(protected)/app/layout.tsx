@@ -14,9 +14,9 @@ function ProtectedShell({ children }: { children: React.ReactNode }) {
   if (status === 'error') return <main className="mx-auto max-w-3xl px-5 py-16"><ErrorState message="Çalışma alanlarına ulaşılamıyor. Bağlantıyı kontrol edip tekrar deneyin." correlationId={error?.correlationId} onRetry={() => void refreshSession()} /></main>;
   return <>
     <header className="border-b border-slate-200 bg-white">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
+      <div className="mx-auto flex max-w-7xl min-w-0 flex-col gap-3 px-5 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4 sm:px-8">
         <Link href="/app" className="text-lg font-semibold tracking-tight text-slate-950">Nöbet <span className="text-teal-800">Çizelgesi</span></Link>
-        <div className="flex items-center gap-3"><WorkspaceSwitcher workspaces={workspaces} value={activeWorkspaceId} onChange={setActiveWorkspace} /><LogoutButton /></div>
+        <div className="flex min-w-0 items-center gap-3"><WorkspaceSwitcher workspaces={workspaces} value={activeWorkspaceId} onChange={setActiveWorkspace} /><LogoutButton /></div>
       </div>
       <nav aria-label="Birim bölümleri" className="mx-auto flex max-w-7xl gap-2 overflow-x-auto px-5 pb-3 sm:px-8">
         <Link href="/app" className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Genel bakış</Link>

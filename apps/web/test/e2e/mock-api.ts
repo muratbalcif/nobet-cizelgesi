@@ -6,6 +6,7 @@ interface Workspace {
   name: string;
   unitName: string;
   timezone: string;
+  industryCode: string;
   role: 'OWNER' | 'SCHEDULER' | 'VIEWER';
 }
 
@@ -28,7 +29,9 @@ const failedCalendarRequests = new Set<string>();
 interface Employee {
   id: string;
   fullName: string;
-  profession: 'DOCTOR' | 'NURSE' | 'MIDWIFE' | 'TECHNICIAN' | 'OTHER';
+  profession: 'DOCTOR' | 'NURSE' | 'MIDWIFE' | 'TECHNICIAN' | 'OTHER' | null;
+  jobCategoryId?: string | null;
+  jobCategory?: { code: string; displayName: string } | null;
   fte: string;
   active: boolean;
   skills: string[];
@@ -36,7 +39,13 @@ interface Employee {
   createdAt: string;
   updatedAt: string;
 }
+function employeeProfessionLabel(employee: Employee): string {
+  return employee.jobCategory?.displayName ?? employee.profession ?? 'Belirtilmemiş';
+}
 const employeesByWorkspace = new Map<string, Employee[]>();
+const jobCategoriesByWorkspace = new Map<string, Array<{ id: string; code: string; displayName: string; active: boolean }>>();
+const ruleProfilesByWorkspace = new Map<string, Array<{id:string;version:number;templateCode:string;checksum:string;snapshot:Record<string,unknown>;createdAt:string}>>();
+
 interface MockLeave {
   id: string;
   employeeId: string;
@@ -192,6 +201,11 @@ const server = createServer(async (request, response) => {
     response.writeHead(202).end(JSON.stringify({ message: 'E-postanı doğrulamak için bağlantı gönderdik.' }));
     return;
   }
+  if (url.pathname === '/v1/auth/resend-verification' && request.method === 'POST') {
+    // Never reveal whether a matching account exists.
+    response.writeHead(202).end(JSON.stringify({message:'If the account needs verification, an email will be sent.'}));
+    return;
+  }
   if (url.pathname === '/v1/auth/verify-email' && request.method === 'POST') {
     const email = [...pendingVerification].find(([, token]) => token === body.token)?.[0];
     if (!email) {
@@ -246,6 +260,23 @@ const server = createServer(async (request, response) => {
     response.writeHead(200).end(JSON.stringify(workspaces.get(session.accessToken) ?? []));
     return;
   }
+  if (url.pathname === '/v1/workspaces/industries' && request.method === 'GET') {
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
+    const session = sessionsByAccess.get(token);
+    if (!session || session.accessExpiresAt.getTime() <= Date.now()) {
+      response.writeHead(401).end(JSON.stringify({ status: 401, code: 'AUTH_REQUIRED' }));
+      return;
+    }
+    response.writeHead(200).end(JSON.stringify([
+      { code: 'HEALTHCARE', displayName: 'Sağlık' },
+      { code: 'SECURITY', displayName: 'Güvenlik' },
+      { code: 'PUBLIC_SERVICES', displayName: 'Kamu ve belediye' },
+      { code: 'MANUFACTURING', displayName: 'Üretim ve sanayi' },
+      { code: 'RETAIL_SERVICES', displayName: 'Hizmet ve perakende' },
+      { code: 'CUSTOM', displayName: 'Diğer' },
+    ]));
+    return;
+  }
   if (url.pathname === '/v1/workspaces' && request.method === 'POST') {
     const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
     const session = sessionsByAccess.get(token);
@@ -256,11 +287,20 @@ const server = createServer(async (request, response) => {
     const userWorkspaces = workspaces.get(session.accessToken) ?? [];
     const workspace: Workspace = {
       id: randomUUID(),
-      name: String(body.hospitalName ?? ''),
+      name: String(body.organizationName ?? body.hospitalName ?? ''),
+      industryCode: String(body.industryCode ?? 'HEALTHCARE'),
       unitName: String(body.unitName ?? ''),
       timezone: String(body.timezone ?? 'Europe/Istanbul'),
       role: body.unitName === 'İkinci Birim' ? 'VIEWER' : body.unitName === 'E2E Scheduler Birimi' ? 'SCHEDULER' : 'OWNER',
     };
+    jobCategoriesByWorkspace.set(workspace.id, workspace.industryCode === 'HEALTHCARE'
+      ? [
+        {id:randomUUID(),code:'DOCTOR',displayName:'Doktor',active:true},
+        {id:randomUUID(),code:'NURSE',displayName:'Hemşire',active:true},
+        {id:randomUUID(),code:'MIDWIFE',displayName:'Ebe',active:true},
+        {id:randomUUID(),code:'TECHNICIAN',displayName:'Teknisyen',active:true},
+        {id:randomUUID(),code:'OTHER',displayName:'Diğer sağlık personeli',active:true},
+      ] : []);
     userWorkspaces.push(workspace);
     workspaces.set(session.accessToken, userWorkspaces);
     dashboards.set(workspace.id, {
@@ -365,6 +405,76 @@ const server = createServer(async (request, response) => {
       row.localDate.startsWith('2026-11-') || (workspace.unitName === 'Acil Servis' && row.localDate.startsWith('2026-10-'))));
     response.writeHead(201).end(JSON.stringify(workspace));
     return;
+  }
+  const categoryMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/job-categories$/);
+  if (categoryMatch && ['GET','POST'].includes(request.method ?? '')) {
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
+    const session = sessionsByAccess.get(token);
+    if (!session || session.accessExpiresAt.getTime() <= Date.now()) {
+      response.writeHead(401).end(JSON.stringify({status:401,code:'AUTH_REQUIRED'}));
+      return;
+    }
+    const workspace = (workspaces.get(token) ?? []).find(row => row.id === categoryMatch[1]);
+    if (!workspace || workspace.role === 'VIEWER') {
+      response.writeHead(403).end(JSON.stringify({status:403,code:'WORKSPACE_ACCESS_DENIED'}));
+      return;
+    }
+    const current = jobCategoriesByWorkspace.get(workspace.id) ?? [];
+    if (request.method === 'GET') {
+      response.writeHead(200).end(JSON.stringify(current));
+      return;
+    }
+    const code = String(body.code ?? '').trim().toUpperCase();
+    const displayName = String(body.displayName ?? '').trim();
+    if (!/^[A-Z][A-Z0-9_]{1,63}$/.test(code) || displayName.length < 2) {
+      response.writeHead(400).end(JSON.stringify({status:400,code:'JOB_CATEGORY_INVALID'}));
+      return;
+    }
+    if (current.some(row => row.code === code)) {
+      response.writeHead(409).end(JSON.stringify({status:409,code:'JOB_CATEGORY_EXISTS'}));
+      return;
+    }
+    const created = {id:randomUUID(),code,displayName,active:true};
+    jobCategoriesByWorkspace.set(workspace.id,[...current,created]);
+    response.writeHead(201).end(JSON.stringify(created));
+    return;
+  }
+  const ruleProfileMatch=url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/rule-profiles(?:\/(templates|versions))?$/);
+  if(ruleProfileMatch && ['GET','POST'].includes(request.method??'')) {
+    const token=request.headers.authorization?.replace(/^Bearer\s+/i,'')??'';
+    const session=sessionsByAccess.get(token);
+    if(!session || session.accessExpiresAt.getTime()<=Date.now()) {
+      response.writeHead(401).end(JSON.stringify({status:401,code:'AUTH_REQUIRED'}));return;
+    }
+    const workspace=(workspaces.get(token)??[]).find(item=>item.id===ruleProfileMatch[1]);
+    if(!workspace) {response.writeHead(403).end(JSON.stringify({status:403,code:'WORKSPACE_ACCESS_DENIED'}));return;}
+    const history=ruleProfilesByWorkspace.get(workspace.id)??[];
+    const snapshot={schemaVersion:3,minimumRestMinutes:660,maximumWorkMinutesPerRolling7Days:2880,
+      maximumConsecutiveShiftDays:6,fairnessWeights:{night:35,weekend:35,holiday:20,preference:10},
+      requiredQualifications:[]};
+    if(ruleProfileMatch[2]==='templates' && request.method==='GET') {
+      response.writeHead(200).end(JSON.stringify([{code:'BALANCED',version:1,industryCode:workspace.industryCode,
+        label:'Dengeli vardiya',description:'Sentetik örnek şablon',checksum:'a'.repeat(64),snapshot}]));
+      return;
+    }
+    if(request.method==='GET') {
+      response.writeHead(200).end(JSON.stringify(ruleProfileMatch[2]==='versions' ? {items:[...history].reverse()} : {current:history.at(-1)??null}));
+      return;
+    }
+    if(workspace.role==='VIEWER' || ruleProfileMatch[2]!=='versions') {
+      response.writeHead(403).end(JSON.stringify({status:403,code:'WORKSPACE_ACCESS_DENIED'}));return;
+    }
+    if(body.expectedVersion!==undefined && body.expectedVersion!==history.length) {
+      response.writeHead(409).end(JSON.stringify({status:409,code:'RULE_PROFILE_VERSION_CONFLICT'}));return;
+    }
+    if(body.templateCode!=='BALANCED' || body.templateVersion!==1) {
+      response.writeHead(400).end(JSON.stringify({status:400,code:'RULE_TEMPLATE_NOT_AVAILABLE_FOR_SECTOR'}));return;
+    }
+    const overrides=(body.overrides??{}) as Record<string,unknown>;
+    const saved={id:randomUUID(),version:history.length+1,templateCode:'BALANCED',checksum:'b'.repeat(64),
+      snapshot:{...snapshot,...overrides},createdAt:new Date().toISOString()};
+    ruleProfilesByWorkspace.set(workspace.id,[...history,saved]);
+    response.writeHead(201).end(JSON.stringify(saved));return;
   }
   const billingMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/billing$/);
   if (billingMatch && request.method === 'GET') {
@@ -504,7 +614,7 @@ const server = createServer(async (request, response) => {
         }
         source.assignments.splice(sourceIndex, 1);
         source.assignedCount = source.assignments.length; source.openCount = Math.max(0, source.requiredCount - source.assignedCount);
-        target.assignments.push({ employeeId: employee.id, fullName: employee.fullName, profession: employee.profession, source: 'MANUAL', departmentName: workspace.unitName, skills: employee.skills, verificationStatus: 'VERIFIED' });
+        target.assignments.push({ employeeId: employee.id, fullName: employee.fullName, profession: employeeProfessionLabel(employee), source: 'MANUAL', departmentName: workspace.unitName, skills: employee.skills, verificationStatus: 'VERIFIED' });
         for (const item of rows.filter((row) => row.scheduleId === scheduleId && row.revisionId === revisionId)) {
           item.revisionVersion += 1; item.revisionStatus = 'DRAFT';
         }
@@ -513,7 +623,7 @@ const server = createServer(async (request, response) => {
         if (body.operation !== 'REMOVE') {
           const employee = (employeesByWorkspace.get(workspaceId) ?? []).find(({ id }) => id === (body.operation === 'REPLACE' ? body.replacementEmployeeId : body.employeeId));
           if (!employee) { response.writeHead(404).end(JSON.stringify({ status: 404, code: 'EMPLOYEE_NOT_FOUND' })); return; }
-          target.assignments.push({ employeeId: employee.id, fullName: employee.fullName, profession: employee.profession, source: 'MANUAL', departmentName: workspace.unitName, skills: employee.skills, verificationStatus: 'VERIFIED' });
+          target.assignments.push({ employeeId: employee.id, fullName: employee.fullName, profession: employeeProfessionLabel(employee), source: 'MANUAL', departmentName: workspace.unitName, skills: employee.skills, verificationStatus: 'VERIFIED' });
         }
       }
       target.assignedCount = target.assignments.length;
@@ -869,7 +979,7 @@ const server = createServer(async (request, response) => {
           items.push({ localDate, timezone: workspace.timezone, isHoliday, ruleId: item.id, shiftType: item.shiftType, requiredCount: item.requiredCount, profession: item.profession, requiredSkillCode: item.requiredSkillCode, dayType: item.dayType });
         }
       }
-      items.sort((left, right) => left.localDate.localeCompare(right.localDate) || left.shiftType.startMinute - right.shiftType.startMinute || left.profession.localeCompare(right.profession));
+      items.sort((left, right) => left.localDate.localeCompare(right.localDate) || left.shiftType.startMinute - right.shiftType.startMinute || (left.profession ?? '').localeCompare(right.profession ?? ''));
       response.writeHead(200).end(JSON.stringify({ from, to, timezone: workspace.timezone, items }));
       return;
     }
@@ -1021,7 +1131,8 @@ const server = createServer(async (request, response) => {
       const employee: Employee = {
         id: randomUUID(),
         fullName: String(body.fullName ?? ''),
-        profession: body.profession as Employee['profession'],
+        profession: body.jobCategoryId ? null : body.profession as Employee['profession'],
+        ...(body.jobCategoryId ? { jobCategoryId: String(body.jobCategoryId), jobCategory: jobCategoriesByWorkspace.get(workspace.id)?.find(item => item.id === body.jobCategoryId) ?? null } : {}),
         fte: Number(body.fte ?? 1).toFixed(2),
         active: true,
         skills: Array.isArray(body.skills) ? body.skills.map((skill) => String(skill).trim().toUpperCase()).sort() : [],
@@ -1067,6 +1178,11 @@ const server = createServer(async (request, response) => {
     if (request.method === 'PATCH' && employee) {
       if (typeof body.fullName === 'string') employee.fullName = body.fullName;
       if (typeof body.profession === 'string') employee.profession = body.profession as Employee['profession'];
+      if (typeof body.jobCategoryId === 'string') {
+        employee.profession = null;
+        employee.jobCategoryId = body.jobCategoryId;
+        employee.jobCategory = jobCategoriesByWorkspace.get(workspace.id)?.find(item => item.id === body.jobCategoryId) ?? null;
+      }
       if (typeof body.fte === 'number') employee.fte = body.fte.toFixed(2);
       if (Array.isArray(body.skills)) employee.skills = body.skills.map((skill) => String(skill).trim().toUpperCase()).sort();
       employee.updatedAt = new Date().toISOString();

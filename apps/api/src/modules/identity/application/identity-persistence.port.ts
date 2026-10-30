@@ -3,7 +3,7 @@ export type IdentityActionPurpose = 'EMAIL_VERIFICATION' | 'PASSWORD_RESET';
 export interface IdentityUserRecord {
   id: string;
   email: string;
-  passwordHash: string;
+  passwordHash: string | null;
   emailVerifiedAt: Date | null;
 }
 
@@ -28,6 +28,8 @@ export interface RefreshTokenRecord {
 export interface IdentityPersistence {
   createUser(email: string, passwordHash: string): Promise<{ id: string } | null>;
   findUserByEmail(email: string): Promise<IdentityUserRecord | null>;
+  linkOrCreateFirebaseUser(uid: string, email: string, emailVerifiedAt: Date): Promise<{ id: string }>;
+  findUserByFirebaseUid(uid: string): Promise<IdentityUserRecord | null>;
   createActionToken(userId: string, purpose: IdentityActionPurpose, tokenHash: string, expiresAt: Date, now: Date): Promise<void>;
   findActionToken(tokenHash: string): Promise<IdentityActionTokenRecord | null>;
   consumeEmailVerification(actionTokenId: string, userId: string, now: Date): Promise<boolean>;
@@ -66,3 +68,15 @@ export interface IdentityPersistence {
 }
 
 export const IDENTITY_PERSISTENCE = 'IDENTITY_PERSISTENCE';
+
+export interface FirebaseIdentityToken {
+  uid: string;
+  email: string | null;
+  emailVerified: boolean;
+}
+
+export interface FirebaseIdentityTokenVerifier {
+  verify(idToken: string): Promise<FirebaseIdentityToken>;
+}
+
+export const FIREBASE_IDENTITY_TOKEN_VERIFIER = 'FIREBASE_IDENTITY_TOKEN_VERIFIER';

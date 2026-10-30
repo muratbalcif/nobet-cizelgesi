@@ -51,12 +51,44 @@ export async function loginRoute(request: Request): Promise<NextResponse> {
   }
 }
 
+export async function firebaseSessionRoute(request: Request): Promise<NextResponse> {
+  if (!isSameOriginMutation(request)) return rejectCrossOrigin();
+  try {
+    const body = await readJson(request);
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+      throw new ApiProblemError(400, 'FIREBASE_TOKEN_INVALID');
+    }
+    const idToken = (body as Record<string, unknown>).idToken;
+    if (typeof idToken !== 'string' || idToken.length < 100 || idToken.length > 8192) {
+      throw new ApiProblemError(400, 'FIREBASE_TOKEN_INVALID');
+    }
+    const response = await apiRequest<unknown>('/auth/firebase/session', authRequest({ idToken }));
+    const tokens = parseSessionTokenPair(response);
+    const result = noStoreJson({ success: true });
+    setSessionCookies(result, tokens);
+    return result;
+  } catch (error) {
+    return safeProblemResponse(error);
+  }
+}
+
 export async function registerRoute(request: Request): Promise<NextResponse> {
   if (!isSameOriginMutation(request)) return rejectCrossOrigin();
   try {
     const body = await readJson(request);
     const result = await apiRequest<{ message: string }>('/auth/register', authRequest(body));
     return noStoreJson({ message: result.message });
+  } catch (error) {
+    return safeProblemResponse(error);
+  }
+}
+
+export async function resendVerificationRoute(request: Request): Promise<NextResponse> {
+  if (!isSameOriginMutation(request)) return rejectCrossOrigin();
+  try {
+    const body = await readJson(request);
+    const result = await apiRequest<{ message: string }>('/auth/resend-verification', authRequest(body));
+    return noStoreJson({ message: result.message }, 202);
   } catch (error) {
     return safeProblemResponse(error);
   }

@@ -16,7 +16,7 @@ test('manager creates and approves leave, adds unavailable days, and sees overla
   await page.getByLabel('E-posta').fill('availability-manager@example.test');
   await page.getByLabel('Parola').fill('Password123!');
   await page.getByRole('button', { name: 'Giriş yap' }).click();
-  await page.getByLabel('Hastane adı').fill('Uygunluk Hastanesi');
+  await page.getByLabel('Kurum adı').fill('Uygunluk Hastanesi');
   await page.getByLabel('Birim adı').fill('Acil Servis');
   await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
   await page.getByRole('link', { name: 'İzin ve uygunluk' }).click();
@@ -64,7 +64,7 @@ test('viewer can review the calendar but cannot create or decide records', async
   await page.getByLabel('E-posta').fill('availability-viewer@example.test');
   await page.getByLabel('Parola').fill('Password123!');
   await page.getByRole('button', { name: 'Giriş yap' }).click();
-  await page.getByLabel('Hastane adı').fill('Görüntüleme Hastanesi');
+  await page.getByLabel('Kurum adı').fill('Görüntüleme Hastanesi');
   await page.getByLabel('Birim adı').fill('İlk Birim');
   await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
   const secondWorkspace = await page.evaluate(async () => fetch('/api/backend/workspaces', {
@@ -79,4 +79,69 @@ test('viewer can review the calendar but cannot create or decide records', async
   await expect(page.getByRole('button', { name: /için kayıt ekle/ })).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'İzni onayla' })).toHaveCount(0);
+});
+
+test('calendar leave dialog supports keyboard focus, all leave labels and success feedback on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/login');
+  await page.getByLabel('E-posta').fill('availability-keyboard@example.test');
+  await page.getByLabel('Parola').fill('Password123!');
+  await page.getByRole('button', { name: 'Giriş yap' }).click();
+  await page.getByLabel('Kurum adı').fill('Erişilebilirlik Hastanesi');
+  await page.getByLabel('Birim adı').fill('Acil Servis');
+  await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
+  await page.getByRole('link', { name: 'İzin ve uygunluk' }).click();
+
+  const dateButton = page.getByRole('button', { name: dayButtonName(2), exact: true });
+  await dateButton.click();
+  const dialog = page.getByRole('dialog', { name: 'İzin veya mazeret ekle' });
+  await expect(dialog).toBeVisible();
+  await expect(page.getByLabel('Başlangıç tarihi')).toBeFocused();
+  await page.getByRole('button', { name: 'Pencereyi kapat' }).focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByRole('button', { name: 'Kaydı ekle' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(dateButton).toBeFocused();
+
+  await dateButton.click();
+  await page.getByLabel('Personel').selectOption({ label: 'Test Hemşire 01' });
+  await page.getByLabel('İzin türü').selectOption('PERSONAL');
+  await page.getByRole('button', { name: 'Kaydı ekle' }).click();
+  await expect(page.locator('p[role="status"]').filter({ hasText: 'Kayıt başarıyla eklendi' })).toBeVisible();
+  await expect(page.getByText('Mazeret izni', { exact: false }).first()).toBeVisible();
+  await page.getByRole('button', { name: dayButtonName(3), exact: true }).click();
+  await page.getByLabel('Personel').selectOption({ label: 'Test Hemşire 02' });
+  await page.getByLabel('İzin türü').selectOption('UNPAID');
+  await page.getByRole('button', { name: 'Kaydı ekle' }).click();
+  await expect(page.getByRole('heading', { name: /Test Hemşire 02 · Ücretsiz izin/ })).toBeVisible();
+  const statusContrast = await page.locator('p[role="status"]').evaluateAll((elements) => elements.map((element) => {
+    const luminance = (value: string) => {
+      const lab = value.match(/^lab\(([\d.]+)/u);
+      if (lab) {
+        const lightness = Number(lab[1]);
+        const fy = (lightness + 16) / 116;
+        return fy > 6 / 29 ? fy ** 3 : 3 * (6 / 29) ** 2 * (fy - 4 / 29);
+      }
+      const channels = value.match(/[\d.]+/gu)?.slice(0, 3).map((channel) => Number(channel) / 255) ?? [0, 0, 0];
+      return channels.map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+    };
+    const style = getComputedStyle(element);
+    const foreground = luminance(style.color);
+    const background = luminance(style.backgroundColor);
+    return { contrast: (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05), color: style.color, background: style.backgroundColor, className: (element as HTMLElement).className };
+  }));
+  expect(statusContrast.length).toBeGreaterThan(1);
+  expect(Math.min(...statusContrast.map(({ contrast }) => contrast)), JSON.stringify(statusContrast)).toBeGreaterThanOrEqual(4.5);
+  const mobileLayout = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+    overflowing: [...document.querySelectorAll<HTMLElement>('body *')]
+      .map((element) => ({ tag: element.tagName, text: element.innerText?.slice(0, 32), right: Math.round(element.getBoundingClientRect().right), width: Math.round(element.getBoundingClientRect().width) }))
+      .filter((element) => element.right > document.documentElement.clientWidth + 1)
+      .slice(0, 8),
+  }));
+  expect(mobileLayout.scrollWidth, JSON.stringify(mobileLayout)).toBeLessThanOrEqual(mobileLayout.clientWidth);
+  await page.setViewportSize({ width: 768, height: 900 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(768);
 });

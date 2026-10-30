@@ -5,6 +5,7 @@ import { PrismaService } from '../../../shared/database/prisma.service';
 import { assertTenantQuota } from '../../billing/infrastructure/prisma-billing-quota';
 import { AUDIT_OUTBOX_WRITER, AuditOutboxRecord, AuditOutboxWriter } from '../../audit/application/audit-outbox.port';
 import { EmployeeImportMapping, EmployeeImportSourceRow, validateEmployeeImportRows } from '../domain/employee-import';
+import { isLegacyProfession } from '../application/job-category.service';
 import { EmployeeAuditContext, EmployeeImportAuditContext, EmployeeImportResult, EmployeeImportSnapshot, EmployeeImportStoredRow, EmployeeInput, EmployeeListQuery, EmployeePatch, WorkforcePersistence } from '../application/workforce-persistence.port';
 
 const employeeSelect = {
@@ -12,6 +13,8 @@ const employeeSelect = {
   organizationId: true,
   fullName: true,
   profession: true,
+  jobCategoryId: true,
+  jobCategory: { select: { code: true, displayName: true } },
   fte: true,
   active: true,
   department: { select: { id: true, name: true } },
@@ -25,6 +28,8 @@ function employeeResponse(row: Prisma.EmployeeGetPayload<{ select: typeof employ
     id: row.id,
     fullName: row.fullName,
     profession: row.profession,
+    jobCategoryId: row.jobCategoryId,
+    jobCategory: row.jobCategory,
     fte: row.fte.toFixed(2),
     active: row.active,
     department: row.department,
@@ -46,19 +51,21 @@ export class PrismaWorkforcePersistence implements WorkforcePersistence {
       await assertTenantQuota(tx, organizationId, 'employee:create');
       const departmentId = input.departmentId ?? await this.defaultDepartmentId(tx, organizationId);
       await this.assertDepartmentTenant(tx, organizationId, departmentId);
+      const category = await this.resolveCategory(tx, organizationId, input.profession, input.jobCategoryId);
       const row = await tx.employee.create({
         data: {
           organizationId,
           departmentId,
           fullName: input.fullName,
-          profession: input.profession,
+          profession: category.profession,
+          jobCategoryId: category.id,
           fte: new Prisma.Decimal(input.fte),
         },
         select: employeeSelect,
       });
       if (input.skills.length) await tx.employeeSkill.createMany({ data: input.skills.map((code) => ({ organizationId, employeeId: row.id, code })) });
       const complete = await tx.employee.findUniqueOrThrow({ where: { id_organizationId: { id: row.id, organizationId } }, select: employeeSelect });
-      await this.appendAudit(tx, audit, organizationId, row.id, 'created', ['fullName', 'profession', 'skills', 'fte', 'departmentId', 'active']);
+      await this.appendAudit(tx, audit, organizationId, row.id, 'created', ['fullName', 'profession', 'jobCategoryId', 'skills', 'fte', 'departmentId', 'active']);
       return employeeResponse(complete);
     });
   }
@@ -68,6 +75,7 @@ export class PrismaWorkforcePersistence implements WorkforcePersistence {
       organizationId,
       ...(query.search ? { fullName: { contains: query.search.trim(), mode: 'insensitive' } } : {}),
       ...(query.profession ? { profession: query.profession } : {}),
+      ...(query.jobCategoryId ? { jobCategoryId: query.jobCategoryId } : {}),
       ...(query.active === undefined ? {} : { active: query.active }),
       ...(query.skillCode ? { skills: { some: { organizationId, code: query.skillCode } } } : {}),
     };
@@ -86,12 +94,16 @@ export class PrismaWorkforcePersistence implements WorkforcePersistence {
   async update(organizationId: string, employeeId: string, patch: EmployeePatch, audit: EmployeeAuditContext) {
     return this.db.$transaction(async (tx) => {
       await this.assertDepartmentTenant(tx, organizationId, patch.departmentId);
-      const { skills, fte, ...scalarFields } = patch;
+      const { skills, fte, jobCategoryId, profession, ...scalarFields } = patch;
+      const category = profession !== undefined || jobCategoryId !== undefined
+        ? await this.resolveCategory(tx, organizationId, profession, jobCategoryId)
+        : undefined;
       try {
         const row = await tx.employee.update({
           where: { id_organizationId: { id: employeeId, organizationId } },
           data: {
             ...scalarFields,
+            ...(category ? { profession: category.profession, jobCategoryId: category.id } : {}),
             ...(fte === undefined ? {} : { fte: new Prisma.Decimal(fte) }),
           },
           select: employeeSelect,
@@ -164,6 +176,18 @@ export class PrismaWorkforcePersistence implements WorkforcePersistence {
           tx.organization.findUnique({ where: { id: organizationId }, select: { unitName: true } }),
         ]);
         const defaultDepartmentId = departments.find(({ name }) => name === organization?.unitName)?.id;
+        const industry = await tx.organization.findUnique({
+          where: { id: organizationId }, select: { industryProfile: { select: { code: true } } },
+        });
+        if ((industry?.industryProfile?.code ?? 'HEALTHCARE') !== 'HEALTHCARE') {
+          throw new BadRequestException('GENERIC_CSV_IMPORT_REQUIRES_GP03_MAPPING');
+        }
+        const legacyCategories = await tx.jobCategory.findMany({
+          where: { organizationId, active: true },
+          select: { id: true, code: true },
+        });
+        const categoryByProfession = new Map(legacyCategories.map(c => [c.code, c.id]));
+
         const validation = validateEmployeeImportRows(rows, mapping, employees, departments);
         const ready = validation.filter((row) => row.status === 'READY');
         if (ready.length) await assertTenantQuota(tx, organizationId, 'employee:create', ready.length);
@@ -176,6 +200,7 @@ export class PrismaWorkforcePersistence implements WorkforcePersistence {
             departmentId: employee!.departmentId ?? defaultDepartmentId,
             fullName: employee!.fullName,
             profession: employee!.profession as Profession,
+            jobCategoryId: categoryByProfession.get(employee!.profession) ?? null,
             fte: new Prisma.Decimal(employee!.fte),
           })) });
           const skills = ready.flatMap(({ sourceRow, employee }) => employee!.skills.map((code) => ({
@@ -234,6 +259,33 @@ export class PrismaWorkforcePersistence implements WorkforcePersistence {
       }
       throw error;
     }
+  }
+
+  private async resolveCategory(
+    tx: Prisma.TransactionClient, organizationId: string,
+    profession?: Profession, categoryId?: string,
+  ): Promise<{ id: string; profession: Profession | null }> {
+    const organization = await tx.organization.findUnique({
+      where: { id: organizationId }, select: { industryProfile: { select: { code: true } } },
+    });
+    if (!organization) throw new NotFoundException('WORKSPACE_NOT_FOUND');
+    const industry = organization.industryProfile?.code ?? 'HEALTHCARE';
+    if (industry === 'HEALTHCARE' && !profession && !categoryId) {
+      throw new BadRequestException('EMPLOYEE_PROFESSION_REQUIRED');
+    }
+    if (industry !== 'HEALTHCARE' && profession) {
+      throw new BadRequestException('JOB_CATEGORY_REQUIRED_FOR_SECTOR');
+    }
+    const category = categoryId
+      ? await tx.jobCategory.findFirst({ where: { id: categoryId, organizationId, active: true } })
+      : await tx.jobCategory.findUnique({ where: { organizationId_code: { organizationId, code: profession! } } });
+    if (!category || !category.active) throw new BadRequestException('JOB_CATEGORY_NOT_IN_WORKSPACE');
+    if (industry === 'HEALTHCARE') {
+      if (!isLegacyProfession(category.code)) throw new BadRequestException('HEALTHCARE_JOB_CATEGORY_V2_UNSUPPORTED');
+      if (profession && profession !== category.code) throw new BadRequestException('JOB_CATEGORY_PROFESSION_CONFLICT');
+      return { id: category.id, profession: category.code as Profession };
+    }
+    return { id: category.id, profession: null };
   }
 
   private async assertDepartmentTenant(tx: Prisma.TransactionClient, organizationId: string, departmentId?: string): Promise<void> {

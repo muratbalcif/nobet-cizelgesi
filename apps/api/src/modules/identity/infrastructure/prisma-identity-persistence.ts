@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { IdentityActionPurpose, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../shared/database/prisma.service';
@@ -27,6 +27,50 @@ export class PrismaIdentityPersistence implements IdentityPersistence {
       where: { email },
       select: { id: true, email: true, passwordHash: true, emailVerifiedAt: true },
     });
+  }
+
+  async findUserByFirebaseUid(uid: string): Promise<IdentityUserRecord | null> {
+    return this.db.user.findUnique({
+      where: { firebaseUid: uid },
+      select: { id: true, email: true, passwordHash: true, emailVerifiedAt: true },
+    });
+  }
+
+  async linkOrCreateFirebaseUser(uid: string, email: string, emailVerifiedAt: Date): Promise<{ id: string }> {
+    try {
+      return await this.db.$transaction(async (tx) => {
+        const byUid = await tx.user.findUnique({ where: { firebaseUid: uid }, select: { id: true } });
+        if (byUid) return byUid;
+
+        const byEmail = await tx.user.findUnique({ where: { email }, select: { id: true, firebaseUid: true } });
+        if (byEmail) {
+          if (byEmail.firebaseUid && byEmail.firebaseUid !== uid) {
+            throw new ConflictException('IDENTITY_ALREADY_LINKED');
+          }
+          const linked = await tx.user.updateMany({
+            where: { id: byEmail.id, firebaseUid: null },
+            data: { firebaseUid: uid, emailVerifiedAt },
+          });
+          if (linked.count === 1) return { id: byEmail.id };
+          const raced = await tx.user.findUnique({ where: { firebaseUid: uid }, select: { id: true } });
+          if (raced) return raced;
+          throw new ConflictException('IDENTITY_LINK_CONFLICT');
+        }
+
+        const created = await tx.user.create({
+          data: { email, firebaseUid: uid, passwordHash: null, emailVerifiedAt },
+          select: { id: true },
+        });
+        return created;
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const raced = await this.db.user.findUnique({ where: { firebaseUid: uid }, select: { id: true } });
+        if (raced) return raced;
+        throw new ConflictException('IDENTITY_LINK_CONFLICT');
+      }
+      throw error;
+    }
   }
 
   async createActionToken(

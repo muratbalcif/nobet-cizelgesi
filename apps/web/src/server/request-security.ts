@@ -21,6 +21,9 @@ export function workspaceApiPath(segments: string[], method: string): string | n
   if (segments.length === 1 && segments[0] === 'workspaces' && ['GET', 'POST'].includes(method)) {
     return '/workspaces';
   }
+  if (segments.length === 2 && segments[0] === 'workspaces' && segments[1] === 'industries' && method === 'GET') {
+    return '/workspaces/industries';
+  }
   if (segments.length === 2 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '') && method === 'GET') {
     return `/workspaces/${segments[1]}`;
   }
@@ -111,6 +114,10 @@ export function workspaceApiPath(segments: string[], method: string): string | n
     return `/workspaces/${segments[1]}/schedules/${segments[3]}/revisions/${segments[5]}/shifts/clear`;
   }
   if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'job-categories' && ['GET', 'POST'].includes(method)) {
+    return `/workspaces/${segments[1]}/job-categories`;
+  }
+  if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
     && segments[2] === 'employees' && ['GET', 'POST'].includes(method)) {
     return `/workspaces/${segments[1]}/employees`;
   }
@@ -189,6 +196,18 @@ export function workspaceApiPath(segments: string[], method: string): string | n
   if (segments.length === 4 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
     && segments[2] === 'temporary-staffing' && segments[3] === 'people' && ['GET', 'POST'].includes(method)) {
     return `/workspaces/${segments[1]}/temporary-staffing/people`;
+  }
+  if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'rule-profiles' && method === 'GET') {
+    return `/workspaces/${segments[1]}/rule-profiles`;
+  }
+  if (segments.length === 4 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'rule-profiles' && segments[3] === 'templates' && method === 'GET') {
+    return `/workspaces/${segments[1]}/rule-profiles/templates`;
+  }
+  if (segments.length === 4 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'rule-profiles' && segments[3] === 'versions' && ['GET','POST'].includes(method)) {
+    return `/workspaces/${segments[1]}/rule-profiles/versions`;
   }
   if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
     && segments[2] === 'rule-set' && method === 'GET') {

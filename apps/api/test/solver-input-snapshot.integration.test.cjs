@@ -125,6 +125,7 @@ after(async () => {
     await prisma.auditEvent.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.outboxEvent.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.workspaceMembership.deleteMany({ where: { organizationId: { in: workspaceIds } } });
+    await prisma.department.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.organization.deleteMany({ where: { id: { in: workspaceIds } } });
     await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
   }
@@ -141,7 +142,7 @@ test('generation stores an encrypted tenant snapshot that stays immutable after 
   await prisma.workspaceMembership.create({ data: { organizationId: workspace.id, userId: schedulerUser.id, role: 'SCHEDULER' } });
   const user = await prisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } });
   const membership = await prisma.workspaceMembership.findFirstOrThrow({ where: { organizationId: workspace.id, userId: user.id }, select: { organization: { select: { id: true } } } });
-  const department = await prisma.department.create({ data: { organizationId: workspace.id, name: 'Emergency' }, select: { id: true } });
+  const department = await prisma.department.findFirstOrThrow({ where: { organizationId: workspace.id, name: 'Emergency' }, select: { id: true } });
   const dates = nextWeekdayDates(2);
   const scheduleResponse = await request(`/workspaces/${workspace.id}/schedules`, 'POST', token, { departmentId: department.id, name: 'Synthetic Schedule', startDate: dates.start, endDate: dates.end });
   assert.equal(scheduleResponse.status, 201);
@@ -233,7 +234,7 @@ test('generation stores an encrypted tenant snapshot that stays immutable after 
   const bullJob = await queue.getJob(created.json.jobId);
   assert.ok(bullJob);
   const persistedCorrelationId = (await prisma.generationJob.findUniqueOrThrow({ where: { jobId: created.json.jobId } })).correlationId;
-  assert.deepEqual(bullJob.data, { ...queueEvent.payload, correlationId: persistedCorrelationId });
+  assert.deepEqual(bullJob.data, { ...queueEvent.payload, requestId: persistedCorrelationId, correlationId: persistedCorrelationId });
   assert.equal(JSON.stringify(bullJob.data).includes('Synthetic Person Do Not Persist'), false);
   const jobPath = `/workspaces/${workspace.id}/schedules/${scheduleId}/revisions/${revisionId}/generation-jobs/${created.json.jobId}`;
   const status = await request(jobPath, 'GET', token);
@@ -446,7 +447,7 @@ test('stale revision version and published revision cannot create snapshots', as
   const { email, token } = await createOwner();
   const workspace = (await request('/workspaces', 'POST', token, { hospitalName: 'Synthetic Stale Hospital', unitName: 'Emergency' })).json;
   const user = await prisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } });
-  const department = await prisma.department.create({ data: { organizationId: workspace.id, name: 'Emergency' }, select: { id: true } });
+  const department = await prisma.department.findFirstOrThrow({ where: { organizationId: workspace.id, name: 'Emergency' }, select: { id: true } });
   const schedule = await prisma.schedule.create({ data: { organizationId: workspace.id, departmentId: department.id, name: 'Stale test', startDate: new Date('2026-11-02T00:00:00.000Z'), endDate: new Date('2026-11-02T00:00:00.000Z'), revisions: { create: { revisionNumber: 1, status: 'DRAFT', version: 2, startDate: new Date('2026-11-02T00:00:00.000Z'), endDate: new Date('2026-11-02T00:00:00.000Z') } } }, include: { revisions: true } });
   const stale = await request(`/workspaces/${workspace.id}/schedules/${schedule.id}/revisions/${schedule.revisions[0].id}/solver-snapshots`, 'POST', token, { expectedVersion: 1, idempotencyKey: randomUUID() });
   assert.equal(stale.status, 409);
