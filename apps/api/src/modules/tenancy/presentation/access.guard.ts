@@ -45,13 +45,13 @@ export class AccessGuard implements CanActivate {
     // Authorize workspace membership first; only then disclose billing restrictions.
     const method = request.method?.toUpperCase();
     const path = (request.originalUrl ?? request.url ?? '').split('?')[0];
-    if (method === 'POST' && /\/employees\/?$/u.test(path) && policy.permission === 'staff:manage') {
-      await this.billing.assertFeature(organizationId, 'employee:create');
-    } else if (method === 'PATCH' && /\/employees\/[^/]+\/activate\/?$/u.test(path) && policy.permission === 'staff:manage') {
-      await this.billing.assertFeature(organizationId, 'employee:create');
-    } else if (method === 'POST' && /\/generate\/?$/u.test(path) && policy.permission === 'schedule:generate') {
-      await this.billing.assertFeature(organizationId, 'schedule:generate');
-    } else if (method === 'GET' && /\/revisions\/[^/]+\/(?:published\/)?(?:pdf|xlsx)\/?$/u.test(path) && policy.permission === 'schedule:export') {
+    // Keep previous schedules and audit readable even when a subscription expires.
+    if (method === 'POST' || method === 'PATCH' || method === 'PUT' || method === 'DELETE') {
+      await this.billing.assertWritable(organizationId);
+    }
+    // Quotas are checked inside employee/import/generation write transactions,
+    // not here; doing so would reject safe idempotency replays at a full quota.
+    if (method === 'GET' && /\/revisions\/[^/]+\/(?:published\/)?(?:pdf|xlsx)\/?$/u.test(path) && policy.permission === 'schedule:export') {
       await this.billing.assertFeature(organizationId, 'schedule:export');
     }
     return true;
