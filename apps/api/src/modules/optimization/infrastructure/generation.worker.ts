@@ -90,6 +90,10 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
     let solverStartedAt = 0;
     try {
       const input = await this.snapshots.getForWorker(row.jobId, row.snapshotHash);
+      // A generic V3 job cannot be committed or published by the legacy V2
+      // independent attestation. Keep it blocked until the whole pipeline is
+      // version-aware, rather than trusting the Python solver alone.
+      if (input.schemaVersion === '3.0') throw new Error('SOLVER_V3_PUBLICATION_NOT_READY');
       const progressed = await this.db.generationJob.updateMany({ where: { jobId: row.jobId, status: 'RUNNING' }, data: { progress: 10 } });
       if (progressed.count !== 1) return;
       const correlationId = row.correlationId ?? `generation:${row.jobId}`;
