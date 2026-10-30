@@ -1,6 +1,7 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../shared/database/prisma.service';
+import { AUDIT_OUTBOX_WRITER, AuditOutboxWriter } from '../../audit/application/audit-outbox.port';
 import { VerifiedBillingEvent } from './billing-provider.port';
 import { transitionSubscription } from '../domain/subscription-lifecycle';
 import { PlanCode } from '../domain/subscription-policy';
@@ -10,7 +11,8 @@ import { PlanCode } from '../domain/subscription-policy';
  */
 @Injectable()
 export class BillingEventProcessor {
-  constructor(private readonly db: PrismaService) {}
+  constructor(private readonly db: PrismaService,
+    @Inject(AUDIT_OUTBOX_WRITER) private readonly audit: AuditOutboxWriter) {}
 
   async applyVerified(event: VerifiedBillingEvent, rawBody: Buffer) {
     if (!event.provider || !event.eventId || !event.subscriptionReference || !Buffer.isBuffer(rawBody)) {
@@ -51,6 +53,19 @@ export class BillingEventProcessor {
       await tx.billingWebhookReceipt.create({
         data: { id: randomUUID(), provider: event.provider, eventId: event.eventId,
           organizationId: subscription.organizationId, payloadHash, status: 'PROCESSED', attempts: 1 },
+      });
+      await this.audit.append(tx, {
+        eventId: randomUUID(),
+        actorId: 'system:billing',
+        organizationId: subscription.organizationId,
+        action: 'billing.subscription.changed',
+        eventType: 'billing.subscription.changed',
+        aggregateType: 'WorkspaceSubscription',
+        aggregateId: subscription.id,
+        correlationId: `billing:${payloadHash.slice(0, 24)}`,
+        requestId: `billing:${payloadHash.slice(0, 24)}`,
+        payload: { workspaceId: subscription.organizationId, status: state.status,
+          planCode: event.planCode ?? subscription.planCode, version: state.version },
       });
       return { processed: true, replayed: false };
     });
