@@ -157,7 +157,7 @@ export class PrismaSolverSnapshotStore implements SolverSnapshotStore {
         payload: { jobId: snapshot.jobId, deliveryId: snapshot.jobId, tenantId, scheduleId, revisionId, snapshotHash: snapshot.snapshotHash, rulesetVersionId: rulesetRow.id, correlationId: audit.correlationId, requestId: audit.requestId },
       });
       return { jobId: snapshot.jobId, snapshotHash: snapshot.snapshotHash, expiresAt: snapshot.expiresAt, status: 'QUEUED' as const };
-    }, { maxWait: 5_000, timeout: 20_000, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    }, { maxWait: 5_000, timeout: 20_000, isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 
   async getForWorker(jobId: string, snapshotHash: string): Promise<SolverInputV2> {
