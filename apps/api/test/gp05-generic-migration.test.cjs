@@ -39,3 +39,12 @@ test('generic READY requires attested V3 result with matching profile and revisi
   assert.match(source,/latestJob\.contractVersion !== '3\.0'/);
   assert.match(source,/latestJob\.ruleProfileVersionId !== current\.ruleProfileVersionId/);
 });
+
+test('the shared contracts package exposes every required V3 schema',()=>{
+  const pkg=JSON.parse(readFileSync(join(__dirname,'../../../packages/contracts/package.json'),'utf8'));
+  for(const name of ['solver-input-v3.schema.json','solver-output-v3.schema.json',
+    'solver-worker-request-v2.schema.json','solver-worker-response-v2.schema.json']){
+    assert.equal(pkg.exports['./'+name],'./'+name);
+    assert.ok(pkg.files.includes(name));
+  }
+});
