@@ -81,12 +81,13 @@ export async function createGenericGeneration(
 
   const start=new Date(Math.min(...revision.shifts.map(s=>s.startsAt.getTime())));
   const end=new Date(Math.max(...revision.shifts.map(s=>s.endsAt.getTime())));
+  const activeIds=employees.map(e=>e.id);
   const [leaves,availability,history]=await Promise.all([
     tx.leaveRequest.findMany({where:{organizationId:tenantId,status:'APPROVED',
-      employee:{departmentId:schedule.departmentId},startsAt:{lt:end},endsAt:{gt:start}},
+      employeeId:{in:activeIds},startsAt:{lt:end},endsAt:{gt:start}},
       select:{employeeId:true,startsAt:true,endsAt:true}}),
     tx.availability.findMany({where:{organizationId:tenantId,
-      employee:{departmentId:schedule.departmentId},startsAt:{lt:end},endsAt:{gt:start}},
+      employeeId:{in:activeIds},startsAt:{lt:end},endsAt:{gt:start}},
       select:{employeeId:true,startsAt:true,endsAt:true,kind:true,preferenceCode:true,weight:true}}),
     tx.assignment.findMany({where:{organizationId:tenantId,
       employee:{departmentId:schedule.departmentId},
