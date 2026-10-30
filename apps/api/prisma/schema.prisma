@@ -188,6 +188,7 @@ model Organization {
   name                      String
   unitName                  String                     @default("Main Unit")
   timezone                  String                     @default("Europe/Istanbul")
+  industryProfileId         String?
   createdAt                 DateTime                   @default(now())
   departments               Department[]
   employees                 Employee[]
@@ -207,6 +208,7 @@ model Organization {
   ruleSet                   RuleSet?
   subscription              WorkspaceSubscription?
   usageCounters             BillingUsageCounter[]
+  industryProfile           IndustryProfile?           @relation(fields: [industryProfileId], references: [id], onDelete: Restrict)
 }
 
 model AuditEvent {
@@ -673,4 +675,13 @@ model BillingWebhookReceipt {
 
   @@unique([provider, eventId])
   @@index([status, nextAttemptAt])
+}
+
+model IndustryProfile {
+  id            String         @id
+  code          String         @unique @db.VarChar(64)
+  displayName   String         @db.VarChar(120)
+  version       Int            @default(1)
+  active        Boolean        @default(true)
+  organizations Organization[]
 }
