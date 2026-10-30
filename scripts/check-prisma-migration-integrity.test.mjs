@@ -31,3 +31,16 @@ test('migration preflight allows empty lineage and blocks duplicates without del
   assert.doesNotThrow(() => assertNoDuplicateGroups(0));
   assert.throws(() => assertNoDuplicateGroups(2), /stop before applying the unique index migration/);
 });
+
+test('historical migration waiver is refused without exact old and new checksums', () => {
+  const options = {
+    name: '20261029190000_schedule_revision_logical_shift_id',
+    appliedChecksum: 'ceebb575a697bc76b0c2573a51f892b06d1ef55bc86b1297380fbc598a36857b',
+    currentChecksum: 'eba7629fe157bba9fe4968f7343d7fb75f8ebc55b38673da9ae7c61789a9a805',
+    dependentAppliedChecksum: '201efa032246a6e67aa33122b01ee258a6f3ecfa702440e68d369b860732ad14',
+  };
+  assert.equal(isApprovedHistoricalMismatch(options), true);
+  for (const key of ['name', 'appliedChecksum', 'currentChecksum', 'dependentAppliedChecksum']) {
+    assert.equal(isApprovedHistoricalMismatch({ ...options, [key]: 'tampered' }), false, key);
+  }
+});
