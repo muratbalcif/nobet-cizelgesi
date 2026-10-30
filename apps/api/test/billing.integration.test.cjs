@@ -107,6 +107,20 @@ test('trial is isolated, quota enforced, expiration preserves reads and previous
   assert.equal(denied.status,403);
   assert.equal(await db.employee.count({where:{organizationId:tenantA,active:true}}),20);
   assert.equal(await db.employee.count({where:{organizationId:tenantB}}),0);
+  const spare = await db.employee.findFirstOrThrow({where:{organizationId:tenantA},select:{id:true}});
+  await db.employee.update({where:{id:spare.id},data:{active:false}});
+  const competing = await Promise.all(['A','B'].map(suffix => api(`/workspaces/${tenantA}/employees`,'POST',a,{
+    fullName:`Sentetik Yarış ${suffix}`,profession:'NURSE',
+  })));
+  assert.deepEqual(competing.map(item=>item.status).sort(),[201,403]);
+  assert.equal(await db.employee.count({where:{organizationId:tenantA,active:true}}),20);
+  const secondOwnedWorkspace = await workspace(a);
+  assert.ok(secondOwnedWorkspace !== tenantA);
+  const third = await api('/workspaces','POST',a,{
+    hospitalName:'Sentetik Fazla Çalışma Alanı',unitName:'Üçüncü Birim',
+  });
+  assert.equal(third.status,403);
+
   await db.workspaceSubscription.update({
     where:{organizationId:tenantA},
     data:{status:'EXPIRED'},
