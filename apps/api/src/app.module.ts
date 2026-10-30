@@ -1,6 +1,7 @@
 import { Controller, Get, MiddlewareConsumer, Module, NestModule, RequestMethod, ServiceUnavailableException } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { DatabaseModule } from './shared/database/database.module';
+import { BillingModule } from './modules/billing/billing.module';
 import { IdentityService } from './modules/identity/application/identity.service';
 import { IDENTITY_EMAIL_SENDER } from './modules/identity/application/identity-email-sender.port';
 import { IDENTITY_PERSISTENCE } from './modules/identity/application/identity-persistence.port';
@@ -82,7 +83,7 @@ export class HealthController {
 }
 
 @Module({
-  imports: [DatabaseModule, AuditOutboxModule, WorkforceModule, AvailabilityModule, SchedulingModule, TemporaryStaffingModule, PoliciesModule, OptimizationModule],
+  imports: [DatabaseModule, BillingModule, AuditOutboxModule, WorkforceModule, AvailabilityModule, SchedulingModule, TemporaryStaffingModule, PoliciesModule, OptimizationModule],
   controllers: [HealthController, IdentityController, WorkspacesController],
   providers: [
     IdentityService,
