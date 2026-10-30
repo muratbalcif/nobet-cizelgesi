@@ -248,6 +248,10 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
         ||actual.endsAt.toISOString()!==candidate.endsAt
         ||actual.requiredCount!==candidate.requiredCount;
     }))throw new Error('SOLVER_V3_SHIFT_CHANGED');
+    return {valid:true,validatorVersion:'3',verifiedAt:new Date().toISOString(),
+      crossUnitTemporaryStaffing:'NOT_PRESENT',warnings:[],violations:[]};
+  }
+
   private async validateHardRules(row: GenerationJob, result: Record<string, unknown> & { status: string }, input: SolverInputV2): Promise<IndependentValidationAttestation> {
     if (row.organizationId !== input.tenantId || row.jobId !== input.jobId || row.scheduleId !== input.scheduleId
       || row.revisionId !== input.revisionId || row.snapshotHash !== input.snapshotHash) throw new Error('SOLVER_RESULT_REVISION_MISMATCH');
