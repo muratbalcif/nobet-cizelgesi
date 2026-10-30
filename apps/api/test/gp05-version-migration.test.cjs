@@ -19,7 +19,7 @@ test('V3 profile relationship is tenant-scoped and cannot reference another tena
   }
 });
 test('V2 production worker refuses V3 before invoking the V2 attestation',()=>{
-  const worker=fs.readFileSync(path.join(__dirname,'src/modules/optimization/infrastructure/generation.worker.ts'),'utf8');
+  const worker=fs.readFileSync(path.join(__dirname,'../src/modules/optimization/infrastructure/generation.worker.ts'),'utf8');
   const guard=worker.indexOf("input.schemaVersion === '3.0'");
   const call=worker.indexOf("this.runSolver(input,");
   assert.ok(guard>0 && call>guard,'V3 is rejected before V2 subprocess and attestation');
