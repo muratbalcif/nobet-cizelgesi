@@ -248,7 +248,7 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (url.pathname === '/v1/workspaces/industries' && request.method === 'GET') {
-    const token = request.headers.authorization?.replace(/^Bearer\\s+/i, '') ?? '';
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
     const session = sessionsByAccess.get(token);
     if (!session || session.accessExpiresAt.getTime() <= Date.now()) {
       response.writeHead(401).end(JSON.stringify({ status: 401, code: 'AUTH_REQUIRED' }));
