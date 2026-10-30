@@ -30,6 +30,22 @@ test('registration requires email verification before login', async ({ page }) =
   await expect(page.getByText('Henüz bir çalışma alanınız yok')).toBeVisible();
 });
 
+test('verification can be requested again without revealing whether an account exists', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('E-posta').fill('potential-member@example.test');
+  await page.getByRole('button', {name: 'E-postamı doğrulamak için yeni bağlantı gönder'}).click();
+  await expect(page.getByRole('status')).toContainText('Hesabınızın doğrulanması gerekiyorsa');
+});
+
+test('registration validates password confirmation before calling the backend', async ({ page }) => {
+  await page.goto('/register');
+  await page.getByLabel('İş e-postası').fill('confirmation@example.test');
+  await page.getByLabel('Parola (en az 12 karakter)').fill('Password123!');
+  await page.getByLabel('Parolayı doğrula').fill('NotTheSame123!');
+  await page.getByRole('button', {name:'Hesap oluştur ve doğrulamaya geç'}).click();
+  await expect(page.getByRole('alert')).toContainText('Parolaların eşleştiğinden');
+});
+
 test('login refreshes an expired access token and logout closes protected access', async ({ page, context }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto('/login');
