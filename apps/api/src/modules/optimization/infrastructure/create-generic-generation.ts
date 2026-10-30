@@ -77,3 +77,58 @@ export async function createGenericGeneration(
       jobCategoryCode:category,requiredSkillCodes:[...new Set(required)].sort(),
       localDate:day.date,dayType,period:shift.shiftType.period??'DAY'};
   });
+
+  const start=new Date(Math.min(...revision.shifts.map(s=>s.startsAt.getTime())));
+  const end=new Date(Math.max(...revision.shifts.map(s=>s.endsAt.getTime())));
+  const [leaves,availability,history]=await Promise.all([
+    tx.leaveRequest.findMany({where:{organizationId:tenantId,status:'APPROVED',
+      employee:{departmentId:schedule.departmentId},startsAt:{lt:end},endsAt:{gt:start}},
+      select:{employeeId:true,startsAt:true,endsAt:true}}),
+    tx.availability.findMany({where:{organizationId:tenantId,
+      employee:{departmentId:schedule.departmentId},startsAt:{lt:end},endsAt:{gt:start}},
+      select:{employeeId:true,startsAt:true,endsAt:true,kind:true,preferenceCode:true,weight:true}}),
+    tx.assignment.findMany({where:{organizationId:tenantId,
+      employee:{departmentId:schedule.departmentId},
+      revision:{organizationId:tenantId,status:'PUBLISHED'},
+      shift:{startsAt:{gte:new Date(start.getTime()-90*86400000)},endsAt:{lte:start}}},
+      select:{employeeId:true,shift:{select:{startsAt:true,endsAt:true,
+        shiftType:{select:{period:true}}}}}},
+    }),
+  ]);
+  const historicalWorkload=employees.map(employee=>{
+    const report={employeeId:employee.id,workMinutes:0,nightMinutes:0,
+      weekendMinutes:0,holidayMinutes:0};
+    for(const item of history.filter(h=>h.employeeId===employee.id)){
+      const minutes=Math.round((item.shift.endsAt.getTime()-item.shift.startsAt.getTime())/60000);
+      const day=local(item.shift.startsAt,organization.timezone);
+      report.workMinutes+=minutes;
+      if(item.shift.shiftType.period==='NIGHT')report.nightMinutes+=minutes;
+      if(day.weekday==='Sat'||day.weekday==='Sun')report.weekendMinutes+=minutes;
+      if(holidaySet.has(day.date))report.holidayMinutes+=minutes;
+    }
+    return report;
+  });
+  const values={
+    schemaVersion:'3.0' as const,jobId:randomUUID(),tenantId,scheduleId,revisionId,
+    ruleProfileVersionId:profile.id,ruleProfileSchemaVersion:3 as const,
+    ruleProfileChecksum:profile.checksum,ruleProfileHash:profile.checksum,
+    timezone:organization.timezone,seed:0,timeLimitSeconds:30,
+    minimumRestMinutes:policy.minimumRestMinutes,
+    maximumWorkMinutesPerRolling7Days:policy.maximumWorkMinutesPerRolling7Days,
+    maximumConsecutiveShiftDays:policy.maximumConsecutiveShiftDays,
+    fairnessWeights:policy.fairnessWeights,
+    employees:employees.map(e=>({id:e.id,jobCategoryCode:e.jobCategory!.code,
+      skillCodes:e.skills.map(skill=>skill.code),fte:Number(e.fte),eligible:true})),
+    shifts,
+    approvedAbsences:leaves.map(x=>({employeeId:x.employeeId,startsAt:x.startsAt.toISOString(),
+      endsAt:x.endsAt.toISOString()})),
+    unavailablePeriods:availability.filter(x=>x.kind==='UNAVAILABLE')
+      .map(x=>({employeeId:x.employeeId,startsAt:x.startsAt.toISOString(),
+        endsAt:x.endsAt.toISOString()})),
+    preferences:availability.filter(x=>x.kind==='PREFERENCE'&&x.preferenceCode&&x.weight!==null)
+      .map(x=>({employeeId:x.employeeId,code:x.preferenceCode!,
+        startsAt:x.startsAt.toISOString(),endsAt:x.endsAt.toISOString(),weight:x.weight!})),
+    lockedAssignments:revision.shifts.flatMap(shift=>shift.assignments
+      .filter(a=>a.source==='MANUAL').map(a=>({employeeId:a.employeeId,shiftId:shift.id}))),
+    historicalWorkload,
+  };
