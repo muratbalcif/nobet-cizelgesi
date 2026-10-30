@@ -132,3 +132,42 @@ export async function createGenericGeneration(
       .filter(a=>a.source==='MANUAL').map(a=>({employeeId:a.employeeId,shiftId:shift.id}))),
     historicalWorkload,
   };
+
+  const built=buildSolverInputSnapshotV3(values);
+  const encrypted=encryptSnapshot(built.canonicalJson,key,keyId,{
+    tenantId,jobId:values.jobId,scheduleId,revisionId,snapshotHash:built.snapshotHash,
+  });
+  await tx.solverInputSnapshot.create({data:{
+    jobId:values.jobId,organizationId:tenantId,scheduleId,revisionId,
+    sourceRevisionVersion:expectedVersion,contractVersion:'3.0',
+    rulesetVersionId:null,ruleProfileVersionId:profile.id,
+    ruleProfileChecksum:profile.checksum,snapshotHash:built.snapshotHash,
+    encryptionKeyId:encrypted.encryptionKeyId,nonce:encrypted.nonce,
+    authenticationTag:encrypted.authenticationTag,ciphertext:encrypted.ciphertext,expiresAt,
+  }});
+  const changed=await tx.scheduleRevision.updateMany({
+    where:{id:revisionId,scheduleId,organizationId:tenantId,status:'DRAFT',version:expectedVersion},
+    data:{status:'GENERATING',version:{increment:1}},
+  });
+  if(changed.count!==1)throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
+  await tx.schedule.update({where:{id_organizationId:{id:scheduleId,organizationId:tenantId}},
+    data:{status:'GENERATING',version:{increment:1}}});
+  const maxAttempts=3,timeoutSeconds=300;
+  await tx.generationJob.create({data:{
+    jobId:values.jobId,organizationId:tenantId,scheduleId,revisionId,
+    sourceRevisionVersion:expectedVersion,contractVersion:'3.0',
+    ruleProfileVersionId:profile.id,createdBy:audit.actorId,
+    correlationId:audit.correlationId,requestId:audit.requestId,
+    snapshotHash:built.snapshotHash,idempotencyKey,maxAttempts,timeoutSeconds,
+  }});
+  await auditOutbox.append(tx,{
+    eventId:audit.eventId,actorId:audit.actorId,organizationId:tenantId,
+    action:'schedule.solver.snapshot.created',eventType:'generation.job.queued',
+    aggregateType:'ScheduleRevision',aggregateId:revisionId,
+    correlationId:audit.correlationId,requestId:audit.requestId,
+    payload:{jobId:values.jobId,deliveryId:values.jobId,tenantId,scheduleId,revisionId,
+      snapshotHash:built.snapshotHash,ruleProfileVersionId:profile.id,
+      correlationId:audit.correlationId,requestId:audit.requestId},
+  });
+  return {jobId:values.jobId,snapshotHash:built.snapshotHash,expiresAt,status:'QUEUED' as const};
+}
