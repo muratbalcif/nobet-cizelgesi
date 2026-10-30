@@ -29,7 +29,7 @@ test('metrics use bounded labels and omit workspace identity', () => {
   assert.ok(text.includes('route="/v1/workspaces/:id/employees"'));
   assert.match(text, /http_requests_total\{method="GET",route="\/v1\/workspaces\/:id\/schedules\/calendar",status_class="2xx"\} 1/u);
   assert.match(text, /generation_solver_duration_seconds_count\{outcome="failed"\} 1/u);
-  assert.match(text, /generation_events_total\{outcome=\"idempotency_replay\",error_code=\"none\"\} 1/u);
+  assert.ok(text.includes('generation_events_total{outcome="idempotency_replay",error_code="none"} 1'));
   assert.match(text, /generation_queue_depth\{state="waiting"\} 4/u);
   assert.doesNotMatch(text, /tenant|workspace-secret|employeeName|staff@example/u);
 });
