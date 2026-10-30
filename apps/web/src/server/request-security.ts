@@ -21,6 +21,9 @@ export function workspaceApiPath(segments: string[], method: string): string | n
   if (segments.length === 1 && segments[0] === 'workspaces' && ['GET', 'POST'].includes(method)) {
     return '/workspaces';
   }
+  if (segments.length === 2 && segments[0] === 'workspaces' && segments[1] === 'industries' && method === 'GET') {
+    return '/workspaces/industries';
+  }
   if (segments.length === 2 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '') && method === 'GET') {
     return `/workspaces/${segments[1]}`;
   }
@@ -109,6 +112,10 @@ export function workspaceApiPath(segments: string[], method: string): string | n
     && segments[2] === 'schedules' && WORKSPACE_ID.test(segments[3] ?? '') && segments[4] === 'revisions'
     && WORKSPACE_ID.test(segments[5] ?? '') && segments[6] === 'shifts' && segments[7] === 'clear' && method === 'PATCH') {
     return `/workspaces/${segments[1]}/schedules/${segments[3]}/revisions/${segments[5]}/shifts/clear`;
+  }
+  if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'job-categories' && ['GET', 'POST'].includes(method)) {
+    return `/workspaces/${segments[1]}/job-categories`;
   }
   if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
     && segments[2] === 'employees' && ['GET', 'POST'].includes(method)) {

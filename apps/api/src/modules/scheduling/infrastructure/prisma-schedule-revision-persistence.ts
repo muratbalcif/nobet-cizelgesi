@@ -140,7 +140,7 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
       const [schedule, revision, organization, ruleSet] = await Promise.all([
         tx.schedule.findFirst({ where: { id: scheduleId, organizationId }, select: { departmentId: true } }),
         tx.scheduleRevision.findFirst({ where: { id: revisionId, scheduleId, organizationId }, include: { _count: { select: { shifts: true } } } }),
-        tx.organization.findFirst({ where: { id: organizationId }, select: { timezone: true } }),
+        tx.organization.findFirst({ where: { id: organizationId }, select: { timezone: true, industryProfile: { select: { code: true } } } }),
         tx.ruleSet.findUnique({ where: { organizationId }, select: { id: true, currentVersion: true } }),
       ]);
       if (!schedule) throw new NotFoundException('SCHEDULE_NOT_FOUND');
@@ -163,8 +163,8 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
         tx.workspaceHoliday.findMany({ where: { organizationId, active: true, date: { gte: revision.startDate, lte: revision.endDate } }, select: { date: true } }),
       ]);
       const rules = ruleRows.map((row) => ({ id: row.id, shiftTypeId: row.shiftTypeId, dayType: row.dayType,
-        weekday: row.weekday, requiredCount: row.requiredCount, profession: row.profession,
-        requiredSkillCode: row.requiredSkillCode, active: row.active }));
+        weekday: row.weekday, requiredCount: row.requiredCount, profession: row.profession ?? undefined,
+        jobCategoryId: row.jobCategoryId, requiredSkillCode: row.requiredSkillCode, active: row.active }));
       const needs = dailyNeedRules(rules, holidays.map(({ date }) => isoDate(date)), startDate, endDate);
       if (!needs.length) throw new BadRequestException('SCHEDULE_SHIFT_NEEDS_REQUIRED');
       const rulesById = new Map(ruleRows.map((row) => [row.id, row]));
@@ -846,6 +846,7 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
             select: { startsAt: true, endsAt: true, status: true } }),
         ]);
         if (!organization) throw new NotFoundException('WORKSPACE_NOT_FOUND');
+        if ((organization.industryProfile?.code ?? 'HEALTHCARE') !== 'HEALTHCARE') throw new ConflictException('SOLVER_V3_REQUIRED_FOR_SECTOR');
 
         const holidayDates = new Set(holidays.map(({ date }) => date.toISOString().slice(0, 10)));
         const publicationShifts = revision.shifts.map((shift) => {

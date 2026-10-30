@@ -22,7 +22,8 @@ export interface ShiftNeedRuleInput {
   readonly dayType: NeedDayType;
   readonly weekday?: number;
   readonly requiredCount: number;
-  readonly profession: 'DOCTOR' | 'NURSE' | 'MIDWIFE' | 'TECHNICIAN' | 'OTHER';
+  readonly profession?: 'DOCTOR' | 'NURSE' | 'MIDWIFE' | 'TECHNICIAN' | 'OTHER';
+  readonly jobCategoryId?: string;
   readonly requiredSkillCode?: string;
 }
 

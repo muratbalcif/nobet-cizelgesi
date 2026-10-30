@@ -81,11 +81,13 @@ export class PrismaShiftPlanPersistence implements ShiftPlanPersistence {
     return this.db.$transaction(async (tx) => {
       await this.lockWorkspace(tx, organizationId);
       await this.assertShiftType(tx, organizationId, input.shiftTypeId, true);
-      const identity = this.ruleIdentity(organizationId, input);
+      const category = await this.resolveRuleCategory(tx, organizationId, input.profession, input.jobCategoryId);
+      const normalized = { ...input, profession: category.profession, jobCategoryId: category.id };
+      const identity = this.ruleIdentity(organizationId, normalized);
       const duplicate = await tx.shiftNeedRule.findFirst({ where: identity, select: { id: true } });
       if (duplicate) throw new ConflictException('SHIFT_NEED_RULE_EXISTS');
       const row = await tx.shiftNeedRule.create({
-        data: { organizationId, ...input, weekday: input.weekday ?? null, requiredSkillCode: input.requiredSkillCode ?? null },
+        data: { organizationId, ...normalized, weekday: input.weekday ?? null, requiredSkillCode: input.requiredSkillCode ?? null },
         include: { shiftType: { select: shiftTypeSelect } },
       });
       await this.appendAudit(tx, audit, organizationId, row.id, 'shift-need.created', 'ShiftNeedRule', 'shiftTypeId,dayType,weekday,requiredCount,profession,requiredSkillCode');
@@ -100,11 +102,13 @@ export class PrismaShiftPlanPersistence implements ShiftPlanPersistence {
       if (!current) throw new NotFoundException('SHIFT_NEED_RULE_NOT_FOUND');
       await this.assertShiftType(tx, organizationId, input.shiftTypeId ?? current.shiftTypeId, true);
       const complete = { ...current, ...input } as ShiftNeedRuleInput;
-      const duplicate = await tx.shiftNeedRule.findFirst({ where: { ...this.ruleIdentity(organizationId, complete), id: { not: id } }, select: { id: true } });
+      const category = await this.resolveRuleCategory(tx, organizationId, complete.profession, complete.jobCategoryId);
+      const normalized = { ...input, profession: category.profession, jobCategoryId: category.id };
+      const duplicate = await tx.shiftNeedRule.findFirst({ where: { ...this.ruleIdentity(organizationId, { ...complete, ...normalized }), id: { not: id } }, select: { id: true } });
       if (duplicate) throw new ConflictException('SHIFT_NEED_RULE_EXISTS');
       const row = await tx.shiftNeedRule.update({
         where: { id, organizationId },
-        data: { ...input, weekday: complete.weekday ?? null, requiredSkillCode: complete.requiredSkillCode ?? null },
+        data: { ...normalized, weekday: complete.weekday ?? null, requiredSkillCode: complete.requiredSkillCode ?? null },
         include: { shiftType: { select: shiftTypeSelect } },
       });
       await this.appendAudit(tx, audit, organizationId, id, 'shift-need.updated', 'ShiftNeedRule', Object.keys(input).sort().join(','));
@@ -182,7 +186,8 @@ export class PrismaShiftPlanPersistence implements ShiftPlanPersistence {
       dayType: row.dayType,
       weekday: row.weekday,
       requiredCount: row.requiredCount,
-      profession: row.profession,
+      profession: row.profession ?? undefined,
+      jobCategoryId: row.jobCategoryId,
       requiredSkillCode: row.requiredSkillCode,
       active: row.active,
     }));
@@ -202,6 +207,7 @@ export class PrismaShiftPlanPersistence implements ShiftPlanPersistence {
           shiftType: source.shiftType,
           requiredCount: item.requiredCount,
           profession: item.profession,
+          jobCategoryId: source.jobCategoryId,
           requiredSkillCode: item.requiredSkillCode,
           dayType: item.dayType,
         };
@@ -215,9 +221,32 @@ export class PrismaShiftPlanPersistence implements ShiftPlanPersistence {
       shiftTypeId: input.shiftTypeId,
       dayType: input.dayType as ShiftNeedDayType,
       weekday: input.weekday ?? null,
-      profession: input.profession,
+      ...(input.jobCategoryId ? { jobCategoryId: input.jobCategoryId } : { profession: input.profession }),
       requiredSkillCode: input.requiredSkillCode ?? null,
     };
+  }
+
+  private async resolveRuleCategory(
+    tx: Prisma.TransactionClient, organizationId: string,
+    profession?: ShiftNeedRuleInput['profession'], categoryId?: string,
+  ): Promise<{ id: string; profession: ShiftNeedRuleInput['profession'] | null }> {
+    const organization = await tx.organization.findUnique({
+      where: { id: organizationId }, select: { industryProfile: { select: { code: true } } },
+    });
+    if (!organization) throw new NotFoundException('WORKSPACE_NOT_FOUND');
+    const industry = organization.industryProfile?.code ?? 'HEALTHCARE';
+    if (industry !== 'HEALTHCARE' && profession) throw new BadRequestException('JOB_CATEGORY_REQUIRED_FOR_SECTOR');
+    const category = categoryId
+      ? await tx.jobCategory.findFirst({ where: { id: categoryId, organizationId, active: true } })
+      : profession ? await tx.jobCategory.findUnique({ where: { organizationId_code: { organizationId, code: profession } } }) : null;
+    if (!category?.active) throw new BadRequestException('JOB_CATEGORY_NOT_IN_WORKSPACE');
+    if (industry === 'HEALTHCARE') {
+      const allowed = ['DOCTOR', 'NURSE', 'MIDWIFE', 'TECHNICIAN', 'OTHER'] as const;
+      if (!allowed.some(code => code === category.code)) throw new BadRequestException('HEALTHCARE_CATEGORY_UNSUPPORTED');
+      if (profession && profession !== category.code) throw new BadRequestException('JOB_CATEGORY_PROFESSION_CONFLICT');
+      return { id: category.id, profession: category.code as ShiftNeedRuleInput['profession'] };
+    }
+    return { id: category.id, profession: null };
   }
 
   private async assertShiftType(tx: Prisma.TransactionClient, organizationId: string, id: string, requireActive = false): Promise<void> {

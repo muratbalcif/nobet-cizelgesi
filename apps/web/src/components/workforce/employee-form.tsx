@@ -1,7 +1,8 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { webApi } from '@/client/api';
+import { useSession } from '@/components/auth/session-provider';
 import { ApiProblemError } from '@/shared/api/api-error';
 import { Employee, EmployeeValues, professionLabels } from './employee-types';
 import { parseEmployeeFte } from './employee-form-values';
@@ -14,12 +15,47 @@ interface EmployeeFormProps {
 }
 
 export function EmployeeForm({ workspaceId, employee, onSaved, onCancel }: EmployeeFormProps) {
+  const { workspaces } = useSession();
+  const generic = (workspaces.find(w => w.id === workspaceId)?.industryCode ?? 'HEALTHCARE') !== 'HEALTHCARE';
+  const [categories, setCategories] = useState<Array<{ id: string; code: string; displayName: string; active: boolean }>>([]);
+  const [categoryId, setCategoryId] = useState(employee?.jobCategoryId ?? '');
+  const [newCategoryCode, setNewCategoryCode] = useState('');
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [creatingCategory, setCreatingCategory] = useState(false);
   const [fullName, setFullName] = useState(employee?.fullName ?? '');
   const [profession, setProfession] = useState(employee?.profession ?? 'NURSE');
   const [skills, setSkills] = useState(employee?.skills.join(', ') ?? '');
   const [fte, setFte] = useState(employee?.fte.replace('.', ',') ?? '1,00');
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (!generic) return;
+    const controller = new AbortController();
+    void webApi<Array<{ id: string; code: string; displayName: string; active: boolean }>>(
+      `/workspaces/${workspaceId}/job-categories`, { signal: controller.signal }
+    ).then(rows => { if (!controller.signal.aborted) setCategories(rows.filter(row => row.active)); })
+      .catch(() => { if (!controller.signal.aborted) setError('Görev kategorileri alınamadı.'); });
+    return () => controller.abort();
+  }, [workspaceId, generic]);
+
+  async function addCategory() {
+    if (!generic || !newCategoryCode.trim() || !newCategoryName.trim()) return;
+    setCreatingCategory(true);
+    setError(undefined);
+    try {
+      const category = await webApi<{ id: string; code: string; displayName: string; active: boolean }>(
+        `/workspaces/${workspaceId}/job-categories`,
+        { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ code: newCategoryCode.trim().toUpperCase(), displayName: newCategoryName.trim() }) },
+      );
+      setCategories(rows => [...rows, category]);
+      setCategoryId(category.id);
+      setNewCategoryCode('');
+      setNewCategoryName('');
+    } catch {
+      setError('Görev kategorisi oluşturulamadı.');
+    } finally { setCreatingCategory(false); }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -32,7 +68,7 @@ export function EmployeeForm({ workspaceId, employee, onSaved, onCancel }: Emplo
     setSaving(true);
     const values: EmployeeValues = {
       fullName: fullName.trim(),
-      profession,
+      ...(generic ? { jobCategoryId: categoryId } : { profession }),
       skills: skills.split(',').map((skill) => skill.trim()).filter(Boolean),
       fte: parsedFte,
     };
@@ -59,11 +95,26 @@ export function EmployeeForm({ workspaceId, employee, onSaved, onCancel }: Emplo
         <label className="block text-sm font-medium text-slate-800">Ad soyad
           <input required minLength={2} maxLength={120} autoFocus value={fullName} onChange={(event) => setFullName(event.target.value)} className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-base" />
         </label>
-        <label className="block text-sm font-medium text-slate-800">Meslek
-          <select value={profession} onChange={(event) => setProfession(event.target.value as EmployeeValues['profession'])} className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base">
+        {generic ? <div className="space-y-3">
+          <label className="block text-sm font-medium text-slate-800">Görev kategorisi
+            <select value={categoryId} onChange={event => setCategoryId(event.target.value)} required className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base">
+              <option value="">Görev seçin</option>
+              {categories.map(category => <option key={category.id} value={category.id}>{category.displayName}</option>)}
+            </select>
+          </label>
+          <div className="rounded-xl border border-slate-200 p-3">
+            <p className="mb-2 text-sm font-medium text-slate-700">Yeni görev kategorisi</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <input aria-label="Görev kodu" placeholder="Örn. GUARD" value={newCategoryCode} onChange={event => setNewCategoryCode(event.target.value)} className="min-h-10 rounded-lg border border-slate-300 px-3 text-sm" />
+              <input aria-label="Görev adı" placeholder="Örn. Güvenlik görevlisi" value={newCategoryName} onChange={event => setNewCategoryName(event.target.value)} className="min-h-10 rounded-lg border border-slate-300 px-3 text-sm" />
+            </div>
+            <button type="button" onClick={() => void addCategory()} disabled={creatingCategory || !newCategoryCode.trim() || !newCategoryName.trim()} className="mt-2 rounded-lg border border-teal-700 px-3 py-2 text-sm text-teal-800 disabled:opacity-50">Görev kategorisi ekle</button>
+          </div>
+        </div> : <label className="block text-sm font-medium text-slate-800">Meslek
+          <select value={profession ?? 'NURSE'} onChange={event => setProfession(event.target.value as NonNullable<EmployeeValues['profession']>)} className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base">
             {Object.entries(professionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
-        </label>
+        </label>}
         <label className="block text-sm font-medium text-slate-800">Yetkinlikler / çalıştığı birimler
           <input value={skills} onChange={(event) => setSkills(event.target.value)} placeholder="Örn. Yoğun bakım, acil servis, ACLS" className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-base" />
           <span className="mt-1 block text-xs font-normal text-slate-500">Serbest metin olarak yetkinlik veya çalıştığı birim girin; birden fazla bilgiyi virgülle ayırın.</span>

@@ -12,7 +12,8 @@ export interface NeedRuleInput {
   readonly dayType: NeedDayType;
   readonly weekday?: number | null;
   readonly requiredCount: number;
-  readonly profession: string;
+  readonly profession?: string;
+  readonly jobCategoryId?: string | null;
   readonly requiredSkillCode?: string | null;
 }
 
@@ -34,7 +35,8 @@ export function validateNeedRule(input: NeedRuleInput): void {
   if (!Number.isInteger(input.requiredCount) || input.requiredCount < 1 || input.requiredCount > 99) {
     throw new Error('SHIFT_NEED_COUNT_INVALID');
   }
-  if (!['DOCTOR', 'NURSE', 'MIDWIFE', 'TECHNICIAN', 'OTHER'].includes(input.profession)) throw new Error('SHIFT_NEED_PROFESSION_INVALID');
+  if (input.profession !== undefined && !['DOCTOR', 'NURSE', 'MIDWIFE', 'TECHNICIAN', 'OTHER'].includes(input.profession)) throw new Error('SHIFT_NEED_PROFESSION_INVALID');
+  if (!input.profession && !input.jobCategoryId) throw new Error('SHIFT_NEED_CATEGORY_REQUIRED');
   const weekday = input.weekday ?? null;
   if (weekday !== null) {
     const inScope = Number.isInteger(weekday)
@@ -75,7 +77,7 @@ export function dailyNeedRules(
 }
 
 function requirementKey(rule: DailyNeedRule): string {
-  return `${rule.shiftTypeId}\0${rule.profession}\0${rule.requiredSkillCode?.toUpperCase() ?? ''}`;
+  return `${rule.shiftTypeId}\0${rule.jobCategoryId ?? rule.profession ?? ''}\0${rule.requiredSkillCode?.toUpperCase() ?? ''}`;
 }
 
 function parseDate(value: string): Date {

@@ -22,6 +22,12 @@ export class WorkspacesController {
   }
 
   @Authenticated()
+  @Get('industries')
+  industries() {
+    return this.workspaces.industries();
+  }
+
+  @Authenticated()
   @Get()
   list(@CurrentActor() actor: ActorContext) {
     return this.workspaces.list(actor);

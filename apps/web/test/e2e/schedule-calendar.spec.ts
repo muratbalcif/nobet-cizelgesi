@@ -6,7 +6,7 @@ async function loginAndCreateWorkspace(page: import('@playwright/test').Page, em
   await page.getByLabel('Parola').fill('Password123!');
   await page.getByRole('button', { name: 'Giriş yap' }).click();
   await expect(page).toHaveURL(/\/app$/);
-  await page.getByLabel('Hastane adı').fill('Sentetik Hastane');
+  await page.getByLabel('Kurum adı').fill('Sentetik Hastane');
   await page.getByLabel('Birim adı').fill(unit);
   await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
   await expect(page.getByRole('heading', { name: unit })).toBeVisible();

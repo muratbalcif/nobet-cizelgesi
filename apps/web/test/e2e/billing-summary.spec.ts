@@ -5,7 +5,7 @@ test('workspace owner sees tenant-scoped plan and usage without a checkout', asy
   await page.getByLabel('E-posta').fill('billing-owner@example.test');
   await page.getByLabel('Parola').fill('Password123!');
   await page.getByRole('button', { name: 'Giriş yap' }).click();
-  await page.getByLabel('Hastane adı').fill('Sentetik Deneme Hastanesi');
+  await page.getByLabel('Kurum adı').fill('Sentetik Deneme Hastanesi');
   await page.getByLabel('Birim adı').fill('Deneme Birimi');
   await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
   await expect(page.getByRole('heading', { name: 'Deneme Birimi' })).toBeVisible();
@@ -20,7 +20,7 @@ test('viewer cannot query subscription details of another workspace or make bill
   await page.getByLabel('E-posta').fill('billing-viewer@example.test');
   await page.getByLabel('Parola').fill('Password123!');
   await page.getByRole('button', { name: 'Giriş yap' }).click();
-  await page.getByLabel('Hastane adı').fill('Sentetik Görüntüleme Hastanesi');
+  await page.getByLabel('Kurum adı').fill('Sentetik Görüntüleme Hastanesi');
   await page.getByLabel('Birim adı').fill('İlk Birim');
   await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
   const second = await page.evaluate(async () => {

@@ -16,7 +16,7 @@ test('manager creates and approves leave, adds unavailable days, and sees overla
   await page.getByLabel('E-posta').fill('availability-manager@example.test');
   await page.getByLabel('Parola').fill('Password123!');
   await page.getByRole('button', { name: 'Giriş yap' }).click();
-  await page.getByLabel('Hastane adı').fill('Uygunluk Hastanesi');
+  await page.getByLabel('Kurum adı').fill('Uygunluk Hastanesi');
   await page.getByLabel('Birim adı').fill('Acil Servis');
   await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
   await page.getByRole('link', { name: 'İzin ve uygunluk' }).click();
@@ -64,7 +64,7 @@ test('viewer can review the calendar but cannot create or decide records', async
   await page.getByLabel('E-posta').fill('availability-viewer@example.test');
   await page.getByLabel('Parola').fill('Password123!');
   await page.getByRole('button', { name: 'Giriş yap' }).click();
-  await page.getByLabel('Hastane adı').fill('Görüntüleme Hastanesi');
+  await page.getByLabel('Kurum adı').fill('Görüntüleme Hastanesi');
   await page.getByLabel('Birim adı').fill('İlk Birim');
   await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
   const secondWorkspace = await page.evaluate(async () => fetch('/api/backend/workspaces', {

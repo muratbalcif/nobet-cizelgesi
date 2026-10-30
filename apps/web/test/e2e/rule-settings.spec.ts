@@ -5,7 +5,7 @@ async function createWorkspace(page: import('@playwright/test').Page, email = 'r
   await page.getByLabel('E-posta').fill(email);
   await page.getByLabel('Parola').fill('Password123!');
   await page.getByRole('button', { name: 'Giriş yap' }).click();
-  await page.getByLabel('Hastane adı').fill('Ortak Etiket Hastanesi');
+  await page.getByLabel('Kurum adı').fill('Ortak Etiket Hastanesi');
   await page.getByLabel('Birim adı').fill(unitName);
   await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
 }

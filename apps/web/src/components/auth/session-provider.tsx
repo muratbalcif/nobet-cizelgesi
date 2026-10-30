@@ -10,6 +10,7 @@ export interface WorkspaceSummary {
   name: string;
   unitName: string;
   timezone: string;
+  industryCode?: string;
   role: 'OWNER' | 'SCHEDULER' | 'VIEWER';
 }
 
