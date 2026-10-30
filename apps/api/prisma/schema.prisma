@@ -592,6 +592,7 @@ model GenerationJob {
   revisionId            String
   createdBy             String
   correlationId         String?            @db.VarChar(128)
+  requestId             String?            @db.VarChar(128)
   sourceRevisionVersion Int
   snapshotHash          String             @db.Char(71)
   status                GenerationJobStatus @default(QUEUED)

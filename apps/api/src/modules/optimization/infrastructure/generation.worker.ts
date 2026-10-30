@@ -1,4 +1,6 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Inject } from '@nestjs/common';
+import { Injectable, OnModuleDestroy, OnModuleInit, Inject } from '@nestjs/common';
+import { writeStructuredLog } from '../../../shared/observability/structured-log';
+import { observabilityMetrics } from '../../../shared/observability/observability-metrics';
 import { Job, Worker } from 'bullmq';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -21,7 +23,6 @@ import { safeSolverStderrSummary, solverSubprocessEnvironment } from './solver-p
 
 @Injectable()
 export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(GenerationWorker.name);
   private worker?: Worker<GenerationQueueMessage>;
   private readonly activeChildren = new Set<ChildProcess>();
 
@@ -29,14 +30,19 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
     @Inject(SOLVER_SNAPSHOT_STORE) private readonly snapshots: SolverSnapshotStore,
     @Inject(AUDIT_OUTBOX_WRITER) private readonly auditOutbox: AuditOutboxWriter) {}
 
+  isReady(): boolean {
+    return process.env.GENERATION_WORKER_ENABLED !== 'true' || Boolean(this.worker);
+  }
+
   onModuleInit(): void {
     if (process.env.GENERATION_WORKER_ENABLED !== 'true') return;
     const concurrency = boundedInteger(process.env.GENERATION_WORKER_CONCURRENCY ?? '2', 1, 10);
     this.worker = new Worker<GenerationQueueMessage>(GENERATION_QUEUE_NAME, (job) => this.process(job), {
       connection: redisConnection(), concurrency, lockDuration: 30_000,
     });
-    this.worker.on('failed', (job, error) => this.logger.warn(JSON.stringify({ event: 'generation.worker.job_failed', jobId: job?.data.jobId, errorCode: safeErrorCode(error) })));
-    this.worker.on('error', () => this.logger.error(JSON.stringify({ event: 'generation.worker.connection_failed', errorCode: 'REDIS_WORKER_ERROR' })));
+    writeStructuredLog('info', 'generation.worker.ready', { outcome: 'running' });
+    this.worker.on('failed', (job, error) => writeStructuredLog('warn', 'generation.worker.job_failed', { jobId: job?.data.jobId, requestId: job?.data.requestId, correlationId: job?.data.correlationId, errorCode: safeErrorCode(error) }));
+    this.worker.on('error', () => writeStructuredLog('error', 'generation.worker.connection_failed', { errorCode: 'REDIS_WORKER_ERROR' }));
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -53,12 +59,12 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
     const row = await this.db.generationJob.findFirst({ where: { jobId: message.jobId, organizationId: message.tenantId,
       revisionId: message.revisionId, snapshotHash: message.snapshotHash } });
     if (!row) {
-      this.logger.error(JSON.stringify({ event: 'generation.worker.job_not_found', jobId: message.jobId, errorCode: 'GENERATION_JOB_NOT_FOUND' }));
+      writeStructuredLog('error', 'generation.worker.job_not_found', { jobId: message.jobId, requestId: message.requestId, correlationId: message.correlationId, errorCode: 'GENERATION_JOB_NOT_FOUND' });
       return;
     }
     if (row.status === 'CANCELLED' || row.status === 'COMPLETED') return;
     if (row.status !== 'QUEUED') {
-      this.logger.warn(JSON.stringify({ event: 'generation.worker.job_skipped', jobId: row.jobId, status: row.status, errorCode: 'GENERATION_JOB_NOT_QUEUED' }));
+      writeStructuredLog('warn', 'generation.worker.job_skipped', { jobId: row.jobId, requestId: row.requestId ?? message.requestId, correlationId: row.correlationId ?? message.correlationId, status: row.status, errorCode: 'GENERATION_JOB_NOT_QUEUED' });
       return;
     }
     const started = await this.db.generationJob.updateMany({
@@ -70,31 +76,43 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
       await this.markStaleOrExhausted(row);
       const latest = await this.db.generationJob.findFirst({ where: { jobId: row.jobId, organizationId: row.organizationId },
         include: { revision: { select: { status: true, version: true } } } });
-      this.logger.error(JSON.stringify({ event: 'generation.worker.start_rejected', jobId: row.jobId,
+      writeStructuredLog('error', 'generation.worker.start_rejected', { jobId: row.jobId, requestId: row.requestId ?? message.requestId, correlationId: row.correlationId ?? message.correlationId,
         observedStatus: latest?.status ?? 'MISSING', revisionStatus: latest?.revision.status ?? 'MISSING',
         revisionVersion: latest?.revision.version ?? null, expectedRevisionVersion: row.sourceRevisionVersion + 1,
-        errorCode: latest?.errorCode ?? 'GENERATION_START_PRECONDITION_FAILED' }));
+        errorCode: latest?.errorCode ?? 'GENERATION_START_PRECONDITION_FAILED' });
       return;
     }
-    this.logger.log(JSON.stringify({ event: 'generation.worker.started', jobId: row.jobId, attempt: row.attempts + 1, timeoutSeconds: row.timeoutSeconds }));
+    const queueDelaySeconds = Math.max(0, (Date.now() - Number(queueJob.timestamp ?? row.createdAt.getTime())) / 1000);
+    observabilityMetrics.observeGeneration({ outcome: 'running', queueDelaySeconds });
+    writeStructuredLog('info', 'generation.worker.started', { jobId: row.jobId, requestId: row.requestId ?? message.requestId, correlationId: row.correlationId ?? message.correlationId, attempt: row.attempts + 1, timeoutSeconds: row.timeoutSeconds, queueDelayMs: queueDelaySeconds * 1000 });
     const attempt = row.attempts + 1;
+    let solverDurationSeconds = 0;
+    let solverStartedAt = 0;
     try {
       const input = await this.snapshots.getForWorker(row.jobId, row.snapshotHash);
       const progressed = await this.db.generationJob.updateMany({ where: { jobId: row.jobId, status: 'RUNNING' }, data: { progress: 10 } });
       if (progressed.count !== 1) return;
       const correlationId = row.correlationId ?? `generation:${row.jobId}`;
-      const raw = await this.runSolver(input, row.timeoutSeconds, row.jobId, correlationId);
-      if (raw === null) return;
+      solverStartedAt = Date.now();
+      const raw = await this.runSolver(input, row.timeoutSeconds, row.jobId, correlationId, row.requestId ?? message.requestId);
+      solverDurationSeconds = (Date.now() - solverStartedAt) / 1000;
+      if (raw === null) { observabilityMetrics.observeGeneration({ outcome: 'cancelled' }); return; }
       const result = validateSolverWorkerResponse(raw, correlationId, input);
       if (result.status === 'INVALID_INPUT') throw new Error('SOLVER_INVALID_INPUT');
       if (result.status === 'ENGINE_ERROR') throw new Error('ENGINE_ERROR');
       let attestation: IndependentValidationAttestation | undefined;
       if (result.status === 'OPTIMAL' || result.status === 'FEASIBLE') attestation = await this.validateHardRules(row, result, input);
       await this.complete(row, result, attestation);
+      observabilityMetrics.observeGeneration({ outcome: 'completed', solverDurationSeconds });
+      writeStructuredLog('info', 'generation.worker.completed', { jobId: row.jobId, requestId: row.requestId ?? message.requestId, correlationId, outcome: 'completed', solverDurationMs: solverDurationSeconds * 1000 });
     } catch (error) {
+      if (solverStartedAt && !solverDurationSeconds) solverDurationSeconds = (Date.now() - solverStartedAt) / 1000;
       const code = safeErrorCode(error);
       const retry = await this.failAttempt(row, attempt, code);
-      this.logger.warn(JSON.stringify({ event: 'generation.worker.attempt_failed', jobId: row.jobId, attempt, retry, errorCode: code }));
+      observabilityMetrics.observeGeneration({ outcome: 'failed', errorCode: code, ...(solverDurationSeconds ? { solverDurationSeconds } : {}) });
+      if (!retry) observabilityMetrics.observeGeneration({ outcome: 'dead_letter', errorCode: code });
+      if (solverDurationSeconds) writeStructuredLog('info', 'generation.worker.solver_duration', { jobId: row.jobId, requestId: row.requestId ?? message.requestId, correlationId: row.correlationId ?? message.correlationId, solverDurationMs: solverDurationSeconds * 1000, outcome: 'failed' });
+      writeStructuredLog(retry ? 'warn' : 'error', retry ? 'generation.worker.attempt_failed' : 'generation.worker.dead_letter', { jobId: row.jobId, requestId: row.requestId ?? message.requestId, correlationId: row.correlationId ?? message.correlationId, attempt, retry, outcome: retry ? 'retry' : 'dead_letter', errorCode: code });
       if (retry) throw new Error(code);
     }
   }
@@ -109,7 +127,7 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
           data: { status: 'FAILED', errorCode: 'STALE_REVISION', completedAt: new Date() } });
         if (stale.count) await this.auditOutbox.append(tx, { eventId: randomUUID(), actorId: row.createdBy, organizationId: row.organizationId,
           action: 'schedule.generation.stale', eventType: 'generation.job.failed', aggregateType: 'GenerationJob', aggregateId: row.jobId,
-          correlationId: row.correlationId ?? `generation:${row.jobId}`, requestId: row.jobId,
+          correlationId: row.correlationId ?? `generation:${row.jobId}`, requestId: row.requestId ?? row.jobId,
           payload: { jobId: row.jobId, scheduleId: row.scheduleId, revisionId: row.revisionId, snapshotHash: row.snapshotHash, errorCode: 'STALE_REVISION' } });
         return;
       }
@@ -124,7 +142,7 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
       }
       await this.auditOutbox.append(tx, { eventId: randomUUID(), actorId: row.createdBy, organizationId: row.organizationId,
         action: 'schedule.generation.completed', eventType: 'generation.job.completed', aggregateType: 'GenerationJob', aggregateId: row.jobId,
-        correlationId: row.correlationId ?? `generation:${row.jobId}`, requestId: row.jobId,
+        correlationId: row.correlationId ?? `generation:${row.jobId}`, requestId: row.requestId ?? row.jobId,
         payload: { jobId: row.jobId, scheduleId: row.scheduleId, revisionId: row.revisionId, snapshotHash: row.snapshotHash, solverStatus: result.status } });
     });
   }
@@ -141,8 +159,8 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
         const deliveryId = `${row.jobId}-retry-${attempt}`;
         await this.auditOutbox.append(tx, { eventId: randomUUID(), actorId: row.createdBy, organizationId: row.organizationId,
           action: 'schedule.generation.retry_queued', eventType: 'generation.job.queued', aggregateType: 'GenerationJob', aggregateId: row.jobId,
-          correlationId: row.correlationId ?? `generation:${row.jobId}`, requestId: row.jobId,
-          payload: { jobId: row.jobId, deliveryId, tenantId: row.organizationId, scheduleId: row.scheduleId, revisionId: row.revisionId, snapshotHash: row.snapshotHash, correlationId: row.correlationId ?? `generation:${row.jobId}` },
+          correlationId: row.correlationId ?? `generation:${row.jobId}`, requestId: row.requestId ?? row.jobId,
+          payload: { jobId: row.jobId, deliveryId, tenantId: row.organizationId, scheduleId: row.scheduleId, revisionId: row.revisionId, snapshotHash: row.snapshotHash, correlationId: row.correlationId ?? `generation:${row.jobId}`, requestId: row.requestId ?? row.jobId },
           availableAt: new Date(Date.now() + generationRetryDelayMs(attempt)) });
       } else {
         const reopened = await tx.scheduleRevision.updateMany({
@@ -154,7 +172,7 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
         }
         await this.auditOutbox.append(tx, { eventId: randomUUID(), actorId: row.createdBy, organizationId: row.organizationId,
           action: 'schedule.generation.failed', eventType: 'generation.job.failed', aggregateType: 'GenerationJob', aggregateId: row.jobId,
-          correlationId: row.correlationId ?? `generation:${row.jobId}`, requestId: row.jobId,
+          correlationId: row.correlationId ?? `generation:${row.jobId}`, requestId: row.requestId ?? row.jobId,
           payload: { jobId: row.jobId, scheduleId: row.scheduleId, revisionId: row.revisionId, snapshotHash: row.snapshotHash, errorCode: code } });
       }
       return retry;
@@ -166,6 +184,8 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
     if (!current || current.status === 'CANCELLED' || current.status === 'COMPLETED') return;
     const stale = current.revision.status !== 'GENERATING' || current.revision.version !== current.sourceRevisionVersion + 1;
     const code = stale ? 'STALE_REVISION' : 'GENERATION_ATTEMPTS_EXHAUSTED';
+    observabilityMetrics.observeGeneration({ outcome: 'dead_letter', errorCode: code });
+    writeStructuredLog('error', 'generation.worker.dead_letter', { jobId: row.jobId, requestId: row.requestId ?? row.jobId, correlationId: row.correlationId ?? `generation:${row.jobId}`, outcome: 'dead_letter', errorCode: code });
     await this.db.$transaction(async (tx) => {
       const changed = await tx.generationJob.updateMany({ where: { jobId: row.jobId, organizationId: row.organizationId, status: 'QUEUED' },
         data: { status: 'FAILED', errorCode: code, completedAt: new Date() } });
@@ -177,7 +197,7 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
       }
       await this.auditOutbox.append(tx, { eventId: randomUUID(), actorId: row.createdBy, organizationId: row.organizationId,
         action: `schedule.generation.${stale ? 'stale' : 'attempts_exhausted'}`, eventType: 'generation.job.failed', aggregateType: 'GenerationJob', aggregateId: row.jobId,
-        correlationId: row.correlationId ?? `generation:${row.jobId}`, requestId: row.jobId,
+        correlationId: row.correlationId ?? `generation:${row.jobId}`, requestId: row.requestId ?? row.jobId,
         payload: { jobId: row.jobId, scheduleId: row.scheduleId, revisionId: row.revisionId, snapshotHash: row.snapshotHash, errorCode: code } });
     });
   }
@@ -254,7 +274,7 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
       snapshotHash: row.snapshotHash, rulesetVersionId: input.rulesetVersionId }, { publishedDuties, hasUnverifiedTemporaryStaffing: temporaryStaffing > 0 });
   }
 
-  private async runSolver(input: SolverInputV2, timeoutSeconds: number, jobId: string, correlationId: string): Promise<unknown> {
+  private async runSolver(input: SolverInputV2, timeoutSeconds: number, jobId: string, correlationId: string, requestId: string): Promise<unknown> {
     const configured = process.env.SOLVER_PYTHON_BIN;
     const rootFromCwd = existsSync(resolve(process.cwd(), 'apps/solver/solver.py')) ? process.cwd() : resolve(process.cwd(), '../..');
     const localPython = resolve(rootFromCwd, 'apps/solver/.venv/bin/python');
@@ -303,8 +323,7 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
       child.once('close', (code) => {
         cleanup();
         const stderrSummary = safeSolverStderrSummary(Buffer.concat(stderr));
-        if (stderrBytes > 0) this.logger.warn(JSON.stringify({ event: 'generation.worker.solver_stderr', jobId, correlationId,
-          stderrBytes, capturedBytes: stderrSummary.bytes, stderrSha256: stderrSummary.sha256, codes: stderrSummary.codes }));
+        if (stderrBytes > 0) writeStructuredLog('warn', 'generation.worker.solver_stderr', { jobId, requestId, correlationId, bytes: stderrBytes, capturedBytes: stderrSummary.bytes, stderrSha256: stderrSummary.sha256 });
         if (settled) return;
         settled = true;
         if (cancelled) return resolvePromise(null);
@@ -334,7 +353,7 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
 function isMessage(value: unknown): value is GenerationQueueMessage {
   if (!value || typeof value !== 'object') return false;
   const message = value as Record<string, unknown>;
-  return ['jobId', 'deliveryId', 'tenantId', 'revisionId'].every((key) => typeof message[key] === 'string')
+  return ['jobId', 'deliveryId', 'tenantId', 'revisionId', 'requestId', 'correlationId'].every((key) => typeof message[key] === 'string')
     && typeof message.snapshotHash === 'string' && /^sha256:[a-f0-9]{64}$/u.test(message.snapshotHash);
 }
 

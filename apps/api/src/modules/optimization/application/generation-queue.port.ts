@@ -5,6 +5,7 @@ export interface GenerationQueueMessage {
   readonly revisionId: string;
   readonly snapshotHash: string;
   readonly correlationId: string;
+  readonly requestId: string;
 }
 
 export interface GenerationQueue {

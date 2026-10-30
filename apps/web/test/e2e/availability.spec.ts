@@ -5,6 +5,12 @@ function monthDate(day: number): string {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), day)).toISOString().slice(0, 10);
 }
 
+function dayButtonName(day: number): string {
+  const now = new Date();
+  const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), day));
+  return `${date.toLocaleDateString('tr-TR', { timeZone: 'UTC' })} için kayıt ekle`;
+}
+
 test('manager creates and approves leave, adds unavailable days, and sees overlap feedback', async ({ page }) => {
   await page.goto('/login');
   await page.getByLabel('E-posta').fill('availability-manager@example.test');
@@ -16,7 +22,7 @@ test('manager creates and approves leave, adds unavailable days, and sees overla
   await page.getByRole('link', { name: 'İzin ve uygunluk' }).click();
 
   await expect(page.getByRole('heading', { name: 'İzin ve uygunluk' })).toBeVisible();
-  await page.getByRole('button', { name: /2.*için kayıt ekle/ }).first().click();
+  await page.getByRole('button', { name: dayButtonName(2), exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'İzin veya mazeret ekle' })).toBeVisible();
   await expect(page.getByLabel('Başlangıç tarihi')).toHaveValue(monthDate(2));
   await expect(page.getByLabel('Bitiş tarihi')).toHaveValue(monthDate(2));
@@ -29,20 +35,20 @@ test('manager creates and approves leave, adds unavailable days, and sees overla
   await page.getByRole('button', { name: 'İzni onayla' }).click();
   await expect(page.getByText('Onaylandı', { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: /2.*için kayıt ekle/ }).first().click();
+  await page.getByRole('button', { name: dayButtonName(2), exact: true }).click();
   await page.getByLabel('Personel').selectOption({ label: 'Test Hemşire 01' });
   await page.getByRole('button', { name: 'Kaydı ekle' }).click();
   await expect(page.getByRole('dialog').getByRole('alert')).toContainText('aynı personelin başka bir izin kaydı var');
 
   await page.getByRole('button', { name: 'Pencereyi kapat' }).click();
-  await page.getByRole('button', { name: /5.*için kayıt ekle/ }).first().click();
+  await page.getByRole('button', { name: dayButtonName(5), exact: true }).click();
   await page.getByLabel('Kayıt türü').selectOption('UNAVAILABLE');
   await page.getByLabel('Başlangıç tarihi').fill(monthDate(5));
   await page.getByLabel('Bitiş tarihi').fill(monthDate(5));
   await page.getByRole('button', { name: 'Kaydı ekle' }).click();
   await expect(page.getByText('Nöbet tutamaz')).toBeVisible();
 
-  await page.getByRole('button', { name: /7.*için kayıt ekle/ }).first().click();
+  await page.getByRole('button', { name: dayButtonName(7), exact: true }).click();
   await page.getByLabel('Kayıt türü').selectOption('PREFERENCE');
   await page.getByLabel('Vardiya tercihi').selectOption('NIGHT');
   await page.getByLabel('Tercih ağırlığı (1–5)').selectOption('4');

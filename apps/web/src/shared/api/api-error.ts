@@ -3,6 +3,7 @@ export class ApiProblemError extends Error {
     readonly status: number,
     readonly code: string,
     readonly correlationId?: string,
+    readonly requestId?: string,
   ) {
     super(code);
     this.name = 'ApiProblemError';
@@ -12,6 +13,7 @@ export class ApiProblemError extends Error {
 interface ApiProblemBody {
   code?: unknown;
   correlationId?: unknown;
+  requestId?: unknown;
 }
 
 function isSafeCode(value: unknown): value is string {
@@ -19,9 +21,13 @@ function isSafeCode(value: unknown): value is string {
 }
 
 function readCorrelationId(body: ApiProblemBody, response: Response): string | undefined {
-  if (typeof body.correlationId === 'string' && body.correlationId.length <= 128) return body.correlationId;
-  const header = response.headers.get('x-correlation-id');
-  return header && header.length <= 128 ? header : undefined;
+  const value = typeof body.correlationId === 'string' ? body.correlationId : response.headers.get('x-correlation-id');
+  return value && /^[A-Za-z0-9-]{8,64}$/u.test(value) ? value : undefined;
+}
+
+function readRequestId(body: ApiProblemBody, response: Response): string | undefined {
+  const value = typeof body.requestId === 'string' ? body.requestId : response.headers.get('x-request-id');
+  return value && /^[A-Za-z0-9-]{8,64}$/u.test(value) ? value : undefined;
 }
 
 export async function parseApiResponse<T>(response: Response): Promise<T> {
@@ -30,12 +36,13 @@ export async function parseApiResponse<T>(response: Response): Promise<T> {
     body = await response.json();
   } catch {
     if (response.ok) {
-      throw new ApiProblemError(502, 'INVALID_API_RESPONSE', response.headers.get('x-correlation-id') ?? undefined);
+      throw new ApiProblemError(502, 'INVALID_API_RESPONSE', readCorrelationId({}, response), readRequestId({}, response));
     }
     throw new ApiProblemError(
       response.status,
       'REQUEST_FAILED',
-      response.headers.get('x-correlation-id') ?? undefined,
+      readCorrelationId({}, response),
+      readRequestId({}, response),
     );
   }
 
@@ -45,6 +52,7 @@ export async function parseApiResponse<T>(response: Response): Promise<T> {
       response.status,
       isSafeCode(problem.code) ? problem.code : 'REQUEST_FAILED',
       readCorrelationId(problem, response),
+      readRequestId(problem, response),
     );
   }
 

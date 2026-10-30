@@ -168,7 +168,7 @@ const server = createServer(async (request, response) => {
     : {};
   response.setHeader('content-type', 'application/json; charset=utf-8');
 
-  if (url.pathname === '/health') {
+  if (['/health', '/health/ready', '/v1/health', '/v1/health/ready'].includes(url.pathname)) {
     response.writeHead(200).end(JSON.stringify({ status: 'ok' }));
     return;
   }

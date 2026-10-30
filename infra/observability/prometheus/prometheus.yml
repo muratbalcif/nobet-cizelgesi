@@ -1,0 +1,27 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    service_group: nobet-cizelgesi
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: nobet-api
+    metrics_path: /v1/health/metrics
+    scheme: http
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/metrics_bearer_token
+    static_configs:
+      - targets: ["api:3000"]
+
+  - job_name: nobet-solver-worker
+    metrics_path: /v1/health/metrics
+    scheme: http
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/metrics_bearer_token
+    static_configs:
+      - targets: ["solver-worker:3000"]

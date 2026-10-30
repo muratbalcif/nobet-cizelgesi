@@ -1,4 +1,5 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus } from '@nestjs/common';
+import { writeStructuredLog } from '../observability/structured-log';
 import { randomUUID } from 'node:crypto';
 import { RequestWithContext } from './request-context';
 
@@ -20,8 +21,6 @@ const titles: Record<number, string> = {
 
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
-  private readonly logger = new Logger(ApiExceptionFilter.name);
-
   catch(exception: unknown, host: ArgumentsHost): void {
     const http = host.switchToHttp();
     const request = http.getRequest<RequestWithContext>();
@@ -30,18 +29,10 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const code = this.safeCode(exception, status);
     const requestId = request.requestId ?? randomUUID();
     const correlationId = request.correlationId ?? requestId;
-    const route = request.route?.path ? `${request.baseUrl ?? ''}${request.route.path}` : 'unmatched';
-    const logRecord = JSON.stringify({
-      event: 'api.request.failed',
-      requestId,
-      correlationId,
-      method: request.method,
-      route,
-      status,
-      code,
-    });
-    if (status >= 500) this.logger.error(logRecord);
-    else this.logger.warn(logRecord);
+    const rawRoute = request.route?.path ? `${request.baseUrl ?? ''}${request.route.path}` : request.path ?? 'unmatched';
+    const normalizedRoute = rawRoute.replace(/^\/(?:v1\/)+/u, '/').replace(/:[A-Za-z][A-Za-z0-9_]*/gu, ':id').replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/giu, ':id');
+    const route = rawRoute === 'unmatched' ? rawRoute : `/v1${normalizedRoute.startsWith('/') ? normalizedRoute : `/${normalizedRoute}`}`;
+    writeStructuredLog(status >= 500 ? 'error' : 'warn', 'api.request.failed', { requestId, correlationId, method: request.method, route, statusCode: status, errorCode: code });
     response.status(status).type('application/problem+json').json({
       type: 'about:blank',
       title: titles[status] ?? (status >= 500 ? 'Internal Server Error' : 'Request Failed'),

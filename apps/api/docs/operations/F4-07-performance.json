@@ -1,0 +1,98 @@
+{
+  "generatedAt": "2026-10-30T07:05:48.392Z",
+  "syntheticOnly": true,
+  "completedScaleRuns": 6,
+  "p95": {
+    "endToEndMs": 55590,
+    "bullQueueDelayMs": 24784,
+    "generationQueueLatencyMs": 24801,
+    "solverRuntimeMs": 30919
+  },
+  "solverProcessResources": {
+    "launches": 9,
+    "totalCpuSeconds": 137.502,
+    "peakRssMb": 200.97
+  },
+  "measurements": [
+    {
+      "staff": 20,
+      "days": 30,
+      "shifts": 90,
+      "outcome": "FEASIBLE",
+      "bullQueueDelayMs": 0,
+      "generationQueueLatencyMs": 16,
+      "solverRuntimeMs": 30919,
+      "endToEndMs": 31575
+    },
+    {
+      "staff": 50,
+      "days": 31,
+      "shifts": 93,
+      "outcome": "OPTIMAL",
+      "bullQueueDelayMs": 1,
+      "generationQueueLatencyMs": 19,
+      "solverRuntimeMs": 20276,
+      "endToEndMs": 20971
+    },
+    {
+      "staff": 50,
+      "days": 31,
+      "shifts": 93,
+      "outcome": "OPTIMAL",
+      "bullQueueDelayMs": 1,
+      "generationQueueLatencyMs": 24,
+      "solverRuntimeMs": 5325,
+      "endToEndMs": 5592
+    },
+    {
+      "staff": 50,
+      "days": 31,
+      "shifts": 93,
+      "outcome": "OPTIMAL",
+      "bullQueueDelayMs": 5571,
+      "generationQueueLatencyMs": 5584,
+      "solverRuntimeMs": 18985,
+      "endToEndMs": 24794
+    },
+    {
+      "staff": 20,
+      "days": 30,
+      "shifts": 90,
+      "outcome": "FEASIBLE",
+      "bullQueueDelayMs": 0,
+      "generationQueueLatencyMs": 25,
+      "solverRuntimeMs": 30510,
+      "endToEndMs": 30765
+    },
+    {
+      "staff": 20,
+      "days": 30,
+      "shifts": 90,
+      "outcome": "FEASIBLE",
+      "bullQueueDelayMs": 24784,
+      "generationQueueLatencyMs": 24801,
+      "solverRuntimeMs": 30563,
+      "endToEndMs": 55590
+    },
+    {
+      "staff": 1,
+      "days": 0.6666666666666666,
+      "shifts": 2,
+      "outcome": "INFEASIBLE",
+      "bullQueueDelayMs": 1,
+      "generationQueueLatencyMs": 7,
+      "solverRuntimeMs": 360,
+      "endToEndMs": 556
+    },
+    {
+      "staff": 20,
+      "days": 0.3333333333333333,
+      "shifts": 1,
+      "outcome": "OPTIMAL",
+      "bullQueueDelayMs": 1,
+      "generationQueueLatencyMs": 110,
+      "solverRuntimeMs": 300,
+      "endToEndMs": 599
+    }
+  ]
+}

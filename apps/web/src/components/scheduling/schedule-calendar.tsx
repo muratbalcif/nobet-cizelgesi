@@ -66,8 +66,8 @@ export function ScheduleCalendar({ workspaceId, timezone }: { workspaceId: strin
   const [error, setError] = useState<ApiProblemError>();
   const [attempt, setAttempt] = useState(0);
   const [exportRevisionId, setExportRevisionId] = useState('');
-  const [exportPaper, setExportPaper] = useState<'A4' | 'A3'>('A4');
-  const [exportLayout, setExportLayout] = useState<'detail' | 'matrix'>('detail');
+  const [exportPaper, setExportPaper] = useState<'A4' | 'A3'>('A3');
+  const [exportLayout, setExportLayout] = useState<'detail' | 'matrix'>('matrix');
   const [exportingFormat, setExportingFormat] = useState<'pdf' | 'xlsx' | ''>('');
   const [exportingRevisionId, setExportingRevisionId] = useState('');
   const [exportError, setExportError] = useState('');
