@@ -38,7 +38,12 @@ export class BillingEntitlementsService {
   async report(organizationId: string, userId: string, at = new Date()) {
     const subscription = await this.db.workspaceSubscription.findUnique({ where: { organizationId } });
     const plan = effectivePlan(subscription, at);
-    const entitlements = plan === 'READ_ONLY' ? PLAN_ENTITLEMENTS.TRIAL : PLAN_ENTITLEMENTS[plan];
+    const subscribedPlan = subscription?.planCode;
+    const entitlements = plan === 'READ_ONLY'
+      ? subscribedPlan && Object.prototype.hasOwnProperty.call(PLAN_ENTITLEMENTS, subscribedPlan)
+        ? PLAN_ENTITLEMENTS[subscribedPlan as keyof typeof PLAN_ENTITLEMENTS]
+        : PLAN_ENTITLEMENTS.TRIAL
+      : PLAN_ENTITLEMENTS[plan];
     const monthKey = monthlyPeriodKey(at);
     const monthStart = new Date(`${monthKey}-01T00:00:00.000Z`);
     const monthEnd = new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 1));
