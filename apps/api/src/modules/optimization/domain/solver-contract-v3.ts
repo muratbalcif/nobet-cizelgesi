@@ -87,7 +87,7 @@ export function validateSolverOutputV3(output:unknown,input:SolverInputV3):Solve
       if(typeof entry.target!=='number'||typeof entry.actual!=='number'||typeof entry.deviation!=='number'
         ||typeof entry.objectiveComponent!=='number'
         ||Math.abs(entry.deviation-Math.abs(entry.actual-entry.target))>0.002
-        ||Math.abs(entry.objectiveComponent-entry.deviation*entry.weight)>0.11)
+        ||Math.abs(entry.objectiveComponent-entry.deviation*Number(entry.weight))>0.11)
         throw Error('SOLVER_OUTPUT_V3_FAIRNESS_INVALID');
       seenComponents.add(key);
     }
