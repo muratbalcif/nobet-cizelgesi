@@ -14,6 +14,8 @@ import { validateSolverOutputV2 } from '../domain/solver-contract-v2';
 import { validateIndependentSolverResult, IndependentValidationAttestation } from '../domain/independent-solver-result-validator';
 import { verifyRuleSetVersion } from '../../policies/domain/rule-set-policy';
 import { SolverInputV2 } from '../domain/solver-contract-v2';
+import { SolverInputV3, validateSolverOutputV3 } from '../domain/solver-contract-v3';
+import { createGenericWorkerRequest, verifyGenericWorkerResponse } from '../domain/solver-worker-contract-v2';
 import { GenerationQueueMessage, GENERATION_QUEUE_NAME } from '../application/generation-queue.port';
 import { generationRetryDelayMs } from '../domain/generation-job';
 import { SolverSnapshotStore, SOLVER_SNAPSHOT_STORE } from '../application/solver-snapshot.port';
@@ -90,10 +92,7 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
     let solverStartedAt = 0;
     try {
       const input = await this.snapshots.getForWorker(row.jobId, row.snapshotHash);
-      // A generic V3 job cannot be committed or published by the legacy V2
-      // independent attestation. Keep it blocked until the whole pipeline is
-      // version-aware, rather than trusting the Python solver alone.
-      if (input.schemaVersion === '3.0') throw new Error('SOLVER_V3_PUBLICATION_NOT_READY');
+      if ((input.schemaVersion === '3.0') !== (row.contractVersion === '3.0')) throw new Error('SOLVER_CONTRACT_VERSION_MISMATCH');
       const progressed = await this.db.generationJob.updateMany({ where: { jobId: row.jobId, status: 'RUNNING' }, data: { progress: 10 } });
       if (progressed.count !== 1) return;
       const correlationId = row.correlationId ?? `generation:${row.jobId}`;
@@ -101,11 +100,15 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
       const raw = await this.runSolver(input, row.timeoutSeconds, row.jobId, correlationId, row.requestId ?? message.requestId);
       solverDurationSeconds = (Date.now() - solverStartedAt) / 1000;
       if (raw === null) { observabilityMetrics.observeGeneration({ outcome: 'cancelled' }); return; }
-      const result = validateSolverWorkerResponse(raw, correlationId, input);
+      const result = input.schemaVersion === '3.0'
+        ? verifyGenericWorkerResponse(raw, correlationId, input)
+        : validateSolverWorkerResponse(raw, correlationId, input);
       if (result.status === 'INVALID_INPUT') throw new Error('SOLVER_INVALID_INPUT');
       if (result.status === 'ENGINE_ERROR') throw new Error('ENGINE_ERROR');
       let attestation: IndependentValidationAttestation | undefined;
-      if (result.status === 'OPTIMAL' || result.status === 'FEASIBLE') attestation = await this.validateHardRules(row, result, input);
+      if (result.status === 'OPTIMAL' || result.status === 'FEASIBLE') attestation = input.schemaVersion === '3.0'
+        ? await this.validateGenericHardRules(row, result, input)
+        : await this.validateHardRules(row, result, input);
       await this.complete(row, result, attestation);
       observabilityMetrics.observeGeneration({ outcome: 'completed', solverDurationSeconds });
       writeStructuredLog('info', 'generation.worker.completed', { jobId: row.jobId, requestId: row.requestId ?? message.requestId, correlationId, outcome: 'completed', solverDurationMs: solverDurationSeconds * 1000 });
@@ -278,15 +281,15 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
       snapshotHash: row.snapshotHash, rulesetVersionId: input.rulesetVersionId }, { publishedDuties, hasUnverifiedTemporaryStaffing: temporaryStaffing > 0 });
   }
 
-  private async runSolver(input: SolverInputV2, timeoutSeconds: number, jobId: string, correlationId: string, requestId: string): Promise<unknown> {
+  private async runSolver(input: SolverInputV2 | SolverInputV3, timeoutSeconds: number, jobId: string, correlationId: string, requestId: string): Promise<unknown> {
     const configured = process.env.SOLVER_PYTHON_BIN;
     const rootFromCwd = existsSync(resolve(process.cwd(), 'apps/solver/solver.py')) ? process.cwd() : resolve(process.cwd(), '../..');
     const localPython = resolve(rootFromCwd, 'apps/solver/.venv/bin/python');
     const binary = configured || (existsSync(localPython) ? localPython : 'python3');
     const configuredScript = process.env.SOLVER_SCRIPT_PATH ?? 'apps/solver/solver.py';
-    const script = resolve(rootFromCwd, configuredScript);
+    const script = resolve(rootFromCwd, input.schemaVersion === '3.0' ? 'apps/solver/generic_solver_v3.py' : configuredScript);
     const env = solverSubprocessEnvironment(timeoutSeconds);
-    const protocolRequest = createSolverWorkerRequest(correlationId, input);
+    const protocolRequest = input.schemaVersion === '3.0' ? createGenericWorkerRequest(correlationId, input) : createSolverWorkerRequest(correlationId, input);
     return new Promise((resolvePromise, reject) => {
       const child = spawn(binary, [script], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32', env });
       this.activeChildren.add(child);
