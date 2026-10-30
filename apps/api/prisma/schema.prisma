@@ -205,6 +205,8 @@ model Organization {
   solverInputSnapshots      SolverInputSnapshot[]
   generationJobs            GenerationJob[]
   ruleSet                   RuleSet?
+  subscription              WorkspaceSubscription?
+  usageCounters             BillingUsageCounter[]
 }
 
 model AuditEvent {
@@ -623,4 +625,51 @@ model AuthThrottle {
   windowEndsAt DateTime
 
   @@index([windowEndsAt])
+}
+
+model WorkspaceSubscription {
+  id             String       @id @default(uuid())
+  organizationId String       @unique
+  planCode       String       @default("TRIAL") @db.VarChar(32)
+  status         String       @default("TRIALING") @db.VarChar(32)
+  trialEndsAt    DateTime?
+  periodStartsAt DateTime
+  periodEndsAt   DateTime
+  cancelAtPeriodEnd Boolean  @default(false)
+  provider       String?      @db.VarChar(32)
+  providerRef    String?      @db.VarChar(128)
+  version        Int          @default(1)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([status, periodEndsAt])
+}
+
+model BillingUsageCounter {
+  id             String       @id @default(uuid())
+  organizationId String
+  metric         String       @db.VarChar(48)
+  periodKey      String       @db.VarChar(16)
+  quantity       Int          @default(0)
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, metric, periodKey])
+}
+
+model BillingWebhookReceipt {
+  id             String   @id @default(uuid())
+  provider       String   @db.VarChar(32)
+  eventId        String   @db.VarChar(200)
+  organizationId String?
+  payloadHash    String   @db.Char(64)
+  status         String   @default("PENDING") @db.VarChar(24)
+  attempts       Int      @default(0)
+  nextAttemptAt  DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([provider, eventId])
+  @@index([status, nextAttemptAt])
 }
