@@ -503,6 +503,8 @@ model ShiftInstance {
   endsAt            DateTime
   requiredCount     Int
   requiredSkillCode String?
+  jobCategoryId     String?
+  jobCategory       JobCategory? @relation(fields: [jobCategoryId, organizationId], references: [id, organizationId], onDelete: Restrict)
   schedule          Schedule         @relation(fields: [scheduleId, organizationId], references: [id, organizationId])
   revision          ScheduleRevision @relation(fields: [revisionId, organizationId], references: [id, organizationId], onDelete: Cascade)
   shiftType         ShiftType        @relation(fields: [shiftTypeId, organizationId], references: [id, organizationId])
@@ -716,6 +718,7 @@ model JobCategory {
   organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   employees      Employee[]
   shiftNeedRules ShiftNeedRule[]
+  shiftInstances ShiftInstance[]
 
   @@unique([organizationId, code])
   @@unique([id, organizationId])
