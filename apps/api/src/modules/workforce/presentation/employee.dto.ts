@@ -4,7 +4,9 @@ import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID
 
 export class CreateEmployeeDto {
   @IsString() @MinLength(2) @MaxLength(120) fullName!: string;
-  @IsIn(Object.values(Profession)) profession!: Profession;
+  @IsOptional() @IsIn(Object.values(Profession)) profession?: Profession;
+  @IsOptional() @IsUUID() jobCategoryId?: string;
+  @IsOptional() @IsUUID() jobCategoryId?: string;
   @IsOptional() @IsArray() @IsString({ each: true }) skills?: string[];
   @IsOptional() @Type(() => Number) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) @Max(1) fte?: number;
   @IsOptional() @IsUUID() departmentId?: string;
