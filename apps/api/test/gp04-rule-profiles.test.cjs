@@ -22,8 +22,18 @@ const { RULE_TEMPLATES_V1, availableRuleTemplates, resolveRuleTemplate } =
 
 test('six immutable sector templates have stable canonical fingerprints and strict input',()=>{
   assert.equal(RULE_TEMPLATES_V1.length,6);
+  const expected = {
+    HEALTHCARE:'e52d88faae2db0d7ccabd794f6eb2b5a126477249770bb80381f2c83b42d2482',
+    SECURITY:'60e9ce1f0426beeafe99aa39fb0beff66e9ad34ed1a5b4eb4e626cc3986606b8',
+    MANUFACTURING:'87b4d8a3a6da718612a6350767691b935ac4ee671680617b311581036ca80329',
+    PUBLIC_SERVICES:'189eef00ed6773b9fe18e15edfbba5bee024c1b3240e3a3ecfa92bba461c782d',
+    RETAIL_SERVICES:'96da2fac5f5777e63d3af2d8c96391eb407a0fea920b3e479cd7149e2b9a47aa',
+    CUSTOM:'3f3c19651bee1b44a1588024420d5ebf9a8c31e73e507b17028f12c46fd4923d',
+  };
+
   for(const template of RULE_TEMPLATES_V1) {
     assert.equal(template.version,1);
+    assert.equal(template.checksum,expected[template.industryCode]);
     assert.equal(template.checksum,checksumGenericRuleProfileV3(template.snapshot));
     assert.deepEqual(verifyGenericRuleProfileV3({schemaVersion:3,checksum:template.checksum,snapshot:template.snapshot}),template.snapshot);
     assert.deepEqual(availableRuleTemplates(template.industryCode),[template]);
