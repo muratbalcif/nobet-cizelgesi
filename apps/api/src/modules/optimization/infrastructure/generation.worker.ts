@@ -209,6 +209,45 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  private async validateGenericHardRules(
+    row:GenerationJob,result:Record<string,unknown> & {status:string},input:SolverInputV3,
+  ):Promise<IndependentValidationAttestation> {
+    if(row.organizationId!==input.tenantId||row.scheduleId!==input.scheduleId
+      ||row.revisionId!==input.revisionId||row.jobId!==input.jobId
+      ||row.snapshotHash!==input.snapshotHash||row.ruleProfileVersionId!==input.ruleProfileVersionId)
+      throw new Error('SOLVER_V3_TENANT_IDENTITY_CHANGED');
+    validateSolverOutputV3(result,input);
+    const [profile,revision,employees,shifts]=await Promise.all([
+      this.db.ruleProfileVersion.findFirst({where:{id:input.ruleProfileVersionId,organizationId:row.organizationId},
+        select:{checksum:true,schemaVersion:true}}),
+      this.db.scheduleRevision.findFirst({where:{id:row.revisionId,scheduleId:row.scheduleId,
+        organizationId:row.organizationId,status:'GENERATING',version:row.sourceRevisionVersion+1},
+        select:{ruleProfileVersionId:true}}),
+      this.db.employee.findMany({where:{organizationId:row.organizationId,
+        id:{in:input.employees.map(e=>e.id)}},
+        include:{jobCategory:{select:{code:true,active:true}},skills:{select:{code:true}}}}),
+      this.db.shiftInstance.findMany({where:{organizationId:row.organizationId,
+        scheduleId:row.scheduleId,revisionId:row.revisionId},
+        include:{jobCategory:{select:{code:true,active:true}}}}),
+    ]);
+    if(!profile||profile.schemaVersion!==3||profile.checksum!==input.ruleProfileChecksum
+      ||revision?.ruleProfileVersionId!==input.ruleProfileVersionId)
+      throw new Error('SOLVER_V3_PROFILE_CHANGED');
+    if(employees.length!==input.employees.length||input.employees.some(e=>{
+      const current=employees.find(row=>row.id===e.id);
+      return !current||current.active!==e.eligible||!current.jobCategory?.active
+        ||current.jobCategory.code!==e.jobCategoryCode
+        ||current.skills.length!==e.skillCodes.length
+        ||current.skills.some(skill=>!e.skillCodes.includes(skill.code));
+    }))throw new Error('SOLVER_V3_EMPLOYEE_CHANGED');
+    if(shifts.length!==input.shifts.length||input.shifts.some(candidate=>{
+      const actual=shifts.find(s=>s.id===candidate.id);
+      return !actual||!actual.jobCategory?.active
+        ||actual.jobCategory.code!==candidate.jobCategoryCode
+        ||actual.startsAt.toISOString()!==candidate.startsAt
+        ||actual.endsAt.toISOString()!==candidate.endsAt
+        ||actual.requiredCount!==candidate.requiredCount;
+    }))throw new Error('SOLVER_V3_SHIFT_CHANGED');
   private async validateHardRules(row: GenerationJob, result: Record<string, unknown> & { status: string }, input: SolverInputV2): Promise<IndependentValidationAttestation> {
     if (row.organizationId !== input.tenantId || row.jobId !== input.jobId || row.scheduleId !== input.scheduleId
       || row.revisionId !== input.revisionId || row.snapshotHash !== input.snapshotHash) throw new Error('SOLVER_RESULT_REVISION_MISMATCH');
