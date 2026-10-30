@@ -46,6 +46,7 @@ export class PrismaSolverSnapshotStore implements SolverSnapshotStore {
         where:{id:tenantId},select:{industryProfile:{select:{code:true}}},
       });
       if((sector?.industryProfile?.code??'HEALTHCARE')!=='HEALTHCARE'){
+        if (process.env.GP05_GENERIC_SOLVER_ENABLED !== 'true') throw new BadRequestException('SOLVER_V3_NOT_ENABLED');
         return createGenericGeneration(tx,this.auditOutbox,tenantId,scheduleId,revisionId,
           expectedVersion,idempotencyKey,audit,key,keyId,expiresAt);
       }
