@@ -200,7 +200,7 @@ test('generic onboarding lets an owner choose the security sector', async ({ pag
   await page.getByLabel('Kurum adı').fill('Örnek Güvenlik Kurumu');
   await page.getByLabel('Sektör').selectOption('SECURITY');
   await page.getByLabel('Birim adı').fill('Saha Ekibi');
-  await page.getByRole('button', { name: 'Birim çalışma alanı oluştur' }).click();
+  await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
   await expect(page.getByRole('heading', { name: 'Saha Ekibi' })).toBeVisible();
   const sectors = await page.evaluate(async () => {
     const response = await fetch('/api/backend/workspaces');
