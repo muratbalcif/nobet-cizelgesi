@@ -812,6 +812,7 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
         if (!revision) throw new NotFoundException('SCHEDULE_REVISION_NOT_FOUND');
         if (revision.status !== 'READY' || revision.version !== expectedVersion) throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
         if (revision.ruleProfileVersionId) {
+          if (process.env.GP05_GENERIC_SOLVER_ENABLED !== 'true') throw new ConflictException('SOLVER_V3_NOT_ENABLED');
           return publishGenericRevision(tx,this.auditOutbox,organizationId,scheduleId,
             revisionId,expectedVersion,idempotencyKey,audit);
         }
