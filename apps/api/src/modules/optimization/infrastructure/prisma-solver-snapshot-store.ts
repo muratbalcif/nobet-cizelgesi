@@ -46,11 +46,15 @@ export class PrismaSolverSnapshotStore implements SolverSnapshotStore {
       try { ruleset = verifyRuleSetVersion({ schemaVersion: rulesetRow.schemaVersion, checksum: rulesetRow.checksum, snapshot: rulesetRow.snapshot }); }
       catch { throw new BadRequestException('SOLVER_RULESET_CHECKSUM_INVALID'); }
 
-      const organization = await tx.organization.findFirst({ where: { id: tenantId }, select: { timezone: true } });
+      const organization = await tx.organization.findFirst({ where: { id: tenantId }, select: { timezone: true, industryProfile: { select: { code: true } } } });
       if (!organization) throw new NotFoundException('WORKSPACE_NOT_FOUND');
+      if ((organization.industryProfile?.code ?? 'HEALTHCARE') !== 'HEALTHCARE') {
+        throw new BadRequestException('SOLVER_V3_REQUIRED_FOR_SECTOR');
+      }
       const revisionEndExclusive = new Date(revision.endDate.getTime());
       revisionEndExclusive.setUTCDate(revisionEndExclusive.getUTCDate() + 1);
       const employees = await tx.employee.findMany({ where: { organizationId: tenantId, departmentId: schedule.departmentId, active: true }, include: { skills: { select: { code: true } } }, orderBy: { id: 'asc' } });
+      if (employees.some((employee) => employee.profession === null)) throw new BadRequestException('SOLVER_V3_REQUIRED_FOR_GENERIC_ROLE');
       const shiftTypes = await tx.shiftType.findMany({ where: { organizationId: tenantId }, select: { id: true, period: true } });
       const needRules = await tx.shiftNeedRule.findMany({ where: { organizationId: tenantId, active: true }, select: { shiftTypeId: true, dayType: true, weekday: true, profession: true, requiredSkillCode: true } });
       const holidays = await tx.workspaceHoliday.findMany({ where: { organizationId: tenantId, active: true, date: { gte: revision.startDate, lt: revisionEndExclusive } }, select: { date: true } });
