@@ -208,6 +208,7 @@ model Organization {
   ruleSet                   RuleSet?
   subscription              WorkspaceSubscription?
   usageCounters             BillingUsageCounter[]
+  jobCategories             JobCategory[]
   industryProfile           IndustryProfile?           @relation(fields: [industryProfileId], references: [id], onDelete: Restrict)
 
   @@index([industryProfileId])
@@ -272,7 +273,9 @@ model Employee {
   organizationId String
   departmentId   String?
   fullName       String
-  profession     Profession
+  profession     Profession?
+  jobCategoryId  String?
+  jobCategory    JobCategory?    @relation(fields: [jobCategoryId, organizationId], references: [id, organizationId], onDelete: Restrict)
   fte            Decimal         @default(1.00) @db.Decimal(4, 2)
   active         Boolean         @default(true)
   createdAt      DateTime        @default(now())
@@ -286,6 +289,7 @@ model Employee {
 
   @@unique([id, organizationId])
   @@index([organizationId, profession, active])
+  @@index([organizationId, jobCategoryId, active])
 }
 
 model EmployeeImportReceipt {
@@ -407,7 +411,9 @@ model ShiftNeedRule {
   dayType           ShiftNeedDayType
   weekday           Int?
   requiredCount     Int
-  profession        Profession
+  profession        Profession?
+  jobCategoryId     String?
+  jobCategory       JobCategory?     @relation(fields: [jobCategoryId, organizationId], references: [id, organizationId], onDelete: Restrict)
   requiredSkillCode String?
   active            Boolean          @default(true)
   createdAt         DateTime         @default(now())
@@ -417,6 +423,7 @@ model ShiftNeedRule {
 
   @@index([organizationId, active, dayType, weekday])
   @@index([organizationId, shiftTypeId, active])
+  @@index([organizationId, jobCategoryId, active])
 }
 
 model WorkspaceHoliday {
@@ -686,4 +693,21 @@ model IndustryProfile {
   version       Int            @default(1)
   active        Boolean        @default(true)
   organizations Organization[]
+}
+
+model JobCategory {
+  id             String          @id @default(uuid())
+  organizationId String
+  code           String          @db.VarChar(64)
+  displayName    String          @db.VarChar(120)
+  active         Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employees      Employee[]
+  shiftNeedRules ShiftNeedRule[]
+
+  @@unique([organizationId, code])
+  @@unique([id, organizationId])
+  @@index([organizationId, active])
 }
