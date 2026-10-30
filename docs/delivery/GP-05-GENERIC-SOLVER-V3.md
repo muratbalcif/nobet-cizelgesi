@@ -94,3 +94,23 @@ node --test apps/api/test/solver-contract-v3.test.cjs
 python -m unittest discover -s apps/solver/tests -p 'test_generic_solver_v3.py' -v
 ```
 **Bu geliştirme production GO kararı vermez.**
+
+
+## 2026-10-30 — GP-05 uçtan uca entegrasyon uygulaması
+
+Bu turda eklenen kod:
+- `20261031020000_gp_05_shift_category_identity` migration: ShiftInstance.jobCategoryId ve ScheduleRevision.ruleProfileVersionId, tenant-scoped composite FK, mevcut kayıtları NULL bırakan eklemeli veri geçişi.
+- Genel kurumda `prepareDraftShifts` seçili immutable RuleProfileVersion'a bağlanır; eski RuleSet V2 sağlık akışı ayrı kalır.
+- `create-generic-generation.ts`: kategori/beceri, izin, availability, manuel atama, history, GP-04 policy ile V3 snapshot assembler; AES-GCM şifreli kayıt, job, optimistic revision state ve audit/outbox aynı DB transaction'ında oluşturulur.
+- `PrismaSolverSnapshotStore`: eski V2 akışına dokunmadan yeni genel sektör dalını açar; snapshot AAD/hash ve profile identity kontrol edilir.
+- `GenerationWorker`: V2 veya V3 kontratına göre Python subprocess/worker transport ve sonuç doğrulayıcıyı seçer. V3 çalışan mevcut personel/kategori/beceri/shift, leave, published duties ve UNVERIFIED_EXTERNAL konularını yeniden doğrular; V3 bağımsız attestation v3 yazar.
+- `verifiedGenericSolverAssignments`: v3 attestation/tenant/hash/profile tam eşleşme olmadan projeksiyon sunmaz.
+- `prisma-generic-publisher.ts`: READY V3 revizyonu için mevcut izin, personel becerisi, requiredQualifications, yayınlanmış diğer duties, manuel atamalar ve rule profile üzerinden yeniden kontrol ve atomik publish/audit; eski V2 publisher'dan ayrıdır.
+- `GP05_GENERIC_SOLVER_ENABLED=true` **açık opt-in bayrağı** olmadan yeni genel shift hazırlama, generation, worker ve publish etkinleşmez.
+- Yeni projection ve migration güvenlik testleri eklendi.
+- `.github/workflows/gp05-v3-validate.yml` Github Actions'ta tetiklendi; çalıştırma **adımlara başlamadan başarısız** (run 41097929159). Derleme/test sonucu alınamadı. Önceki Github faturalandırma engeli olası nedenlerden biridir ancak log içeriği mevcut olmadığından kesin tanı değildir.
+- Repo kaynak dosyaları üzerinde statik çapraz-kontrol **PASS**; bu, Prisma validate veya uygulama derlemesi kanıtı değildir.
+
+**ÇOK ÖNEMLİ:** GP-05 production ve pilot için halen **NO-GO**. Bu turda gerçek npm/Prisma/Python/Playwright/DB migration çalıştırılamadı. Gerçek database modeli üzerindeki migration, eski V2 snapshot replay, V3 worker retry/cancel, E2E READY/PUBLISH, immutable archive ve concurrent publish testleri geçmeden `GP05_GENERIC_SOLVER_ENABLED` açılmamalıdır. Ayrıca kod incelemesinde yeni shift need doğrulaması, çoklu tenant concurrency ve sahadaki personel preference fairness raporlaması manuel risk değerlendirmesi gerektirir.
+
+Bu rapordaki önceki 'V3 queue bağlanmadı' satırları, bu ek uygulamadan önceki durumu açıklamaktadır; yeni kod bağları eklenmiş olsa da **çalışır halde doğrulanmış değildir**.
