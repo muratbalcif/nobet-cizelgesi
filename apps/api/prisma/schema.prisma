@@ -492,6 +492,7 @@ model ScheduleRevision {
   @@unique([id, scheduleId, organizationId])
   @@unique([scheduleId, revisionNumber])
   @@index([organizationId, scheduleId, status])
+  @@index([organizationId, ruleProfileVersionId])
 }
 
 model ShiftInstance {
@@ -517,6 +518,7 @@ model ShiftInstance {
   @@unique([revisionId, logicalShiftId])
   @@index([organizationId, revisionId, startsAt])
   @@index([organizationId, startsAt])
+  @@index([organizationId, jobCategoryId])
 }
 
 model Assignment {
