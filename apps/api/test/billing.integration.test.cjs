@@ -49,7 +49,8 @@ async function workspace(token) {
 before(async () => {
   const url = new URL(process.env.DATABASE_URL ?? '');
   assert.ok(['127.0.0.1','localhost','::1'].includes(url.hostname));
-  assert.match(url.pathname,/test|integration|ci/i, 'Use an isolated disposable test DB');
+  assert.ok(/test|integration|ci/i.test(url.pathname) || (process.env.CI === 'true' && url.pathname === '/nobet'),
+    'Use a disposable test database; CI may use its ephemeral nobet database');
   const module = await Test.createTestingModule({imports:[AppModule]})
     .overrideProvider(IDENTITY_EMAIL_SENDER).useValue(emailSender).compile();
   app=module.createNestApplication();
