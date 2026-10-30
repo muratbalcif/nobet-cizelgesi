@@ -5,6 +5,7 @@ import { PrismaService } from '../../../shared/database/prisma.service';
 import { normalizeSkillLabel } from '../../../shared/domain/skill-label';
 import { AUDIT_OUTBOX_WRITER, AuditOutboxWriter } from '../../audit/application/audit-outbox.port';
 import { verifyRuleSetVersion } from '../../policies/domain/rule-set-policy';
+import { publishGenericRevision } from './prisma-generic-publisher';
 import { dailyNeedRules } from '../domain/shift-plan-policy';
 import {
   assertDraftRevisionForUpdate,
@@ -809,6 +810,10 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
         });
         if (!revision) throw new NotFoundException('SCHEDULE_REVISION_NOT_FOUND');
         if (revision.status !== 'READY' || revision.version !== expectedVersion) throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
+        if (revision.ruleProfileVersionId) {
+          return publishGenericRevision(tx,this.auditOutbox,organizationId,scheduleId,
+            revisionId,expectedVersion,idempotencyKey,audit);
+        }
         if (!revision.rulesetVersionId) throw new ConflictException('SCHEDULE_RULESET_REQUIRED');
         const rulesetRow = await tx.ruleSetVersion.findFirst({ where: { id: revision.rulesetVersionId, organizationId },
           select: { id: true, version: true, schemaVersion: true, checksum: true, snapshot: true,
