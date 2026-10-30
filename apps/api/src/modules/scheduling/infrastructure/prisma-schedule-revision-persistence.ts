@@ -158,11 +158,15 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
       }) : null;
       const profileVersion = selectedProfile?.versions.find(row => row.version === selectedProfile.currentVersion) ?? null;
       if (isGeneric && !profileVersion) throw new BadRequestException('SCHEDULE_RULE_PROFILE_REQUIRED');
-      if (!ruleSet || ruleSet.currentVersion < 1) throw new BadRequestException('SCHEDULE_RULESET_REQUIRED');
-      const rulesetVersion = await tx.ruleSetVersion.findFirst({ where: { ruleSetId: ruleSet.id, organizationId, version: ruleSet.currentVersion } });
-      if (!rulesetVersion) throw new BadRequestException('SCHEDULE_RULESET_REQUIRED');
-      try { verifyRuleSetVersion(rulesetVersion); }
-      catch { throw new BadRequestException('SCHEDULE_RULESET_CHECKSUM_INVALID'); }
+      if (!isGeneric && (!ruleSet || ruleSet.currentVersion < 1)) throw new BadRequestException('SCHEDULE_RULESET_REQUIRED');
+      const rulesetVersion = !isGeneric && ruleSet ? await tx.ruleSetVersion.findFirst({
+        where: { ruleSetId: ruleSet.id, organizationId, version: ruleSet.currentVersion },
+      }) : null;
+      if (!isGeneric && !rulesetVersion) throw new BadRequestException('SCHEDULE_RULESET_REQUIRED');
+      if (rulesetVersion) {
+        try { verifyRuleSetVersion(rulesetVersion); }
+        catch { throw new BadRequestException('SCHEDULE_RULESET_CHECKSUM_INVALID'); }
+      }
 
       const [ruleRows, holidays] = await Promise.all([
         tx.shiftNeedRule.findMany({ where: { organizationId, active: true, shiftType: { active: true } }, include: { shiftType: { select: { id: true, startMinute: true, durationMinutes: true } } } }),
