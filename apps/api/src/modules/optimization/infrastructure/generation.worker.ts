@@ -260,6 +260,10 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
     if(normalize(leaves)!==normalize(input.approvedAbsences)
       ||normalize(unavailable)!==normalize(input.unavailablePeriods))
       throw new Error('SOLVER_V3_SOURCE_ABSENCE_CHANGED');
+    const pending=await this.db.temporaryStaffingRequest.count({where:{organizationId:row.organizationId,
+      status:{in:['UNVERIFIED_EXTERNAL','MANUALLY_CONFIRMED']},
+      startsAt:{lt:end},endsAt:{gt:start}}});
+    if(pending>0)throw new Error('SOLVER_V3_EXTERNAL_STAFF_NOT_VERIFIED');
     return {valid:true,validatorVersion:'3',verifiedAt:new Date().toISOString(),
       crossUnitTemporaryStaffing:'NOT_PRESENT',warnings:[],violations:[]};
   }
