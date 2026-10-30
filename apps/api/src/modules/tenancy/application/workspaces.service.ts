@@ -34,6 +34,10 @@ export class WorkspacesService {
     });
   }
 
+  async industries() {
+    return this.workspaces.listIndustryProfiles();
+  }
+
   async list(actor: ActorContext) {
     return this.workspaces.listForUser(actor.userId);
   }
