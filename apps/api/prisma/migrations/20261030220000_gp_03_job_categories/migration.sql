@@ -24,7 +24,7 @@ ALTER TABLE "ShiftNeedRule" ADD CONSTRAINT "ShiftNeedRule_jobCategoryId_organiza
 
 -- Per-tenant idempotent legacy mapping; no replacement of profession values or historical assignments.
 INSERT INTO "JobCategory" ("id", "organizationId", "code", "displayName", "updatedAt")
-SELECT md5(o.id || ':HEALTHCARE:' || roles.code), o.id, roles.code, roles.label, CURRENT_TIMESTAMP
+SELECT gen_random_uuid()::text, o.id, roles.code, roles.label, CURRENT_TIMESTAMP
 FROM "Organization" o
 CROSS JOIN (VALUES
   ('DOCTOR','Doktor'),
