@@ -7,10 +7,10 @@
 3. Başvurunun ilgili tenant ile ilişkisini doğrula. Başka workspace veri görüntüleme veya export yetkisi verme.
 4. Veri sorumlusu rolündeki kurumun görevlisini ve hukuki birimini bilgilendir; veri işleyen, tek başına hukuki silme kararı vermez.
 5. Veri kategorilerini, aktif/silinen/arsivlenmiş/published revision, audit/outbox, snapshot ve yedek nüshalarını ayrı envanterle.
-6. Talebi türüne göre değerlendir: bilgi, erişim, düzeltme, itiraz, taşınabilirlik beklentisi, silme/anonimleştirme.
+6. Talebi 6698 m.11 kapsamındaki haklara göre değerlendir: bilgi/erişim, düzeltme, şartları oluşmuşsa silme veya yok etme, m.7 ve 11 kapsamında bildirim, münhasıran otomatik analiz sonucuna itiraz ve hukuka aykırı işlem nedeniyle zararın giderilmesi. “Veri taşınabilirliği”ni KVKK m.11 hakkı diye vaat etme; kopya/aktarılabilir format talebini hukuk ve sözleşme kapsamında ayrı değerlendir.
 7. Silmenin yayınlanmış çizelgeyi, audit bütünlüğünü veya yasal saklama yükümlülüğünü bozacağı yerde doğrudan hard delete YAPMA. Kurum/hukuk kararıyla erişim kısıtlama, uygun anonimleştirme veya saklama istisnası değerlendir.
 8. İfa edilip edilemeyeceği, hukuki gerekçe, sorumlu/onaylayan, zaman çizelgesi ve sonuç kaydını personel verisi ifşa etmeden sakla.
-9. Yanıt süresini 6698 ve ilgili usul mevzuatına göre hukuk birimiyle takip et; uygulama otomatik olarak tüm başvurulara aynı çözümü dayatmaz.
+9. Veri sorumlusu başvuruyu niteliğine göre en kısa sürede, en geç **30 gün içinde** ücretsiz sonuçlandırır. Hukuk/kurum sorumlusu son tarihi ve gerekçeli kabul/ret yanıtını takip eder. Ürün henüz DSR vaka kuyruğu veya otomatik son tarih takibi sunmaz; geçici süreç kurumun güvenli kayıt sistemiyle işletilmelidir. Kaynak: https://www.kvkk.gov.tr/Icerik/2046/Ilgili-Kisiler-Tarafindan-Yapilan-Basvurularin-Cevaplanmasi-Yukumlulugu
 
 ## B. İhlal müdahalesi — saat başlangıcı: fiilen öğrenme
 
@@ -37,7 +37,9 @@
 
 ## C. İlgili log alanları
 
-**Allowlist:** timestamp, service, environment, correlationId, requestId, operationCode, tenantId (tercihen sistemde özetlenmiş/pseudonymous), actorId (sınırlı), statusCode, durationMs, errorCode, jobId, revisionId, fileSha256.
+**Operasyon logu allowlist'i:** timestamp, service, environment, correlationId, requestId, operationCode, statusCode, durationMs, fixed errorCode ve gerektiğinde jobId. F4-07 metrik/log standardı tenant/personel/actor kimliğini operasyon loguna koymaz.
+
+**Kısıtlı iş erişim denetim kaydı:** İş gereği bir kaydın okunması, değiştirilmesi veya export edilmesi için tenantId, actorId, resource type/opaque ID, action, izin sonucu, zaman ve request/correlation ID gerekebilir. Bunlar ayrı erişim yetkisi ve kurumca belirlenmiş saklama süresi olan audit alanında tutulur; log/metric/uygulama hata izleme sistemlerine kopyalanmaz. Audit kaydına payload, kişi adı, izin nedeni, token veya dosya içeriği yazılmaz. Pseudonymous kimlikler de kişisel veri sayılabileceğinden süre ve erişim kontrolü gerekir.
 
 **Asla ham olarak yazma:** Authorization/Cookie/Set-Cookie, parolalar, tokenlar, istek/yanıt body, fullName, e-posta, telefon, TC no, izin/mazeret açıklaması, dış personel displayName, kaynak birim serbest metni, solver snapshot, PDF/XLSX içeriği.
 
