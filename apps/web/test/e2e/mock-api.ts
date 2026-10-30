@@ -247,6 +247,23 @@ const server = createServer(async (request, response) => {
     response.writeHead(200).end(JSON.stringify(workspaces.get(session.accessToken) ?? []));
     return;
   }
+  if (url.pathname === '/v1/workspaces/industries' && request.method === 'GET') {
+    const token = request.headers.authorization?.replace(/^Bearer\\s+/i, '') ?? '';
+    const session = sessionsByAccess.get(token);
+    if (!session || session.accessExpiresAt.getTime() <= Date.now()) {
+      response.writeHead(401).end(JSON.stringify({ status: 401, code: 'AUTH_REQUIRED' }));
+      return;
+    }
+    response.writeHead(200).end(JSON.stringify([
+      { code: 'HEALTHCARE', displayName: 'Sağlık' },
+      { code: 'SECURITY', displayName: 'Güvenlik' },
+      { code: 'PUBLIC_SERVICES', displayName: 'Kamu ve belediye' },
+      { code: 'MANUFACTURING', displayName: 'Üretim ve sanayi' },
+      { code: 'RETAIL_SERVICES', displayName: 'Hizmet ve perakende' },
+      { code: 'CUSTOM', displayName: 'Diğer' },
+    ]));
+    return;
+  }
   if (url.pathname === '/v1/workspaces' && request.method === 'POST') {
     const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
     const session = sessionsByAccess.get(token);
