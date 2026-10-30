@@ -152,6 +152,8 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
       const endDate = isoDate(revision.endDate);
       const days = (Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86_400_000 + 1;
       if (days < 1 || days > 93) throw new BadRequestException('SCHEDULE_GENERATION_RANGE_INVALID');
+      const isGeneric = (organization.industryProfile?.code ?? 'HEALTHCARE') !== 'HEALTHCARE';
+      if (isGeneric) throw new BadRequestException('SCHEDULE_GENERIC_PROFILE_PREPARATION_PENDING');
       if (!ruleSet || ruleSet.currentVersion < 1) throw new BadRequestException('SCHEDULE_RULESET_REQUIRED');
       const rulesetVersion = await tx.ruleSetVersion.findFirst({ where: { ruleSetId: ruleSet.id, organizationId, version: ruleSet.currentVersion } });
       if (!rulesetVersion) throw new BadRequestException('SCHEDULE_RULESET_REQUIRED');
