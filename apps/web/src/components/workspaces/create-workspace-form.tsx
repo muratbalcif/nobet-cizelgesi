@@ -55,6 +55,6 @@ export function CreateWorkspaceForm() {
     <label className="space-y-2 text-sm font-medium text-slate-700"><span>Birim adı</span><input name="unitName" minLength={2} maxLength={120} required autoComplete="organization-title" className="w-full rounded-xl border border-slate-300 px-4 py-3" /></label>
     <label className="space-y-2 text-sm font-medium text-slate-700 sm:col-span-2"><span>Saat dilimi</span><select name="timezone" required defaultValue="Europe/Istanbul" className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3">{timeZones.map((timezone) => <option key={timezone} value={timezone}>{timezone === 'Europe/Istanbul' ? 'Türkiye saati (Europe/Istanbul)' : timezone}</option>)}</select></label>
     <p className="text-sm leading-6 text-slate-600 sm:col-span-2">Kurum adı çalışma alanınızın etiketidir. Sektöre özgü görev ve vardiya şablonları sonraki adımlarda önerilecektir; mevcut sağlık planlama kuralları diğer sektörler için otomatik uygulanmaz.</p>
-    <div className="sm:col-span-2"><button disabled={pending} className="w-full rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white disabled:opacity-70 sm:w-auto">{pending ? 'Oluşturuluyor…' : 'Birim çalışma alanı oluştur'}</button></div>
+    <div className="sm:col-span-2"><button disabled={pending} className="w-full rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white disabled:opacity-70 sm:w-auto">{pending ? 'Oluşturuluyor…' : 'Çalışma alanı oluştur'}</button></div>
   </form>;
 }
