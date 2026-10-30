@@ -114,3 +114,24 @@ Bu turda eklenen kod:
 **ÇOK ÖNEMLİ:** GP-05 production ve pilot için halen **NO-GO**. Bu turda gerçek npm/Prisma/Python/Playwright/DB migration çalıştırılamadı. Gerçek database modeli üzerindeki migration, eski V2 snapshot replay, V3 worker retry/cancel, E2E READY/PUBLISH, immutable archive ve concurrent publish testleri geçmeden `GP05_GENERIC_SOLVER_ENABLED` açılmamalıdır. Ayrıca kod incelemesinde yeni shift need doğrulaması, çoklu tenant concurrency ve sahadaki personel preference fairness raporlaması manuel risk değerlendirmesi gerektirir.
 
 Bu rapordaki önceki 'V3 queue bağlanmadı' satırları, bu ek uygulamadan önceki durumu açıklamaktadır; yeni kod bağları eklenmiş olsa da **çalışır halde doğrulanmış değildir**.
+
+## GP-05 devam kontrolü — 2026-10-30
+
+Feature dalında aşağıdaki ek sertleştirmeler uygulandı:
+
+- `@nobet/contracts` paketinin `files` ve `exports` listesine `solver-input-v3`, `solver-output-v3`, `solver-worker-request-v2`, `solver-worker-response-v2` şemaları eklendi. Önceki haliyle runtime `require.resolve` çağrıları bu modülleri yükleyemiyordu.
+- Genel sektörün READY durumuna geçmesi artık eşleşen `contractVersion=3.0`, `ruleProfileVersionId`, source revision version ve bağımsız sonuç doğrulamasını gerektirir. Eski V2 davranışı korunur.
+- Genel yayınlamada `JobCategory.active` kontrolü vardiya ve personel için yeniden uygulanır; değiştirilen/kaldırılan aktif vardiya ihtiyaçları reddedilir; SWAP ve MANUAL kaynaklı atamalar atlanmadan korunur.
+- V3 geçmiş resmî tatil iş yükü hesaplaması geçmiş tatil takvimini kullanır.
+- Eski `SOLVER_V3_PUBLICATION_NOT_READY` beklentisini taşıyan statik test güncellendi. V3 shared schema exports, READY kapısı, tenant bazlı FK ve sonuç projeksiyonu için regresyon testleri eklendi.
+- Paket export ve migration bağlantıları statik olarak kontrol edildi; **geçerli bir npm/Prisma/OR-Tools test PASS kanıtı hâlâ yok**.
+
+### CI engeli ve kabul
+
+Feature dalının GitHub Actions akışları oluşturuldu. Bazı run'lar birkaç saniyede failed statüsüne geçti; jobs/steps loglarında test çıktısı alınamadı. Hesap faturalandırması veya runner erişimi engeli olasıdır, fakat yalnız status bilgisiyle kesin neden doğrulanmadı.
+
+Bu nedenle:
+- `GP05_GENERIC_SOLVER_ENABLED` varsayılan olarak false/kapalı kalmalı.
+- Migration'lar production ya da mevcut development DB üzerinde uygulanmadı.
+- Release onayı **NO-GO**: isolated Prisma validate/migrate, TS build, V3 Python CP-SAT, V2 byte replay, 2-tenant/2-sector E2E, READY/PUBLISHED rollback ve concurrency kontrolü geçmeli.
+- Özellikle yeni çalışan iş kategorisi/izin güncellemesi ile çözücü sonucu arasındaki yarış koşulları ve 20/50/100 kişi performans benchmark'ları gerçek testle doğrulanmalı.
