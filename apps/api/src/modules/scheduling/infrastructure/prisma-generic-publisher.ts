@@ -99,7 +99,7 @@ export async function publishGenericRevision(
     throw new ConflictException('SCHEDULE_V3_HARD_RULES_FAILED');
 
   const manual=new Set(revision.shifts.flatMap(shift=>shift.assignments
-    .filter(a=>a.source==='MANUAL').map(a=>a.employeeId+'|'+shift.id)));
+    .filter(a=>a.source!=='GENERATED').map(a=>a.employeeId+'|'+shift.id)));
   const generated=new Set(projection.assignments.map(a=>a.employeeId+'|'+a.shiftId));
   if([...manual].some(key=>!generated.has(key)))
     throw new ConflictException('SCHEDULE_V3_MANUAL_ASSIGNMENT_MISSING');
