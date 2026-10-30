@@ -1,4 +1,7 @@
 import { PrismaClient } from '@prisma/client';
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { isApprovedHistoricalMismatch, sha256 } from './check-prisma-migration-integrity.mjs';
 
 export function assertNoDuplicateGroups(count) {
   if (count > 0) {
@@ -12,6 +15,41 @@ async function main() {
   }
   const prisma = new PrismaClient();
   try {
+    const migrationPath = join(process.cwd(), 'apps/api/prisma/migrations');
+    const known = (await readdir(migrationPath, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+    const knownSet = new Set(known);
+    const migrationsTable = await prisma.$queryRaw`SELECT to_regclass('public."_prisma_migrations"') IS NOT NULL AS exists`;
+    if (migrationsTable[0].exists) {
+      const rows = await prisma.$queryRaw`
+        SELECT migration_name, checksum, finished_at, rolled_back_at
+        FROM "_prisma_migrations" ORDER BY started_at DESC
+      `;
+      const active = rows.filter((row) => row.rolled_back_at === null);
+      const incomplete = active.filter((row) => row.finished_at === null);
+      if (incomplete.length) throw new Error(`Unresolved previous migration: ${incomplete.map((row) => row.migration_name).join(', ')}`);
+      const applied = new Map(active.map((row) => [row.migration_name, row.checksum]));
+      const orphaned = [...applied.keys()].filter((name) => !knownSet.has(name));
+      if (orphaned.length) throw new Error(`Applied migration(s) absent from repository: ${orphaned.join(', ')}`);
+      const mismatches = [];
+      for (const name of known) {
+        if (!applied.has(name)) continue;
+        const sql = await readFile(join(migrationPath, name, 'migration.sql'));
+        const currentChecksum = sha256(sql);
+        const appliedChecksum = applied.get(name);
+        if (appliedChecksum !== currentChecksum) mismatches.push({ name, appliedChecksum, currentChecksum });
+      }
+      if (mismatches.length) {
+        const knownMismatch = mismatches.length === 1 && isApprovedHistoricalMismatch({
+          ...mismatches[0],
+          dependentAppliedChecksum: applied.get('20261030110001_shift_logical_revision_unique'),
+        });
+        if (!knownMismatch || process.env.ALLOW_KNOWN_MIGRATION_DRIFT !== '1') {
+          throw new Error(`Applied migration checksum mismatch requires operator review: ${mismatches.map((row) => row.name).join(', ')}`);
+        }
+        console.warn('EXPLICIT historical drift exception requested; final schema/index/integrity verification must still pass after migration.');
+      }
+    }
     const table = await prisma.$queryRaw`SELECT to_regclass('public."ShiftInstance"') IS NOT NULL AS exists`;
     if (!table[0].exists) {
       console.log('Migration preflight OK: ShiftInstance does not exist yet; lineage uniqueness check will run after its additive migrations.');
