@@ -80,7 +80,7 @@ test('owner can create a workspace and a workspace API failure is shown safely',
   await page.getByRole('button', { name: 'Giriş yap' }).click();
   const response = await loginResponse;
   expect(response.status()).toBe(200);
-  await page.getByLabel('Hastane adı').fill('Örnek Hastane');
+  await page.getByLabel('Kurum adı').fill('Örnek Hastane');
   await page.getByLabel('Birim adı').fill('Acil Servis');
   await page.getByLabel('Saat dilimi').selectOption('Europe/London');
   await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
@@ -107,7 +107,7 @@ test('owner manages workspace personnel with search, filters, paging and soft de
   await page.getByLabel('E-posta').fill('personnel@example.test');
   await page.getByLabel('Parola').fill('Password123!');
   await page.getByRole('button', { name: 'Giriş yap' }).click();
-  await page.getByLabel('Hastane adı').fill('Personel Hastanesi');
+  await page.getByLabel('Kurum adı').fill('Personel Hastanesi');
   await page.getByLabel('Birim adı').fill('Acil Servis');
   await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
   await page.getByRole('link', { name: 'Personel durumunu incele' }).click();
@@ -160,7 +160,7 @@ test('workspace selection survives personnel navigation and old tenant rows clea
   await page.getByLabel('E-posta').fill('multiple-workspaces@example.test');
   await page.getByLabel('Parola').fill('Password123!');
   await page.getByRole('button', { name: 'Giriş yap' }).click();
-  await page.getByLabel('Hastane adı').fill('Birinci Hastane');
+  await page.getByLabel('Kurum adı').fill('Birinci Hastane');
   await page.getByLabel('Birim adı').fill('İlk Birim');
   await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
 
