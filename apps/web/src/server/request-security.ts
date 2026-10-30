@@ -25,6 +25,10 @@ export function workspaceApiPath(segments: string[], method: string): string | n
     return `/workspaces/${segments[1]}`;
   }
   if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'billing' && method === 'GET') {
+    return `/workspaces/${segments[1]}/billing`;
+  }
+  if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
     && segments[2] === 'dashboard' && method === 'GET') {
     return `/workspaces/${segments[1]}/dashboard`;
   }
