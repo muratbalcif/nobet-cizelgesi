@@ -10,6 +10,13 @@ import { effectivePlan, Feature, limitReason, monthlyPeriodKey, PLAN_ENTITLEMENT
 export class BillingEntitlementsService {
   constructor(private readonly db: PrismaService) {}
 
+  async assertWritable(organizationId: string, at = new Date()): Promise<void> {
+    const subscription = await this.db.workspaceSubscription.findUnique({ where: { organizationId } });
+    if (effectivePlan(subscription, at) === 'READ_ONLY') {
+      throw new ForbiddenException('BILLING_SUBSCRIPTION_READ_ONLY');
+    }
+  }
+
   async assertFeature(organizationId: string, feature: Feature, at = new Date()): Promise<void> {
     const subscription = await this.db.workspaceSubscription.findUnique({ where: { organizationId } });
     const plan = effectivePlan(subscription, at);
