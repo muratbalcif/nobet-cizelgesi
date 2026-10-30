@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { ErrorState } from './error-state';
 import { EmptyState } from './empty-state';
 import { LoadingState } from './loading-state';
+import { FeedbackState } from './feedback-state';
 
 test('LoadingState announces progress to assistive technology', () => {
   const markup = renderToStaticMarkup(createElement(LoadingState, { label: 'Çalışma alanları yükleniyor' }));
@@ -32,4 +33,14 @@ test('EmptyState makes the empty result and next action clear', () => {
 
   assert.match(markup, /Henüz çalışma alanı yok/);
   assert.match(markup, /İlk biriminizi oluşturarak başlayın\./);
+});
+
+test('FeedbackState consistently announces success and waiting-for-approval states', () => {
+  const success = renderToStaticMarkup(createElement(FeedbackState, { kind: 'success', message: 'Kayıt başarıyla eklendi.' }));
+  const pending = renderToStaticMarkup(createElement(FeedbackState, { kind: 'pending', message: 'Onay bekliyor' }));
+
+  assert.match(success, /role="status"/);
+  assert.match(success, /Kayıt başarıyla eklendi\./);
+  assert.match(pending, /role="status"/);
+  assert.match(pending, /Onay bekliyor/);
 });

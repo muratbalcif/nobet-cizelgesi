@@ -105,6 +105,7 @@ after(async () => {
       select: { organizationId: true },
     });
     await prisma.workspaceMembership.deleteMany({ where: { userId: { in: users.map((user) => user.id) } } });
+    await prisma.department.deleteMany({ where: { organizationId: { in: workspaceIds.map((membership) => membership.organizationId) } } });
     await prisma.organization.deleteMany({ where: { id: { in: workspaceIds.map((membership) => membership.organizationId) } } });
     await prisma.user.deleteMany({ where: { id: { in: users.map((user) => user.id) } } });
   }
@@ -127,10 +128,14 @@ test('workspace creation commits audit and outbox together and relay retries ide
   assert.equal(audit.actorId, (await prisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } })).id);
   assert.equal(audit.action, 'workspace.created');
   assert.equal(audit.aggregateId, created.json.id);
-  assert.deepEqual(audit.payload, { workspaceId: created.json.id });
+  const defaultDepartment = await prisma.department.findFirstOrThrow({
+    where: { organizationId: created.json.id }, select: { id: true },
+  });
+  const expectedPayload = { workspaceId: created.json.id, defaultDepartmentId: defaultDepartment.id };
+  assert.deepEqual(audit.payload, expectedPayload);
   assert.equal(outbox.eventType, 'tenancy.workspace.created');
   assert.equal(outbox.eventId, audit.eventId);
-  assert.deepEqual(outbox.payload, { workspaceId: created.json.id });
+  assert.deepEqual(outbox.payload, expectedPayload);
   assert.equal(JSON.stringify(audit.payload).includes(email), false);
 
   publisherFailureEventId = outbox.eventId;

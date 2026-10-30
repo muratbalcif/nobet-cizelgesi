@@ -82,6 +82,7 @@ after(async () => {
     await prisma.outboxEvent.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.workspaceMembership.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.session.deleteMany({ where: { userId: { in: users.map((user) => user.id) } } });
+    await prisma.department.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.organization.deleteMany({ where: { id: { in: workspaceIds } } });
     await prisma.user.deleteMany({ where: { id: { in: users.map((user) => user.id) } } });
     await prisma.authRateLimitBucket.deleteMany({
@@ -98,7 +99,7 @@ test('dashboard returns current workspace metrics only and rejects cross-tenant 
   const now = new Date();
   const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
   const nextWeek = new Date(now.getTime() + 6 * 24 * 60 * 60 * 1000);
-  const deptA = await prisma.department.create({ data: { organizationId: a.workspaceId, name: 'Emergency' } });
+  const deptA = await prisma.department.findFirstOrThrow({ where: { organizationId: a.workspaceId, name: 'Emergency' } });
   const activeA = await prisma.employee.create({
     data: { organizationId: a.workspaceId, departmentId: deptA.id, fullName: 'A Active', profession: 'NURSE' },
   });
@@ -122,7 +123,7 @@ test('dashboard returns current workspace metrics only and rejects cross-tenant 
   });
   await prisma.assignment.create({ data: { organizationId: a.workspaceId, revisionId: revision.id, shiftId: shift.id, employeeId: activeA.id } });
 
-  const deptB = await prisma.department.create({ data: { organizationId: b.workspaceId, name: 'Emergency' } });
+  const deptB = await prisma.department.findFirstOrThrow({ where: { organizationId: b.workspaceId, name: 'Emergency' } });
   await prisma.employee.create({
     data: { organizationId: b.workspaceId, departmentId: deptB.id, fullName: 'B Only', profession: 'DOCTOR' },
   });

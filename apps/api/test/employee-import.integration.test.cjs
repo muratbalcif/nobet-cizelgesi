@@ -127,6 +127,7 @@ after(async () => {
     await prisma.auditEvent.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.outboxEvent.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.workspaceMembership.deleteMany({ where: { organizationId: { in: workspaceIds } } });
+    await prisma.department.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.organization.deleteMany({ where: { id: { in: workspaceIds } } });
   }
   if (userIds.length) await prisma.user.deleteMany({ where: { id: { in: userIds } } });
@@ -141,7 +142,7 @@ test('preview is read-only and both import routes enforce authenticated tenant m
   const workspaceId = await createWorkspace(ownerToken);
   const foreignWorkspaceId = await createWorkspace(await createVerifiedUser(`import-foreign-${suffix}@example.test`));
   await prisma.workspaceMembership.create({ data: { userId: viewerToken && (await prisma.user.findUniqueOrThrow({ where: { email: `import-viewer-${suffix}@example.test` }, select: { id: true } })).id, organizationId: workspaceId, role: 'VIEWER' } });
-  await prisma.department.create({ data: { organizationId: workspaceId, name: 'Emergency' } });
+  await prisma.department.findFirstOrThrow({ where: { organizationId: workspaceId, name: 'Emergency' } });
   const path = `/workspaces/${workspaceId}/employees/imports/preview`;
   const beforeEmployees = await prisma.employee.count({ where: { organizationId: workspaceId } });
   const beforeReceipts = await prisma.employeeImportReceipt.count({ where: { organizationId: workspaceId } });
@@ -170,7 +171,7 @@ test('imports valid rows, reports row errors, and replays a batch idempotently',
   const email = `import-batch-${suffix}@example.test`;
   const token = await createVerifiedUser(email);
   const workspaceId = await createWorkspace(token);
-  await prisma.department.create({ data: { organizationId: workspaceId, name: 'Emergency' } });
+  await prisma.department.findFirstOrThrow({ where: { organizationId: workspaceId, name: 'Emergency' } });
   await prisma.employee.create({ data: { organizationId: workspaceId, fullName: 'Existing Person', profession: 'NURSE' } });
   const file = 'Name,Profession,Skills,FTE,Department\nValid Person,NURSE,"acls;icu",0.8,Emergency\nRepeat Person,NURSE,,1,Emergency\n repeat   person ,DOCTOR,,0.5,Emergency\nExisting Person,NURSE,,1,Emergency\nBad Person,CEO,,0,Missing\n=1+1,NURSE,,1,Emergency\n';
   const key = randomUUID();

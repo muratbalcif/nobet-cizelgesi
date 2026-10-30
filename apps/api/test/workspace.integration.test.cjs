@@ -131,6 +131,7 @@ test('two self-service unit managers remain isolated and sessions can be revoked
     await prisma.$transaction([
       prisma.workspaceMembership.deleteMany({ where: { organizationId: { in: workspaceIds } } }),
       prisma.session.deleteMany({ where: { user: { email: { in: [credsA.email, credsB.email] } } } }),
+      prisma.department.deleteMany({ where: { organizationId: { in: workspaceIds } } }),
       prisma.organization.deleteMany({ where: { id: { in: workspaceIds } } }),
       prisma.user.deleteMany({ where: { email: { in: [credsA.email, credsB.email] } } }),
       prisma.authRateLimitBucket.deleteMany({
@@ -183,6 +184,7 @@ test('workspace creation commits membership, audit and outbox atomically', async
     if (workspaceId) {
       await prisma.auditEvent.deleteMany({ where: { aggregateId: workspaceId } });
       await prisma.outboxEvent.deleteMany({ where: { aggregateId: workspaceId } });
+      await prisma.department.deleteMany({ where: { organizationId: workspaceId } });
       await prisma.organization.deleteMany({ where: { id: workspaceId } });
     }
     await prisma.user.deleteMany({ where: { email: creds.email } });

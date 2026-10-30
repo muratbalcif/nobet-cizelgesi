@@ -100,6 +100,7 @@ after(async () => {
     await prisma.auditEvent.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.outboxEvent.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.workspaceMembership.deleteMany({ where: { organizationId: { in: workspaceIds } } });
+    await prisma.department.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.organization.deleteMany({ where: { id: { in: workspaceIds } } });
     await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
   }

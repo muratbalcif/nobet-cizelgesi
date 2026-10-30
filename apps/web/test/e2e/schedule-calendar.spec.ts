@@ -18,8 +18,10 @@ test('calendar filters revisions, highlights capacity and external verification,
   await expect(page.getByRole('heading', { name: 'Nöbet çizelgesi', exact: true })).toBeVisible();
   await page.getByLabel('Ay', { exact: true }).selectOption('11');
   await expect(page.getByRole('heading', { name: 'Kasım 2026' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Personel matrisi' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Aylık görünüm' }).click();
   await expect(page.getByRole('gridcell', { name: /2 Kasım Pazartesi.*1 vardiya/u }).getByTitle('Test Hemşire 01, Hemşire')).toBeVisible();
-  await expect(page.getByText('Açık kadro: 1')).toBeVisible();
+  await expect(page.getByText('1 kişi eksik')).toBeVisible();
   await expect(page.getByRole('grid', { name: 'Aylık nöbet görünümü' }).getByText('Taslak', { exact: true })).toBeVisible();
   await expect(page.getByText('Doğrulanmamış dış görevlendirme', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('Europe/Istanbul')).toBeVisible();
@@ -85,6 +87,7 @@ test('calendar handles empty and failed API states with retry', async ({ page })
   await expect(page.getByText('Nöbet çizelgesi alınamadı. Bağlantıyı kontrol edip yeniden deneyin.')).toBeVisible();
   await page.getByRole('button', { name: 'Yeniden dene' }).click();
   await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  await page.getByRole('button', { name: 'Aylık görünüm' }).click();
   await expect(page.getByTitle('Test Hemşire 01, Hemşire')).toBeVisible();
 });
 
@@ -104,6 +107,8 @@ test('revision history can export an older published snapshot while a newer draf
   await loginAndCreateWorkspace(page, 'calendar-pdf-history@example.test', 'PDF Geçmiş Birimi');
   await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
   await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  await page.getByLabel('PDF kağıt boyutu').selectOption('A4');
+  await page.getByLabel('PDF düzeni').selectOption('detail');
   const history = page.getByRole('region', { name: 'Revizyon geçmişi' });
   await expect(history.getByRole('heading', { name: 'Revizyon 1' })).toBeVisible();
   await expect(history.getByRole('heading', { name: 'Revizyon 2' })).toBeVisible();
@@ -148,6 +153,7 @@ test('calendar tenant switch replaces rows and remains usable on a narrow screen
   await page.getByLabel('Çalışma alanı').selectOption(second.id);
   await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
   await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  await page.getByRole('button', { name: 'Aylık görünüm' }).click();
   await expect(page.getByRole('region', { name: 'PDF ve Excel dışa aktarma' })).toHaveCount(0);
   await page.getByLabel('Görüntülenecek gün').fill('2026-11-02');
   await expect(page.getByRole('region', { name: 'Günlük nöbet listesi' }).getByText('İkinci Birim Personel 01', { exact: true })).toBeVisible();
@@ -177,6 +183,7 @@ test('mobile calendar presents one day at a time with readable cards and personn
   await page.setViewportSize({ width: 360, height: 800 });
   await loginAndCreateWorkspace(page, 'calendar-mobile@example.test', 'Acil Servis');
   await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
+  await page.getByRole('button', { name: 'Aylık görünüm' }).click();
   await page.getByLabel('Görüntülenecek gün').fill('2026-11-02');
   await expect(page.getByRole('region', { name: 'Günlük nöbet listesi' })).toBeVisible();
   await expect(page.getByRole('article').filter({ hasText: 'Gündüz vardiyası' })).toBeVisible();
@@ -206,6 +213,7 @@ test('calendar previews a dragged available person and commits only after the se
   await loginAndCreateWorkspace(page, 'calendar-drag@example.test', 'Sürükle Bırak Birimi');
   await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
   await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  await page.getByRole('button', { name: 'Aylık görünüm' }).click();
   const target = page.getByRole('grid', { name: 'Aylık nöbet görünümü' }).getByRole('article', { name: 'Nöbet, Kasım çizelgesi' });
   const employee = page.getByRole('region', { name: 'Vardiyaya sürüklenecek personel' }).getByText('Test Hemşire 04', { exact: true });
   await expect(employee).toHaveAttribute('draggable', 'true');
@@ -225,6 +233,7 @@ test('calendar drag swaps two assignments atomically and updates from the refres
   await loginAndCreateWorkspace(page, 'calendar-swap@example.test', 'Sürükle Bırak Birimi');
   await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
   await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  await page.getByRole('button', { name: 'Aylık görünüm' }).click();
   const grid = page.getByRole('grid', { name: 'Aylık nöbet görünümü' });
   const target = grid.getByRole('article', { name: 'Nöbet, Kasım çizelgesi' });
   const source = grid.getByRole('article', { name: 'Gece ek vardiya, Kasım çizelgesi' });
@@ -243,6 +252,7 @@ test('calendar drag moves an assigned person from its source shift into an open 
   await loginAndCreateWorkspace(page, 'calendar-move@example.test', 'Sürükle Bırak Birimi');
   await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
   await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  await page.getByRole('button', { name: 'Aylık görünüm' }).click();
   const grid = page.getByRole('grid', { name: 'Aylık nöbet görünümü' });
   const source = grid.getByRole('article', { name: 'Gece ek vardiya, Kasım çizelgesi' });
   const target = grid.getByRole('article', { name: 'Gündüz boş vardiya, Kasım çizelgesi' });
@@ -259,13 +269,14 @@ test('server rejection discards the proposed assignment without changing the cal
   await loginAndCreateWorkspace(page, 'calendar-drag-reject@example.test', 'Geçersiz Atama');
   await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
   await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  await page.getByRole('button', { name: 'Aylık görünüm' }).click();
   const target = page.getByRole('grid', { name: 'Aylık nöbet görünümü' }).getByRole('article', { name: 'Nöbet, Kasım çizelgesi' });
   await page.getByLabel('Düzenlenecek vardiya').selectOption({ label: '2026-11-03 · Nöbet · 1/2' });
   await page.getByLabel('Taşınacak personel').selectOption({ label: 'Test Hemşire 04' });
   await page.getByRole('button', { name: 'Önizlemeyi göster' }).click();
   await expect(target.getByLabel('Atama önizlemesi')).toContainText(/atama önizlemesi/u);
   await page.getByRole('button', { name: 'Değişikliği doğrula ve kaydet' }).click();
-  await expect(page.getByRole('region', { name: 'Nöbet atama düzenleme' }).getByRole('alert')).toContainText('Atama doğrulanamadı');
+  await expect(page.getByRole('region', { name: 'Nöbet atama düzenleme' }).getByRole('alert')).toContainText('Personelin başka bir vardiyasıyla çakışıyor. Çizelge değişmedi.');
   await expect(target.getByLabel('Atama önizlemesi')).toHaveCount(0);
   await expect(target.getByText('Test Hemşire 04', { exact: true })).toHaveCount(0);
 });
@@ -279,6 +290,7 @@ test('stale concurrent edit returns 409 and rolls back the calendar preview', as
   await loginAndCreateWorkspace(page, 'calendar-stale-edit@example.test', 'Eski Revizyon');
   await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
   await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  await page.getByRole('button', { name: 'Aylık görünüm' }).click();
   const target = page.getByRole('grid', { name: 'Aylık nöbet görünümü' }).getByRole('article', { name: 'Nöbet, Kasım çizelgesi' });
   await page.getByLabel('Düzenlenecek vardiya').selectOption({ label: '2026-11-03 · Nöbet · 1/2' });
   await page.getByLabel('Taşınacak personel').selectOption({ label: 'Test Hemşire 04' });
@@ -300,6 +312,7 @@ test('touch selection and keyboard activation can propose and confirm without dr
   await loginAndCreateWorkspace(page, 'calendar-mobile-edit@example.test', 'Sürükle Bırak Birimi');
   await page.getByRole('link', { name: 'Nöbet çizelgesi', exact: true }).click();
   await page.getByLabel('Ay', { exact: true }).selectOption('11');
+  await page.getByRole('button', { name: 'Aylık görünüm' }).click();
   await page.getByLabel('Düzenlenecek vardiya').selectOption({ label: '2026-11-03 · Nöbet · 1/2' });
   await page.getByLabel('Taşınacak personel').selectOption({ label: 'Test Hemşire 04' });
   const previewButton = page.getByRole('button', { name: 'Önizlemeyi göster' });

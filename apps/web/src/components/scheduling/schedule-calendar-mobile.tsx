@@ -32,7 +32,7 @@ export function ScheduleCalendarMobile({
       <p className="mt-1 text-sm text-slate-700">{formatTime(item.startsAt, timezone)}–{formatTime(item.endsAt, timezone)}</p>
       {item.shiftPeriod === 'NIGHT' ? <p className="mt-2 rounded bg-indigo-100 px-2 py-1 text-sm font-semibold text-indigo-950">Gece vardiyası</p> : null}
       <ul className="mt-2 space-y-1">{item.assignments.map((assignment) => <li key={assignment.employeeId} className="text-sm text-slate-800">{assignment.fullName}</li>)}</ul>
-      {item.openCount > 0 ? <p className="mt-2 rounded bg-rose-100 px-2 py-1 text-sm font-semibold text-rose-950">Açık kadro: {item.openCount}</p> : null}
+      {item.openCount > 0 ? <p className="mt-2 rounded bg-rose-100 px-2 py-1 text-sm font-semibold text-rose-950">{item.openCount} kişi eksik</p> : null}
       {item.warningCodes.map((code) => { const label = unverifiedWarningLabel(code); return label ? <p key={code} className="mt-2 rounded bg-amber-100 px-2 py-1 text-sm font-semibold text-amber-950">{label}</p> : null; })}
     </article></li>)}</ul> : <p className="rounded-xl border border-dashed border-slate-300 bg-white p-4 text-sm text-slate-700">Bu gün için nöbet kaydı yok.</p>}
   </section>;

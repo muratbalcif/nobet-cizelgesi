@@ -76,22 +76,39 @@ the CI scan has not been run from this local checkout.
 
 ## Verification performed for this review
 
-- Node `v22.23.4`, npm `10.9.4`; clean `npm ci --no-audit --no-fund`: passed.
-- `npm audit --audit-level=high`: passed, **0 high / 0 critical**; npm reports
-  the 11 moderate and 2 low findings above.
-- `pip-audit -r apps/solver/requirements.lock`: passed, no known vulnerabilities.
-- API typecheck/build: passed. API unit tests: **161 passed, 0 failed**.
-- Web typecheck/build: passed. Web unit tests: **75 passed, 0 failed**.
-- Full Playwright run: **23 passed, 14 failed** (existing availability, rule
-  settings and calendar flows including preview/drag/error-state expectations).
-- Full API PostgreSQL/Redis integration run on disposable containers after all
-  23 migrations were applied: **30 passed, 15 failed**. Failures include
-  default-department cleanup/expectations and revision/calendar assertions.
-  These failures are not considered passing security verification and were not
-  changed as part of this dependency/security scope.
+- Node `v22.23.4`, npm `11.20.0`.
+- Current `npm audit --audit-level=high`: passed, **0 high / 0 critical, 11
+  moderate, 2 low**. The moderate findings still require the separately planned
+  NestJS major migration described above; they have not been represented as
+  fixed.
+- Current `pip-audit -r apps/solver/requirements.lock`: passed, no known
+  vulnerabilities.
+- API typecheck and build: passed. API unit tests: **185 passed, 0 failed**.
+- Web typecheck and production build: passed. Web unit tests: **80 passed, 0
+  failed**.
+- Full Playwright run: **41 passed, 0 failed**, including availability,
+  rule-setting, calendar, revision, publish, export, tenant, cookie/session,
+  responsive and drag-edit flows.
+- Full API PostgreSQL/Redis integration run: **43 passed, 0 failed** on a fresh,
+  disposable test database after all **25 migrations** were applied. The run
+  included the synthetic CP-SAT worker scenario. No development or production
+  database was reset or used by this run.
+- Integration fixtures now clean up the workspace's default department before
+  deleting its organization, reuse the department created by onboarding, and
+  assert the current audit/outbox payload and `requestId` correlation contract.
+  Revision/calendar assertions now exercise the active monthly aggregate and
+  only trust solver output on a matching READY revision. Playwright cases
+  select the intended calendar view and export layout explicitly. No auth
+  checks, security assertions or access policies were removed or weakened.
 - Docker Scout could not scan local PostgreSQL/Redis images because this shell
   has no Scout authentication. Trivy image scanning is now a required CI step,
   but has not been executed by this local task.
+
+The GitHub quality workflow runs typecheck, build, unit, Playwright, API
+integration, npm audit, pip-audit and image scans as ordinary required job
+steps, with no `continue-on-error` on the test/security checks. Thus a failed
+check fails the workflow. Repository-host branch-protection rules and the
+remote CI result were not available for verification from this local run.
 
 GitHub Actions status/required-branch-protection settings remain host-side
 configuration and cannot be confirmed by a local run.

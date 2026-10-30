@@ -102,6 +102,29 @@ test('owner can create a workspace and a workspace API failure is shown safely',
   await expect(page.locator('body')).not.toContainText('Bearer');
 });
 
+test('new workspace dashboard guides a manager through setup in the intended order', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('E-posta').fill('guided-setup@example.test');
+  await page.getByLabel('Parola').fill('Password123!');
+  await page.getByRole('button', { name: 'Giriş yap' }).click();
+  await page.getByLabel('Hastane adı').fill('Rehber Hastanesi');
+  await page.getByLabel('Birim adı').fill('Acil Servis');
+  await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
+
+  const steps = page.getByRole('list', { name: 'İlk çizelge için kurulum adımları' }).getByRole('listitem');
+  await expect(steps).toHaveCount(5);
+  await expect(steps.nth(0)).toContainText('Hastane ve birim');
+  await expect(steps.nth(0)).toContainText('Tamamlandı');
+  await expect(steps.nth(1)).toContainText('Personel');
+  await expect(steps.nth(1)).toContainText('Personel listesine git');
+  await expect(steps.nth(2)).toContainText('Vardiya türleri');
+  await expect(steps.nth(2)).toContainText('Vardiya türlerini tanımla');
+  await expect(steps.nth(3)).toContainText('Planlama kuralları');
+  await expect(steps.nth(3)).toContainText('Sıradaki adım');
+  await expect(steps.nth(4)).toContainText('Nöbet çizelgesi');
+  await expect(steps.nth(4).getByRole('link', { name: 'Çizelgeyi aç' })).toHaveAttribute('href', '/app/cizelge');
+});
+
 test('owner manages workspace personnel with search, filters, paging and soft deactivation', async ({ page }) => {
   await page.goto('/login');
   await page.getByLabel('E-posta').fill('personnel@example.test');

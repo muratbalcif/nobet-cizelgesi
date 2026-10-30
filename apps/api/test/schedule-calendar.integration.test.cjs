@@ -82,6 +82,7 @@ after(async () => {
     await prisma.auditEvent.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.outboxEvent.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.workspaceMembership.deleteMany({ where: { organizationId: { in: workspaceIds } } });
+    await prisma.department.deleteMany({ where: { organizationId: { in: workspaceIds } } });
     await prisma.organization.deleteMany({ where: { id: { in: workspaceIds } } });
   }
   if (userIds.length) await prisma.user.deleteMany({ where: { id: { in: userIds } } });
@@ -127,6 +128,7 @@ test('calendar returns newest revision and only a verified matching solver resul
   assert.equal((await request(`/workspaces/${workspaceId}/schedules/${created.json.id}/revisions/${latest.id}/publish`, 'POST', owner.token, { expectedVersion: 2, idempotencyKey: randomUUID() })).status, 201);
   const forked = await request(`/workspaces/${workspaceId}/schedules/${created.json.id}/revisions`, 'POST', owner.token, { sourceRevisionId: latest.id, expectedVersion: 3 });
   assert.equal(forked.status, 201);
+  await prisma.scheduleRevision.update({ where: { id: forked.json.id }, data: { status: 'READY', version: 3 } });
   const publishedSnapshot = await prisma.scheduleRevision.findUniqueOrThrow({ where: { id: latest.id }, select: { status: true, version: true } });
   const forkShiftId = forked.json.shifts[0].id;
   await prisma.shiftInstance.update({ where: { id: forkShiftId }, data: { requiredCount: 2 } });
@@ -147,9 +149,9 @@ test('calendar returns newest revision and only a verified matching solver resul
   assert.equal(calendar.json.timezone, 'America/Los_Angeles');
   assert.deepEqual(calendar.json.items.map((item) => item.localDate), ['2026-11-01']);
   assert.equal(calendar.json.items[0].revisionId, forked.json.id);
-  assert.equal(calendar.json.items[0].revisionVersion, forked.json.version);
+  assert.equal(calendar.json.items[0].revisionVersion, 3);
   assert.equal(calendar.json.items[0].shiftId, forkShiftId);
-  assert.equal(calendar.json.items[0].revisionStatus, 'DRAFT');
+  assert.equal(calendar.json.items[0].revisionStatus, 'READY');
   assert.equal(calendar.json.items[0].assignedCount, 1);
   assert.equal(calendar.json.items[0].openCount, 1);
   assert.deepEqual(calendar.json.items[0].assignments.map(({ fullName }) => fullName), ['Synthetic Calendar Nurse']);

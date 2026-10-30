@@ -41,6 +41,20 @@ const quickActions = [
   { title: 'Eksik tanımları tamamlayın', description: 'Kurulum gereksinimlerini kontrol edin', href: '#eksik-tanimlar', icon: '✳' },
 ];
 
+const setupDefinitions: Array<{
+  key?: DashboardSummary['missingDefinitions'][number];
+  title: string;
+  description: string;
+  href?: string;
+  linkLabel?: string;
+}> = [
+  { title: 'Hastane ve birim', description: 'Çalışma alanınız hazır.' },
+  { key: 'employees', title: 'Personel', description: 'Çalışma çizelgesine katılacak personeli ekleyin.', href: '/app/personel', linkLabel: 'Personel listesine git' },
+  { key: 'shiftTypes', title: 'Vardiya türleri', description: 'Gündüz ve gece vardiyalarını tanımlayın.', href: '/app/vardiyalar', linkLabel: 'Vardiya türlerini tanımla' },
+  { key: 'rules', title: 'Planlama kuralları', description: 'Kurumunuzun çalışma sınırlarını ve tercihlerini belirleyin.', href: '/app/kurallar', linkLabel: 'Kuralları gözden geçir' },
+  { title: 'Nöbet çizelgesi', description: 'Tanımlarınız hazır olduğunda çizelgenizi oluşturup inceleyin.', href: '/app/cizelge', linkLabel: 'Çizelgeyi aç' },
+];
+
 export function WorkspaceDashboard() {
   const { workspaces, activeWorkspaceId } = useSession();
   const workspace = workspaces.find((item) => item.id === activeWorkspaceId) ?? workspaces[0];
@@ -81,6 +95,10 @@ export function WorkspaceDashboard() {
     timeStyle: 'short',
     timeZone: summary.workspace.timezone,
   });
+  const missing = new Set(summary.missingDefinitions);
+  const completedSetupCount = setupDefinitions.slice(0, 4).filter((step) => !step.key || !missing.has(step.key)).length;
+  const nextSetupIndex = setupDefinitions.findIndex((step) => step.key && missing.has(step.key));
+  const activeSetupIndex = nextSetupIndex < 0 ? 4 : nextSetupIndex;
 
   return <section className="space-y-8">
     {workspace.role === 'OWNER' ? <SubscriptionSummary workspaceId={workspace.id} /> : null}
@@ -92,6 +110,27 @@ export function WorkspaceDashboard() {
       </div>
       <p className="text-sm text-slate-500">Saat dilimi: {summary.workspace.timezone}</p>
     </header>
+
+    <section aria-labelledby="setup-guide-title" className="rounded-2xl border border-teal-200 bg-teal-50/50 p-5 sm:p-6">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div><h2 id="setup-guide-title" className="text-xl font-semibold text-slate-950">İlk çizelgenize giden yol</h2><p className="mt-1 text-sm text-slate-700">Adımları sırayla tamamlayın; her bölüm kendi ekranında açılır.</p></div>
+        <p className="text-sm font-semibold text-teal-950">{completedSetupCount}/4 temel adım tamamlandı</p>
+      </div>
+      <ol aria-label="İlk çizelge için kurulum adımları" className="mt-5 grid gap-3 lg:grid-cols-5">
+        {setupDefinitions.map((step, index) => {
+          const complete = index < 4 && (!step.key || !missing.has(step.key));
+          const current = index === activeSetupIndex;
+          const state = complete ? 'Tamamlandı' : current ? 'Sıradaki adım' : index === 4 ? 'Hazırlayın' : 'Sonraki adım';
+          return <li key={step.title} className={`min-w-0 rounded-xl border bg-white p-4 ${current ? 'border-teal-700 ring-2 ring-teal-100' : 'border-slate-200'}`}>
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Adım {index + 1}</p>
+            <h3 className="mt-1 font-semibold text-slate-950">{step.title}</h3>
+            <p className="mt-1 min-h-10 text-sm leading-5 text-slate-700">{step.description}</p>
+            <p className={`mt-3 text-sm font-semibold ${complete ? 'text-emerald-800' : current ? 'text-teal-900' : 'text-slate-600'}`} aria-live={current ? 'polite' : undefined}>{state}</p>
+            {step.href ? <Link href={step.href} className="mt-3 inline-flex min-h-10 items-center rounded-lg px-2 text-sm font-semibold text-teal-900 underline decoration-teal-500 underline-offset-4 hover:bg-teal-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800">{step.linkLabel}</Link> : null}
+          </li>;
+        })}
+      </ol>
+    </section>
 
     <section id="personel" aria-label="Personel özeti" className="grid gap-4 sm:grid-cols-3">
       <MetricCard label="Toplam personel" value={summary.personnel.total} detail="Birimde kayıtlı personel" accent="teal" />
