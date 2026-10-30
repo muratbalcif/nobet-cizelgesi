@@ -37,7 +37,14 @@ test('V3 output validation rejects wrong role, missing shift, absence and stale 
     scheduleId:input.scheduleId,revisionId:input.revisionId,snapshotHash:input.snapshotHash,
     ruleProfileVersionId:input.ruleProfileVersionId,solverVersion:'ortools-generic-v3',status:'FEASIBLE',
     assignments:[{employeeId:'guard-1',shiftId:'shift-1'}],diagnostics:[],objective:{value:0,components:{}},
-    fairnessReport:[],runtimeMs:2,seed:input.seed};
+    fairnessReport:[
+      ['TOTAL_WORK_MINUTES',100,480],
+      ['HISTORICAL_WORKLOAD_MINUTES',100,0],
+      ['NIGHT_MINUTES',35,0],['WEEKEND_MINUTES',35,0],
+      ['HOLIDAY_MINUTES',20,0],['PREFERENCE',10,0],
+    ].map(([component,weight,value])=>({
+      employeeId:'guard-1',component,target:value,actual:value,deviation:0,weight,objectiveComponent:0,
+    })),runtimeMs:2,seed:input.seed};
   assert.equal(validateSolverOutputV3(result,input).status,'FEASIBLE');
   assert.throws(()=>validateSolverOutputV3({...result,tenantId:'foreign'},input),/IDENTITY_MISMATCH/);
   assert.throws(()=>validateSolverOutputV3({...result,assignments:[]},input),/COVERAGE_INVALID/);
