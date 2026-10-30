@@ -833,8 +833,8 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
         const historicalUntil = new Date(maximumEnd.getTime() + 14 * 86_400_000);
         const revisionEndExclusive = new Date(revision.endDate.getTime()); revisionEndExclusive.setUTCDate(revisionEndExclusive.getUTCDate() + 1);
         const [organization, employees, rules, holidays, approvedRows, unavailableRows, publishedRows, temporaryRows] = await Promise.all([
-          tx.organization.findFirst({ where: { id: organizationId }, select: { timezone: true } }),
-          tx.employee.findMany({ where: { organizationId, id: { in: employeeIds } }, include: { skills: { select: { code: true } } } }),
+          tx.organization.findFirst({ where: { id: organizationId }, select: { timezone: true, industryProfile: { select: { code: true } } } }),
+          tx.employee.findMany({ where: { organizationId, id: { in: employeeIds } }, include: { skills: { select: { code: true } }, jobCategory: { select: { code: true } } } }),
           tx.shiftNeedRule.findMany({ where: { organizationId, active: true, shiftTypeId: { in: revision.shifts.map(({ shiftTypeId }) => shiftTypeId) } },
             select: { shiftTypeId: true, dayType: true, weekday: true, requiredCount: true, profession: true, requiredSkillCode: true } }),
           tx.workspaceHoliday.findMany({ where: { organizationId, active: true, date: { gte: revision.startDate, lt: revisionEndExclusive } }, select: { date: true } }),
@@ -879,7 +879,7 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
         const dutyLocalDate = (shift: { startsAt: Date }) => localCalendarDate(shift.startsAt, organization.timezone);
         const publicationInput: PublicationCandidate = {
           policy: ruleset.snapshot,
-          employees: employees.map((employee) => ({ id: employee.id, active: employee.active, profession: employee.profession,
+          employees: employees.map((employee) => ({ id: employee.id, active: employee.active, profession: employee.profession ?? employee.jobCategory?.code ?? '__UNCLASSIFIED__',
             fte: Number(employee.fte), skills: employee.skills.map(({ code }) => code) })),
           shifts: publicationShifts,
           assignments: candidateAssignments,

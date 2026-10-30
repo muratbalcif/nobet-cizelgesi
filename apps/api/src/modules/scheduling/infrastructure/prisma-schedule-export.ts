@@ -27,7 +27,7 @@ export class PrismaScheduleExportSnapshotQuery implements ScheduleExportSnapshot
               select: {
                 id: true, startsAt: true, endsAt: true, requiredCount: true,
                 shiftType: { select: { name: true, period: true } },
-                assignments: { select: { employeeId: true, employee: { select: { fullName: true, profession: true } } } },
+                assignments: { select: { employeeId: true, employee: { select: { fullName: true, profession: true, jobCategory: { select: { displayName: true } } } } } },
               },
             },
             generationJobs: { orderBy: { createdAt: 'desc' }, take: 1, select: { jobId: true, organizationId: true, scheduleId: true, revisionId: true, snapshotHash: true, status: true, sourceRevisionVersion: true, result: true } },
@@ -41,7 +41,7 @@ export class PrismaScheduleExportSnapshotQuery implements ScheduleExportSnapshot
     const personnel = await client.employee.findMany({
       where: { organizationId: workspaceId, departmentId: schedule.departmentId, active: true },
       orderBy: { fullName: 'asc' },
-      select: { id: true, fullName: true, profession: true },
+      select: { id: true, fullName: true, profession: true, jobCategory: { select: { displayName: true } } },
     });
 
     const job = revision.generationJobs[0];
@@ -56,7 +56,7 @@ export class PrismaScheduleExportSnapshotQuery implements ScheduleExportSnapshot
     const employeeIds = [...new Set(solver?.assignments.map((assignment) => assignment.employeeId) ?? [])];
     const solverEmployees = employeeIds.length ? await client.employee.findMany({
       where: { organizationId: workspaceId, id: { in: employeeIds } },
-      select: { id: true, fullName: true, profession: true },
+      select: { id: true, fullName: true, profession: true, jobCategory: { select: { displayName: true } } },
     }) : [];
     const employeesById = new Map(solverEmployees.map((employee) => [employee.id, employee]));
     const from = localDayBoundary(dateOnly(revision.startDate), schedule.organization.timezone);
@@ -70,9 +70,9 @@ export class PrismaScheduleExportSnapshotQuery implements ScheduleExportSnapshot
     const shifts = revision.shifts.map((shift) => {
       const generated = solver?.assignments.filter((assignment) => assignment.shiftId === shift.id).flatMap((assignment) => {
         const employee = employeesById.get(assignment.employeeId);
-        return employee ? [{ employeeId: employee.id, fullName: employee.fullName, profession: employee.profession }] : [];
+        return employee ? [{ employeeId: employee.id, fullName: employee.fullName, profession: professionLabel(employee) }] : [];
       });
-      const assignments = generated ?? shift.assignments.map((assignment) => ({ employeeId: assignment.employeeId, fullName: assignment.employee.fullName, profession: assignment.employee.profession }));
+      const assignments = generated ?? shift.assignments.map((assignment) => ({ employeeId: assignment.employeeId, fullName: assignment.employee.fullName, profession: professionLabel(assignment.employee) }));
       return {
         id: shift.id, startsAt: shift.startsAt.toISOString(), endsAt: shift.endsAt.toISOString(),
         localDate: localCalendarDate(shift.startsAt, schedule.organization.timezone),
@@ -84,7 +84,7 @@ export class PrismaScheduleExportSnapshotQuery implements ScheduleExportSnapshot
       workspaceId, scheduleId, revisionId, revisionVersion: revision.version,
       workspace: { name: schedule.organization.name, unitName: schedule.organization.unitName, timezone: schedule.organization.timezone },
       schedule: { name: schedule.name, startDate: dateOnly(revision.startDate), endDate: dateOnly(revision.endDate), departmentName: schedule.department.name },
-      personnel,
+      personnel: personnel.map((employee) => ({ id: employee.id, fullName: employee.fullName, profession: professionLabel(employee) })),
       revision: {
         revisionNumber: revision.revisionNumber, status: revision.status, createdAt: revision.createdAt.toISOString(),
         publishedAt: revision.publishedAt?.toISOString() ?? null, rulesetVersionId: revision.rulesetVersionId,
@@ -117,6 +117,10 @@ export class PrismaScheduleExportAudit implements ScheduleExportAudit {
 }
 
 function dateOnly(date: Date): string { return date.toISOString().slice(0, 10); }
+
+function professionLabel(employee: { profession: string | null; jobCategory: { displayName: string } | null }): string {
+  return employee.jobCategory?.displayName ?? employee.profession ?? 'Belirtilmemiş';
+}
 
 function nextDate(date: string): string {
   const next = new Date(`${date}T00:00:00.000Z`);

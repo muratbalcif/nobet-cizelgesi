@@ -82,12 +82,12 @@ export class PrismaShiftPlanPersistence implements ShiftPlanPersistence {
       await this.lockWorkspace(tx, organizationId);
       await this.assertShiftType(tx, organizationId, input.shiftTypeId, true);
       const category = await this.resolveRuleCategory(tx, organizationId, input.profession, input.jobCategoryId);
-      const normalized = { ...input, profession: category.profession, jobCategoryId: category.id };
+      const normalized = { ...input, profession: category.profession ?? undefined, jobCategoryId: category.id };
       const identity = this.ruleIdentity(organizationId, normalized);
       const duplicate = await tx.shiftNeedRule.findFirst({ where: identity, select: { id: true } });
       if (duplicate) throw new ConflictException('SHIFT_NEED_RULE_EXISTS');
       const row = await tx.shiftNeedRule.create({
-        data: { organizationId, ...normalized, weekday: input.weekday ?? null, requiredSkillCode: input.requiredSkillCode ?? null },
+        data: { organizationId, ...normalized, profession: category.profession, weekday: input.weekday ?? null, requiredSkillCode: input.requiredSkillCode ?? null },
         include: { shiftType: { select: shiftTypeSelect } },
       });
       await this.appendAudit(tx, audit, organizationId, row.id, 'shift-need.created', 'ShiftNeedRule', 'shiftTypeId,dayType,weekday,requiredCount,profession,requiredSkillCode');
@@ -103,12 +103,12 @@ export class PrismaShiftPlanPersistence implements ShiftPlanPersistence {
       await this.assertShiftType(tx, organizationId, input.shiftTypeId ?? current.shiftTypeId, true);
       const complete = { ...current, ...input } as ShiftNeedRuleInput;
       const category = await this.resolveRuleCategory(tx, organizationId, complete.profession, complete.jobCategoryId);
-      const normalized = { ...input, profession: category.profession, jobCategoryId: category.id };
+      const normalized = { ...input, profession: category.profession ?? undefined, jobCategoryId: category.id };
       const duplicate = await tx.shiftNeedRule.findFirst({ where: { ...this.ruleIdentity(organizationId, { ...complete, ...normalized }), id: { not: id } }, select: { id: true } });
       if (duplicate) throw new ConflictException('SHIFT_NEED_RULE_EXISTS');
       const row = await tx.shiftNeedRule.update({
         where: { id, organizationId },
-        data: { ...normalized, weekday: complete.weekday ?? null, requiredSkillCode: complete.requiredSkillCode ?? null },
+        data: { ...normalized, profession: category.profession, weekday: complete.weekday ?? null, requiredSkillCode: complete.requiredSkillCode ?? null },
         include: { shiftType: { select: shiftTypeSelect } },
       });
       await this.appendAudit(tx, audit, organizationId, id, 'shift-need.updated', 'ShiftNeedRule', Object.keys(input).sort().join(','));

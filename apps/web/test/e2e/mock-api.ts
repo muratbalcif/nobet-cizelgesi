@@ -39,6 +39,9 @@ interface Employee {
   createdAt: string;
   updatedAt: string;
 }
+function employeeProfessionLabel(employee: Employee): string {
+  return employee.jobCategory?.displayName ?? employee.profession ?? 'Belirtilmemiş';
+}
 const employeesByWorkspace = new Map<string, Employee[]>();
 const jobCategoriesByWorkspace = new Map<string, Array<{ id: string; code: string; displayName: string; active: boolean }>>();
 interface MockLeave {
@@ -567,7 +570,7 @@ const server = createServer(async (request, response) => {
         }
         source.assignments.splice(sourceIndex, 1);
         source.assignedCount = source.assignments.length; source.openCount = Math.max(0, source.requiredCount - source.assignedCount);
-        target.assignments.push({ employeeId: employee.id, fullName: employee.fullName, profession: employee.profession, source: 'MANUAL', departmentName: workspace.unitName, skills: employee.skills, verificationStatus: 'VERIFIED' });
+        target.assignments.push({ employeeId: employee.id, fullName: employee.fullName, profession: employeeProfessionLabel(employee), source: 'MANUAL', departmentName: workspace.unitName, skills: employee.skills, verificationStatus: 'VERIFIED' });
         for (const item of rows.filter((row) => row.scheduleId === scheduleId && row.revisionId === revisionId)) {
           item.revisionVersion += 1; item.revisionStatus = 'DRAFT';
         }
@@ -576,7 +579,7 @@ const server = createServer(async (request, response) => {
         if (body.operation !== 'REMOVE') {
           const employee = (employeesByWorkspace.get(workspaceId) ?? []).find(({ id }) => id === (body.operation === 'REPLACE' ? body.replacementEmployeeId : body.employeeId));
           if (!employee) { response.writeHead(404).end(JSON.stringify({ status: 404, code: 'EMPLOYEE_NOT_FOUND' })); return; }
-          target.assignments.push({ employeeId: employee.id, fullName: employee.fullName, profession: employee.profession, source: 'MANUAL', departmentName: workspace.unitName, skills: employee.skills, verificationStatus: 'VERIFIED' });
+          target.assignments.push({ employeeId: employee.id, fullName: employee.fullName, profession: employeeProfessionLabel(employee), source: 'MANUAL', departmentName: workspace.unitName, skills: employee.skills, verificationStatus: 'VERIFIED' });
         }
       }
       target.assignedCount = target.assignments.length;
@@ -932,7 +935,7 @@ const server = createServer(async (request, response) => {
           items.push({ localDate, timezone: workspace.timezone, isHoliday, ruleId: item.id, shiftType: item.shiftType, requiredCount: item.requiredCount, profession: item.profession, requiredSkillCode: item.requiredSkillCode, dayType: item.dayType });
         }
       }
-      items.sort((left, right) => left.localDate.localeCompare(right.localDate) || left.shiftType.startMinute - right.shiftType.startMinute || left.profession.localeCompare(right.profession));
+      items.sort((left, right) => left.localDate.localeCompare(right.localDate) || left.shiftType.startMinute - right.shiftType.startMinute || (left.profession ?? '').localeCompare(right.profession ?? ''));
       response.writeHead(200).end(JSON.stringify({ from, to, timezone: workspace.timezone, items }));
       return;
     }
