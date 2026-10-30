@@ -21,6 +21,9 @@ export function workspaceApiPath(segments: string[], method: string): string | n
   if (segments.length === 1 && segments[0] === 'workspaces' && ['GET', 'POST'].includes(method)) {
     return '/workspaces';
   }
+  if (segments.length === 2 && segments[0] === 'workspaces' && segments[1] === 'industries' && method === 'GET') {
+    return '/workspaces/industries';
+  }
   if (segments.length === 2 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '') && method === 'GET') {
     return `/workspaces/${segments[1]}`;
   }
