@@ -184,19 +184,21 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
         const startsAt = zonedLocalStart(need.localDate, source.shiftType.startMinute, organization.timezone);
         const endsAt = new Date(startsAt.getTime() + source.shiftType.durationMinutes * 60_000);
         return { organizationId, scheduleId, revisionId, shiftTypeId: source.shiftTypeId, startsAt, endsAt,
-          requiredCount: need.requiredCount, requiredSkillCode: need.requiredSkillCode };
+          requiredCount: need.requiredCount, requiredSkillCode: need.requiredSkillCode,
+          ...(isGeneric ? { jobCategoryId: source.jobCategoryId } : {}) };
       });
+      if (isGeneric && rows.some(row => !('jobCategoryId' in row) || !row.jobCategoryId)) throw new BadRequestException('SCHEDULE_SHIFT_CATEGORY_REQUIRED');
       await tx.shiftInstance.createMany({ data: rows });
       const updated = await tx.scheduleRevision.updateMany({
         where: { id: revisionId, scheduleId, organizationId, status: 'DRAFT', version: expectedVersion },
-        data: { rulesetVersionId: rulesetVersion.id, version: { increment: 1 } },
+        data: { ...(isGeneric ? { ruleProfileVersionId: profileVersion!.id } : { rulesetVersionId: rulesetVersion!.id }), version: { increment: 1 } },
       });
       if (updated.count !== 1) throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
       await tx.schedule.update({ where: { id_organizationId: { id: scheduleId, organizationId } }, data: { version: { increment: 1 } } });
       await this.appendAudit(tx, audit, organizationId, revisionId, 'schedule.revision.shifts_prepared', 'ScheduleRevision', {
-        shiftCount: String(rows.length), rulesetVersionId: rulesetVersion.id, startDate, endDate,
+        shiftCount: String(rows.length), ...(isGeneric ? { ruleProfileVersionId: profileVersion!.id } : { rulesetVersionId: rulesetVersion!.id }), startDate, endDate,
       });
-      return { scheduleId, revisionId, status: 'DRAFT', version: expectedVersion + 1, shiftCount: rows.length, rulesetVersionId: rulesetVersion.id };
+      return { scheduleId, revisionId, status: 'DRAFT', version: expectedVersion + 1, shiftCount: rows.length, rulesetVersionId: rulesetVersion?.id ?? null, ruleProfileVersionId: profileVersion?.id ?? null };
     }, { maxWait: 5_000, timeout: 20_000, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
