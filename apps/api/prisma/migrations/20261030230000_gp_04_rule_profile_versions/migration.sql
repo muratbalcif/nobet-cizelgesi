@@ -31,13 +31,13 @@ CREATE TABLE "RuleProfileVersion" (
 CREATE UNIQUE INDEX "RuleProfileVersion_profileId_version_key" ON "RuleProfileVersion"("profileId", "version");
 CREATE INDEX "RuleProfileVersion_organizationId_createdAt_idx" ON "RuleProfileVersion"("organizationId", "createdAt");
 ALTER TABLE "RuleProfileVersion" ADD CONSTRAINT "RuleProfileVersion_profileId_organizationId_fkey"
-  FOREIGN KEY ("profileId", "organizationId") REFERENCES "WorkspaceRuleProfile"("id", "organizationId") ON DELETE RESTRICT ON UPDATE CASCADE;
+  FOREIGN KEY ("profileId", "organizationId") REFERENCES "WorkspaceRuleProfile"("id", "organizationId") ON DELETE CASCADE ON UPDATE CASCADE;
 
--- Published rule profile revisions must be append-only; corrections generate a new version.
+-- Rule profile revisions cannot be edited. Tenant deletion cascade remains available for authorized workspace teardown.
 CREATE FUNCTION gp04_protect_profile_version() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'RULE_PROFILE_VERSION_IMMUTABLE';
 END;
 $$;
-CREATE TRIGGER gp04_rule_profile_immutable BEFORE UPDATE OR DELETE ON "RuleProfileVersion"
+CREATE TRIGGER gp04_rule_profile_immutable BEFORE UPDATE ON "RuleProfileVersion"
   FOR EACH ROW EXECUTE FUNCTION gp04_protect_profile_version();
