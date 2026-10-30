@@ -9,6 +9,8 @@ import { IDENTITY_SESSION_VERIFIER } from './modules/identity/application/identi
 import { IdentityController } from './modules/identity/presentation/identity.controller';
 import { SmtpIdentityEmailSender } from './modules/identity/infrastructure/smtp-identity-email-sender';
 import { PrismaIdentityPersistence } from './modules/identity/infrastructure/prisma-identity-persistence';
+import { FirebaseAdminIdentityTokenVerifier } from './modules/identity/infrastructure/firebase-admin-identity-token-verifier';
+import { FIREBASE_IDENTITY_TOKEN_VERIFIER } from './modules/identity/application/identity-persistence.port';
 import { WorkspacesService } from './modules/tenancy/application/workspaces.service';
 import { WorkspaceAccessService } from './modules/tenancy/application/workspace-access.service';
 import { WORKSPACE_PERSISTENCE } from './modules/tenancy/application/workspace-persistence.port';
@@ -99,6 +101,7 @@ export class HealthController {
     { provide: OUTBOX_PUBLISHER, useExisting: GenerationOutboxPublisher },
     { provide: IDENTITY_EMAIL_SENDER, useClass: SmtpIdentityEmailSender },
     { provide: IDENTITY_PERSISTENCE, useClass: PrismaIdentityPersistence },
+    { provide: FIREBASE_IDENTITY_TOKEN_VERIFIER, useClass: FirebaseAdminIdentityTokenVerifier },
   ],
 })
 export class AppModule implements NestModule {

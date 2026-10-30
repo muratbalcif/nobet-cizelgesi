@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto';
 export const AUTH_RATE_LIMITS = {
   register: { attempts: 5, ipAttempts: 30, windowMs: 60 * 60 * 1000 },
   login: { attempts: 10, ipAttempts: 100, windowMs: 15 * 60 * 1000 },
+  firebaseSession: { attempts: 10, ipAttempts: 100, windowMs: 15 * 60 * 1000 },
   verifyEmail: { attempts: 5, ipAttempts: 30, windowMs: 60 * 60 * 1000 },
   resendVerification: { attempts: 5, ipAttempts: 30, windowMs: 60 * 60 * 1000 },
   passwordForgot: { attempts: 5, ipAttempts: 30, windowMs: 60 * 60 * 1000 },

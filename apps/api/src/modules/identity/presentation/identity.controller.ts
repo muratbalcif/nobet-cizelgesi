@@ -5,6 +5,7 @@ import {
   ActionTokenDto,
   CredentialsDto,
   EmailDto,
+  FirebaseSessionDto,
   LogoutDto,
   PasswordResetDto,
   RefreshTokenDto,
@@ -30,6 +31,12 @@ export class IdentityController {
   @Post('login')
   login(@Body() body: CredentialsDto, @Req() request: ClientRequest) {
     return this.identity.login(body, request.ip);
+  }
+
+  @HttpCode(200)
+  @Post('firebase/session')
+  firebaseSession(@Body() body: FirebaseSessionDto, @Req() request: ClientRequest) {
+    return this.identity.firebaseSession(body, request.ip);
   }
 
   @HttpCode(200)

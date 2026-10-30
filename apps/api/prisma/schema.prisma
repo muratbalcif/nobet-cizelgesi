@@ -107,7 +107,8 @@ enum GenerationJobStatus {
 model User {
   id              String                @id @default(uuid())
   email           String                @unique
-  passwordHash    String
+  passwordHash    String?
+  firebaseUid     String?               @unique
   emailVerifiedAt DateTime?
   createdAt       DateTime              @default(now())
   sessions        Session[]

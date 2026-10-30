@@ -23,6 +23,7 @@ export default defineConfig({
       timeout: 120_000,
       env: {
         API_INTERNAL_BASE_URL: 'http://127.0.0.1:3101/v1',
+        NEXT_PUBLIC_FIREBASE_AUTH_ENABLED: 'false',
         NEXT_DIST_DIR: '.next-e2e',
       },
     },

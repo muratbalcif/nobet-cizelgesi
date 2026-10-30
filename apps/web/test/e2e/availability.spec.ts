@@ -87,7 +87,7 @@ test('calendar leave dialog supports keyboard focus, all leave labels and succes
   await page.getByLabel('E-posta').fill('availability-keyboard@example.test');
   await page.getByLabel('Parola').fill('Password123!');
   await page.getByRole('button', { name: 'Giriş yap' }).click();
-  await page.getByLabel('Hastane adı').fill('Erişilebilirlik Hastanesi');
+  await page.getByLabel('Kurum adı').fill('Erişilebilirlik Hastanesi');
   await page.getByLabel('Birim adı').fill('Acil Servis');
   await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
   await page.getByRole('link', { name: 'İzin ve uygunluk' }).click();

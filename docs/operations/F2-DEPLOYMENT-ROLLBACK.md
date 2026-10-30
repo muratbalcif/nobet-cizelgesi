@@ -15,6 +15,9 @@ Use `.env.example` for local placeholders. Never copy those placeholder secrets 
 | `API_HOST`, `PORT` | NestJS bind address and port | Configure explicitly for the platform; do not bind a public interface without ingress controls. |
 | `AUTH_RATE_LIMIT_SECRET` | One-way auth rate-limit subject hashing | Random secret, at least 32 characters; rotate with an intentional rate-limit window reset plan. |
 | `API_INTERNAL_BASE_URL` | Next server-side API base | Internal address only; never expose it as a public browser variable. |
+| `FIREBASE_PROJECT_ID` | Firebase ID-token verifier's required audience | Public project identifier; must match the web Firebase project. |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Firebase Admin SDK credentials for revocation checking | Path to a service-account credential mounted outside the repository; never commit the key. Use workload identity/ADC on supported hosting. |
+| `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`, `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`, `NEXT_PUBLIC_FIREBASE_APP_ID` | Firebase Web Auth client configuration | Public client configuration, not authorization. These values are bundled during the Next.js build and must match the API's `FIREBASE_PROJECT_ID`. |
 | `APP_BASE_URL` | Email verification/reset links | Must be the approved HTTPS origin outside local development. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Verification and recovery email transport | SMTP credentials are secrets; verify delivery and TLS before enabling registration. |
 | `GENERATION_WORKER_ENABLED`, `GENERATION_WORKER_CONCURRENCY` | Enables the API-hosted BullMQ worker and generation outbox relay | Keep disabled until Redis, solver runtime and limits are configured; scale concurrency against measured resources. |
@@ -28,6 +31,26 @@ Use `.env.example` for local placeholders. Never copy those placeholder secrets 
 | `OUTBOX_WORKER_ENABLED`, `OUTBOX_WEBHOOK_URL`, `OUTBOX_WEBHOOK_TOKEN` | Optional general webhook relay | Enable only with an authorized HTTPS destination and secret; generation relay is managed separately. |
 
 `NEXT_DIST_DIR` is a build/test isolation option, not a secret. `WEB_BASE_URL` is used by the web smoke test only. Do not prefix internal values with `NEXT_PUBLIC_`.
+
+Enable Email/Password sign-in and configure Firebase's email verification
+template and authorized application domain in the Firebase Console before use.
+Firebase email/password sign-in creates the identity at Firebase, sends Firebase's
+email verification link, and exchanges a verified Firebase ID token through the
+same-origin Next.js proxy. The API verifies the token and then issues its existing
+opaque, rotating HttpOnly application session. Workspace membership and roles
+remain database-derived. Existing local-password accounts continue to use the
+legacy API login path during migration. Apply the additive
+`20261031030000_firebase_identity` migration before enabling Firebase sessions;
+it preserves existing password hashes and only makes the hash nullable for new
+Firebase-only users. Keep Firebase Admin credentials available to the API so it
+can reject revoked tokens.
+
+The Firebase identity migration is forward-only after Firebase-only users are
+created. Rolling the application binary back does not require reverting this
+additive schema, but do not drop `firebaseUid` or restore `passwordHash NOT NULL`
+while Firebase-only accounts exist. A database rollback requires a verified
+restore or a separately reviewed migration that first gives every affected user
+an approved credential; never synthesize password hashes.
 
 ## Isolated staging installation
 

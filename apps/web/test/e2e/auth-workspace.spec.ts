@@ -43,7 +43,7 @@ test('registration validates password confirmation before calling the backend', 
   await page.getByLabel('Parola (en az 12 karakter)').fill('Password123!');
   await page.getByLabel('Parolayı doğrula').fill('NotTheSame123!');
   await page.getByRole('button', {name:'Hesap oluştur ve doğrulamaya geç'}).click();
-  await expect(page.getByRole('alert')).toContainText('Parolaların eşleştiğinden');
+  await expect(page.locator('p[role="alert"]')).toContainText('Parolaların eşleştiğinden');
 });
 
 test('login refreshes an expired access token and logout closes protected access', async ({ page, context }) => {

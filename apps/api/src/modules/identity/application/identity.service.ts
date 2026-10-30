@@ -14,6 +14,8 @@ import { IDENTITY_EMAIL_SENDER, IdentityEmailSender } from './identity-email-sen
 import { IdentitySessionVerifier } from './identity-session.port';
 import {
   IDENTITY_PERSISTENCE,
+  FIREBASE_IDENTITY_TOKEN_VERIFIER,
+  FirebaseIdentityTokenVerifier,
   IdentityActionPurpose,
   IdentityPersistence,
 } from './identity-persistence.port';
@@ -31,6 +33,7 @@ export class IdentityService implements IdentitySessionVerifier {
   constructor(
     @Inject(IDENTITY_PERSISTENCE) private readonly store: IdentityPersistence,
     @Inject(IDENTITY_EMAIL_SENDER) private readonly emailSender: IdentityEmailSender,
+    @Inject(FIREBASE_IDENTITY_TOKEN_VERIFIER) private readonly firebaseTokens: FirebaseIdentityTokenVerifier,
   ) {}
 
   async register(body: unknown, ip = 'unknown') {
@@ -52,6 +55,24 @@ export class IdentityService implements IdentitySessionVerifier {
     if (!user || !passwordMatches || !user.emailVerifiedAt) {
       throw new UnauthorizedException('INVALID_CREDENTIALS');
     }
+    return this.createSessionPair(user.id);
+  }
+
+  async firebaseSession(body: unknown, ip = 'unknown') {
+    const data = this.object(body);
+    const idToken = data.idToken;
+    if (typeof idToken !== 'string' || idToken.length < 100 || idToken.length > 8192) {
+      throw new BadRequestException('FIREBASE_TOKEN_INVALID');
+    }
+    await this.limit('firebaseSession', hashToken(idToken), ip);
+    const identity = await this.firebaseTokens.verify(idToken);
+    if (!identity.emailVerified || typeof identity.email !== 'string') {
+      throw new UnauthorizedException('EMAIL_VERIFICATION_REQUIRED');
+    }
+    const email = this.normalizedEmail(identity.email);
+    if (!identity.uid || identity.uid.length > 128) throw new UnauthorizedException('FIREBASE_IDENTITY_INVALID');
+
+    const user = await this.store.linkOrCreateFirebaseUser(identity.uid, email, new Date());
     return this.createSessionPair(user.id);
   }
 

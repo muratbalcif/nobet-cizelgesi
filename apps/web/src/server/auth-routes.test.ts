@@ -1,6 +1,64 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loginRoute, logoutRoute } from './auth-routes';
+import { firebaseSessionRoute, loginRoute, logoutRoute } from './auth-routes';
+
+test('firebaseSessionRoute exchanges an ID token for HttpOnly app cookies and never returns credentials', async () => {
+  const idToken = 'firebase-id-token'.padEnd(140, 'x');
+  const previousBase = process.env.API_INTERNAL_BASE_URL;
+  const previousFetch = globalThis.fetch;
+  process.env.API_INTERNAL_BASE_URL = 'https://api.example.test/v1';
+  let sentBody = '';
+  globalThis.fetch = async (_input, init) => {
+    sentBody = typeof init?.body === 'string' ? init.body : '';
+    return Response.json({
+      accessToken: 'a'.repeat(64),
+      refreshToken: 'b'.repeat(64),
+      tokenType: 'Bearer',
+      expiresAt: '2026-10-30T12:15:00.000Z',
+      refreshExpiresAt: '2026-11-29T12:00:00.000Z',
+    });
+  };
+
+  try {
+    const response = await firebaseSessionRoute(new Request('http://localhost:3001/api/auth/firebase/session', {
+      method: 'POST',
+      headers: { origin: 'http://localhost:3001', 'content-type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+    }));
+    assert.equal(response.status, 200);
+    const responseBody = await response.text();
+    assert.deepEqual(JSON.parse(responseBody), { success: true });
+    assert.deepEqual(JSON.parse(sentBody), { idToken });
+    const cookie = response.headers.get('set-cookie') ?? '';
+    assert.match(cookie, /nobet_access=/);
+    assert.match(cookie, /nobet_refresh=/);
+    assert.match(cookie, /HttpOnly/i);
+    assert.doesNotMatch(cookie, /firebase-id-token/);
+    assert.doesNotMatch(responseBody, /accessToken|refreshToken|firebase-id-token/);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousBase === undefined) delete process.env.API_INTERNAL_BASE_URL;
+    else process.env.API_INTERNAL_BASE_URL = previousBase;
+  }
+});
+
+test('firebaseSessionRoute rejects cross-origin requests before forwarding an ID token', async () => {
+  const previousFetch = globalThis.fetch;
+  let called = false;
+  globalThis.fetch = async () => { called = true; return Response.json({}); };
+  try {
+    const response = await firebaseSessionRoute(new Request('http://localhost:3001/api/auth/firebase/session', {
+      method: 'POST',
+      headers: { origin: 'https://attacker.example', 'content-type': 'application/json' },
+      body: JSON.stringify({ idToken: 'secret-token' }),
+    }));
+    assert.equal(response.status, 403);
+    assert.equal(called, false);
+    assert.doesNotMatch(await response.text(), /secret-token/);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
 
 test('loginRoute stores credentials in HttpOnly cookies without returning tokens', async () => {
   const previousBase = process.env.API_INTERNAL_BASE_URL;
