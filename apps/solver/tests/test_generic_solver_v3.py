@@ -1,5 +1,7 @@
 """Synthetic GP-05 generic solver tests, independent of real hospital data."""
 import copy
+import json
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -35,6 +37,17 @@ def sample():
 class GenericContractTests(unittest.TestCase):
     def test_validate_generic_roles(self):
         self.assertEqual(validate_input(sample())["schemaVersion"],"3.0")
+
+    def test_worker_v2_envelope_round_trips_generic_v3_input(self):
+        request={"protocolVersion":"2.0","correlationId":"corr-synthetic","input":sample()}
+        completed=subprocess.run([sys.executable,str(Path(__file__).resolve().parents[1]/"generic_solver_v3.py")],
+            input=json.dumps(request),text=True,capture_output=True,check=False)
+        self.assertEqual(completed.returncode,0,completed.stdout)
+        response=json.loads(completed.stdout)
+        self.assertEqual(response["protocolVersion"],"2.0")
+        self.assertEqual(response["correlationId"],"corr-synthetic")
+        self.assertEqual(response["output"]["schemaVersion"],"3.0")
+        self.assertIn(response["output"]["status"],("OPTIMAL","FEASIBLE"))
 
     def test_reject_mismatched_hash(self):
         payload=sample()

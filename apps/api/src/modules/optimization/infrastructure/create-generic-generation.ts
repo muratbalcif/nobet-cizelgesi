@@ -94,7 +94,7 @@ export async function createGenericGeneration(
       revision:{organizationId:tenantId,status:'PUBLISHED'},
       shift:{startsAt:{gte:new Date(start.getTime()-90*86400000)},endsAt:{lte:start}}},
       select:{employeeId:true,shift:{select:{startsAt:true,endsAt:true,
-        shiftType:{select:{period:true}}}}}},
+        shiftType:{select:{period:true}}}}},
     }),
     tx.workspaceHoliday.findMany({where:{organizationId:tenantId,active:true,
       date:{gte:new Date(start.getTime()-90*86400000),lt:start}},
@@ -131,8 +131,9 @@ export async function createGenericGeneration(
     unavailablePeriods:availability.filter(x=>x.kind==='UNAVAILABLE')
       .map(x=>({employeeId:x.employeeId,startsAt:x.startsAt.toISOString(),
         endsAt:x.endsAt.toISOString()})),
-    preferences:availability.filter(x=>x.kind==='PREFERENCE'&&x.preferenceCode&&x.weight!==null)
-      .map(x=>({employeeId:x.employeeId,code:x.preferenceCode!,
+    preferences:availability.filter((x): x is typeof x & {preferenceCode:'DAY'|'NIGHT'|'WEEKEND'} =>
+      x.kind==='PREFERENCE'&&(x.preferenceCode==='DAY'||x.preferenceCode==='NIGHT'||x.preferenceCode==='WEEKEND')&&x.weight!==null)
+      .map(x=>({employeeId:x.employeeId,code:x.preferenceCode,
         startsAt:x.startsAt.toISOString(),endsAt:x.endsAt.toISOString(),weight:x.weight!})),
     lockedAssignments:revision.shifts.flatMap(shift=>shift.assignments
       .filter(a=>a.source==='MANUAL').map(a=>({employeeId:a.employeeId,shiftId:shift.id}))),

@@ -31,6 +31,7 @@ jobs:
       DATABASE_URL: postgresql://nobet:localdev@127.0.0.1:5432/gp05_ci?schema=public
       REDIS_URL: redis://127.0.0.1:6379
       API_HOST: 127.0.0.1
+      GP05_GENERIC_SOLVER_ENABLED: 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

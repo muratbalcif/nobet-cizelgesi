@@ -295,9 +295,24 @@ def main() -> int:
     try:
         apply_resource_limits()
         payload = json.load(sys.stdin)
-        result = solve(payload)
+        if isinstance(payload, dict) and "protocolVersion" in payload:
+            if next(REQUEST_VALIDATOR.iter_errors(payload), None):
+                raise ValueError("SOLVER_WORKER_V2_REQUEST_INVALID")
+            output = solve(payload["input"])
+            result = {
+                "protocolVersion": "2.0",
+                "correlationId": payload["correlationId"],
+                "output": output,
+            }
+            if next(RESPONSE_VALIDATOR.iter_errors(result), None):
+                raise ValueError("SOLVER_WORKER_V2_RESPONSE_INVALID")
+            status = output["status"]
+        else:
+            # Keep direct V3 calls available for local tooling and contract tests.
+            result = solve(payload)
+            status = result["status"]
         sys.stdout.write(json.dumps(result,separators=(",",":"))+"\n")
-        return 0 if result["status"] not in ("ENGINE_ERROR","INVALID_INPUT") else 2
+        return 0 if status not in ("ENGINE_ERROR","INVALID_INPUT") else 2
     except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
         code = str(exc) if isinstance(exc,ValueError) and str(exc).startswith("SOLVER_") else "SOLVER_INPUT_V3_INVALID"
         sys.stdout.write(json.dumps({"error":{"code":code}})+"\n")
