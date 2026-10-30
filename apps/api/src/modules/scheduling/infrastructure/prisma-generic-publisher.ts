@@ -65,6 +65,14 @@ export async function publishGenericRevision(
       startsAt:{lt:finish},endsAt:{gt:begin}}}),
   ]);
   if(temporary>0)throw new ConflictException('SCHEDULE_UNVERIFIED_EXTERNAL_STAFFING');
+  const currentNeeds=await tx.shiftNeedRule.findMany({
+    where:{organizationId:tenantId,active:true,shiftTypeId:{in:revision.shifts.map(s=>s.shiftTypeId)}},
+    select:{shiftTypeId:true,jobCategoryId:true,requiredCount:true,requiredSkillCode:true},
+  });
+  if(revision.shifts.some(shift=>!currentNeeds.some(rule=>
+    rule.shiftTypeId===shift.shiftTypeId && rule.jobCategoryId===shift.jobCategoryId
+    && rule.requiredCount===shift.requiredCount && rule.requiredSkillCode===shift.requiredSkillCode)))
+    throw new ConflictException('SCHEDULE_V3_SHIFT_NEED_CHANGED');
   const shifts=revision.shifts.map(shift=>{
     if(!shift.jobCategoryId||!shift.jobCategory?.active)throw new ConflictException('SCHEDULE_V3_SHIFT_CATEGORY_MISSING');
     const localDate=localCalendarDate(shift.startsAt,organization.timezone);
