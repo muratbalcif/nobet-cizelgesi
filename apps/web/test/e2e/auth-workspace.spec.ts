@@ -30,11 +30,17 @@ test('registration requires email verification before login', async ({ page }) =
   await expect(page.getByText('Henüz bir çalışma alanınız yok')).toBeVisible();
 });
 
-test('verification can be requested again without revealing whether an account exists', async ({ page }) => {
+test('Firebase-only verification resend never falls back to the SMTP API', async ({ page }) => {
+  let smtpFallbackCalled = false;
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/auth/resend-verification')) smtpFallbackCalled = true;
+  });
   await page.goto('/login');
   await page.getByLabel('E-posta').fill('potential-member@example.test');
+  await page.getByLabel('Parola').fill('Password123!');
   await page.getByRole('button', {name: 'E-postamı doğrulamak için yeni bağlantı gönder'}).click();
-  await expect(page.getByRole('status')).toContainText('Hesabınızın doğrulanması gerekiyorsa');
+  await expect(page.getByRole('status')).toContainText('Firebase ile doğrulama şu anda kullanılamıyor');
+  expect(smtpFallbackCalled).toBe(false);
 });
 
 test('registration validates password confirmation before calling the backend', async ({ page }) => {
