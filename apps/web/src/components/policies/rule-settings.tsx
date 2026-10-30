@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { webApi } from '@/client/api';
+import { useSession } from '@/components/auth/session-provider';
+import { GenericRuleTemplatePicker } from './generic-rule-template-picker';
 import { ApiProblemError } from '@/shared/api/api-error';
 import { displaySkillLabel } from '@/shared/skill-label';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -51,6 +53,8 @@ function snapshotSummary(snapshot: RuleSetSnapshot) {
 }
 
 export function RuleSettings({ workspaceId, canManage }: { workspaceId: string; canManage: boolean }) {
+  const { workspaces } = useSession();
+  const generic = (workspaces.find(item=>item.id===workspaceId)?.industryCode??'HEALTHCARE') !== 'HEALTHCARE';
   const [current, setCurrent] = useState<RuleSetVersion | null>();
   const [history, setHistory] = useState<RuleSetVersion[]>([]);
   const [form, setForm] = useState<RuleSettingsForm>(emptyRuleSettingsForm);
@@ -114,6 +118,7 @@ export function RuleSettings({ workspaceId, canManage }: { workspaceId: string; 
     }
   }
 
+  if (generic) return <GenericRuleTemplatePicker workspaceId={workspaceId} canManage={canManage} />;
   if (loading && current === undefined) return <LoadingState label="Kural sürümleri yükleniyor" />;
   if (error && current === undefined) return <ErrorState message="Kural ayarları alınamadı. Bağlantınızı kontrol edip yeniden deneyin." correlationId={error.correlationId} onRetry={reload} />;
 
