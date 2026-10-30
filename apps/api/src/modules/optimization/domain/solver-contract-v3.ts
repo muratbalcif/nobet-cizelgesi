@@ -68,6 +68,29 @@ export function validateSolverOutputV3(output:unknown,input:SolverInputV3):Solve
   if(result.status==='OPTIMAL'||result.status==='FEASIBLE'){
     for(const s of input.shifts)if(counts.get(s.id)!==s.requiredCount)throw Error('SOLVER_OUTPUT_V3_COVERAGE_INVALID');
     for(const a of input.lockedAssignments)if(!unique.has(`${a.employeeId}:\0${a.shiftId}`))throw Error('SOLVER_OUTPUT_V3_LOCK_MISSING');
+    const report=result.fairnessReport;
+    if(!Array.isArray(report)||report.length!==input.employees.length*6)
+      throw Error('SOLVER_OUTPUT_V3_FAIRNESS_INCOMPLETE');
+    const expectedWeights:Record<string,number>={
+      TOTAL_WORK_MINUTES:100,HISTORICAL_WORKLOAD_MINUTES:100,
+      NIGHT_MINUTES:input.fairnessWeights.night,WEEKEND_MINUTES:input.fairnessWeights.weekend,
+      HOLIDAY_MINUTES:input.fairnessWeights.holiday,PREFERENCE:input.fairnessWeights.preference,
+    };
+    const seenComponents=new Set<string>();
+    for(const row of report){
+      if(!row||typeof row!=='object')throw Error('SOLVER_OUTPUT_V3_FAIRNESS_INVALID');
+      const entry=row as Record<string,unknown>;
+      const key=`${entry.employeeId}:\0${entry.component}`;
+      if(!people.has(String(entry.employeeId))||!(String(entry.component) in expectedWeights)
+        ||seenComponents.has(key)||entry.weight!==expectedWeights[String(entry.component)])
+        throw Error('SOLVER_OUTPUT_V3_FAIRNESS_INVALID');
+      if(typeof entry.target!=='number'||typeof entry.actual!=='number'||typeof entry.deviation!=='number'
+        ||typeof entry.objectiveComponent!=='number'
+        ||Math.abs(entry.deviation-Math.abs(entry.actual-entry.target))>0.002
+        ||Math.abs(entry.objectiveComponent-entry.deviation*entry.weight)>0.11)
+        throw Error('SOLVER_OUTPUT_V3_FAIRNESS_INVALID');
+      seenComponents.add(key);
+    }
     for(const employee of input.employees){
       const assigned=input.shifts.filter(s=>unique.has(`${employee.id}:\0${s.id}`)).sort((a,b)=>Date.parse(a.startsAt)-Date.parse(b.startsAt));
       for(let i=1;i<assigned.length;i++){
