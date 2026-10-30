@@ -5,6 +5,7 @@ import { AuditOutboxWriter } from '../../audit/application/audit-outbox.port';
 import { SnapshotAuditContext } from '../application/solver-snapshot.port';
 import { verifyGenericRuleProfileV3 } from '../../policies/domain/generic-rule-profile-v3';
 import { buildSolverInputSnapshotV3 } from '../domain/solver-input-snapshot-v3';
+import type { SolverInputV3 } from '../domain/solver-contract-v3';
 import { encryptSnapshot } from './solver-snapshot-cryptography';
 
 function local(date:Date, timezone:string) {
@@ -56,7 +57,7 @@ export async function createGenericGeneration(
   const shifts=revision.shifts.map(shift=>{
     const day=local(shift.startsAt,organization.timezone);
     const weekday=(new Date(day.date+'T00:00:00Z').getUTCDay()||7);
-    const dayType=holidaySet.has(day.date)?'HOLIDAY':
+    const dayType: 'WEEKDAY'|'WEEKEND'|'HOLIDAY'=holidaySet.has(day.date)?'HOLIDAY':
       day.weekday==='Sat'||day.weekday==='Sun'?'WEEKEND':'WEEKDAY';
     const matching=(kind:string)=>needs.filter(rule=>
       rule.jobCategoryId===shift.jobCategoryId && rule.shiftTypeId===shift.shiftTypeId
@@ -108,7 +109,7 @@ export async function createGenericGeneration(
     }
     return report;
   });
-  const values={
+  const values: Omit<SolverInputV3,'snapshotHash'>={
     schemaVersion:'3.0' as const,jobId:randomUUID(),tenantId,scheduleId,revisionId,
     ruleProfileVersionId:profile.id,ruleProfileSchemaVersion:3 as const,
     ruleProfileChecksum:profile.checksum,ruleProfileHash:profile.checksum,
