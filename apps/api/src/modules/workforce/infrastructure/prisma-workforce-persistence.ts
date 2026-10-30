@@ -176,6 +176,18 @@ export class PrismaWorkforcePersistence implements WorkforcePersistence {
           tx.organization.findUnique({ where: { id: organizationId }, select: { unitName: true } }),
         ]);
         const defaultDepartmentId = departments.find(({ name }) => name === organization?.unitName)?.id;
+        const industry = await tx.organization.findUnique({
+          where: { id: organizationId }, select: { industryProfile: { select: { code: true } } },
+        });
+        if ((industry?.industryProfile?.code ?? 'HEALTHCARE') !== 'HEALTHCARE') {
+          throw new BadRequestException('GENERIC_CSV_IMPORT_REQUIRES_GP03_MAPPING');
+        }
+        const legacyCategories = await tx.jobCategory.findMany({
+          where: { organizationId, active: true },
+          select: { id: true, code: true },
+        });
+        const categoryByProfession = new Map(legacyCategories.map(c => [c.code, c.id]));
+
         const validation = validateEmployeeImportRows(rows, mapping, employees, departments);
         const ready = validation.filter((row) => row.status === 'READY');
         if (ready.length) await assertTenantQuota(tx, organizationId, 'employee:create', ready.length);
@@ -188,6 +200,7 @@ export class PrismaWorkforcePersistence implements WorkforcePersistence {
             departmentId: employee!.departmentId ?? defaultDepartmentId,
             fullName: employee!.fullName,
             profession: employee!.profession as Profession,
+            jobCategoryId: categoryByProfession.get(employee!.profession) ?? null,
             fte: new Prisma.Decimal(employee!.fte),
           })) });
           const skills = ready.flatMap(({ sourceRow, employee }) => employee!.skills.map((code) => ({
