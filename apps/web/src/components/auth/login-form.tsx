@@ -12,6 +12,24 @@ export function LoginForm() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<ApiProblemError>();
   const [pending, setPending] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [verificationNotice, setVerificationNotice] = useState('');
+
+  async function resendVerification() {
+    if (!email.trim() || resending) return;
+    setVerificationNotice('');
+    setResending(true);
+    try {
+      const response = await fetch('/api/auth/resend-verification', {
+        method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({email:email.trim()}),
+      });
+      if (!response.ok) throw new Error('RESEND_FAILED');
+      setVerificationNotice('Hesabınızın doğrulanması gerekiyorsa e-posta gönderilecektir. Gelen kutusu ve spam klasörünü kontrol edin.');
+    } catch {
+      setVerificationNotice('Doğrulama e-postası isteği tamamlanamadı. Biraz sonra yeniden deneyin.');
+    } finally { setResending(false); }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -38,7 +56,8 @@ export function LoginForm() {
   }
 
   return <form onSubmit={submit} className="space-y-5">
-    {error && <ErrorState message="Giriş yapılamadı. E-posta veya parolayı kontrol edip yeniden deneyin." correlationId={error.correlationId} />}
+    {error && <ErrorState message="Giriş yapılamadı. Bilgilerinizi ve e-posta doğrulamanızı kontrol edin." correlationId={error.correlationId} />}
+    {verificationNotice && <p role="status" className="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">{verificationNotice}</p>}
     <label className="block space-y-2 text-sm font-medium text-slate-700">
       <span>E-posta</span>
       <input autoComplete="email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base outline-none transition focus:border-teal-600 focus:ring-4 focus:ring-teal-600/10" />
@@ -50,5 +69,6 @@ export function LoginForm() {
     <button disabled={pending} className="w-full rounded-xl bg-teal-800 px-4 py-3 font-semibold text-white transition hover:bg-teal-900 disabled:cursor-wait disabled:opacity-70">
       {pending ? 'Giriş yapılıyor…' : 'Giriş yap'}
     </button>
+    <button type="button" disabled={!email.trim() || resending} onClick={() => void resendVerification()} className="w-full text-sm font-medium text-teal-800 underline underline-offset-4 disabled:opacity-50">{resending ? 'Gönderiliyor…' : 'E-postamı doğrulamak için yeni bağlantı gönder'}</button>
   </form>;
 }
