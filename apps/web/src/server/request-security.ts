@@ -198,6 +198,18 @@ export function workspaceApiPath(segments: string[], method: string): string | n
     return `/workspaces/${segments[1]}/temporary-staffing/people`;
   }
   if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'rule-profiles' && method === 'GET') {
+    return `/workspaces/${segments[1]}/rule-profiles`;
+  }
+  if (segments.length === 4 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'rule-profiles' && segments[3] === 'templates' && method === 'GET') {
+    return `/workspaces/${segments[1]}/rule-profiles/templates`;
+  }
+  if (segments.length === 4 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'rule-profiles' && segments[3] === 'versions' && ['GET','POST'].includes(method)) {
+    return `/workspaces/${segments[1]}/rule-profiles/versions`;
+  }
+  if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
     && segments[2] === 'rule-set' && method === 'GET') {
     return `/workspaces/${segments[1]}/rule-set`;
   }
