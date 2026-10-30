@@ -472,6 +472,8 @@ model ScheduleRevision {
   endDate              DateTime               @db.Date
   parentRevisionId     String?
   rulesetVersionId     String?
+  ruleProfileVersionId String?
+  ruleProfileVersion   RuleProfileVersion? @relation("RevisionRuleProfile", fields: [ruleProfileVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
   publishedAt          DateTime?
   createdAt            DateTime               @default(now())
   updatedAt            DateTime               @updatedAt
@@ -752,6 +754,7 @@ model RuleProfileVersion {
   profile         WorkspaceRuleProfile  @relation(fields: [profileId, organizationId], references: [id, organizationId], onDelete: Cascade)
   solverInputSnapshots SolverInputSnapshot[] @relation("SnapshotRuleProfile")
   generationJobs GenerationJob[] @relation("GenerationRuleProfile")
+  scheduleRevisions ScheduleRevision[] @relation("RevisionRuleProfile")
 
   @@unique([profileId, version])
   @@unique([id, organizationId])
