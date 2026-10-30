@@ -86,3 +86,36 @@ export async function publishGenericRevision(
   };
   if(validateScheduleForPublication(candidate).length)
     throw new ConflictException('SCHEDULE_V3_HARD_RULES_FAILED');
+
+  const manual=new Set(revision.shifts.flatMap(shift=>shift.assignments
+    .filter(a=>a.source==='MANUAL').map(a=>a.employeeId+'|'+shift.id)));
+  const generated=new Set(projection.assignments.map(a=>a.employeeId+'|'+a.shiftId));
+  if([...manual].some(key=>!generated.has(key)))
+    throw new ConflictException('SCHEDULE_V3_MANUAL_ASSIGNMENT_MISSING');
+  await tx.assignment.deleteMany({where:{organizationId:tenantId,revisionId,source:'GENERATED'}});
+  const generatedRows=projection.assignments.filter(a=>!manual.has(a.employeeId+'|'+a.shiftId));
+  if(generatedRows.length)await tx.assignment.createMany({data:generatedRows.map(a=>({
+    organizationId:tenantId,revisionId,shiftId:a.shiftId,
+    employeeId:a.employeeId,source:'GENERATED' as const,
+  }))});
+  const updated=await tx.scheduleRevision.updateMany({
+    where:{id:revisionId,scheduleId,organizationId:tenantId,status:'READY',version:expectedVersion},
+    data:{status:'PUBLISHED',version:{increment:1},publishedAt:new Date()},
+  });
+  if(updated.count!==1)throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
+  await tx.schedule.update({where:{id_organizationId:{id:scheduleId,organizationId:tenantId}},
+    data:{status:'PUBLISHED',currentPublishedRevisionId:revisionId,
+      startDate:revision.startDate,endDate:revision.endDate,version:{increment:1}}});
+  await auditOutbox.append(tx,{
+    eventId:randomUUID(),actorId:audit.actorId,organizationId:tenantId,
+    action:'schedule.revision.published',eventType:'schedule.revision.published',
+    aggregateType:'ScheduleRevision',aggregateId:revisionId,
+    correlationId:audit.correlationId,requestId:audit.requestId,
+    payload:{fromStatus:'READY',toStatus:'PUBLISHED',
+      version:String(expectedVersion+1),idempotencyKey,
+      ruleProfileVersionId:profile.id,generationJobId:job.jobId,snapshotHash:job.snapshotHash,
+      officialAdministrativeApproval:'NOT_ASSERTED'},
+  });
+  return tx.scheduleRevision.findUniqueOrThrow({where:{id:revisionId},
+    include:{shifts:{include:{assignments:true},orderBy:{startsAt:'asc'}}}});
+}
