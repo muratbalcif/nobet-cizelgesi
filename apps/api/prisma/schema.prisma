@@ -209,6 +209,7 @@ model Organization {
   subscription              WorkspaceSubscription?
   usageCounters             BillingUsageCounter[]
   jobCategories             JobCategory[]
+  ruleProfile               WorkspaceRuleProfile?
   industryProfile           IndustryProfile?           @relation(fields: [industryProfileId], references: [id], onDelete: Restrict)
 
   @@index([industryProfileId])
@@ -710,4 +711,34 @@ model JobCategory {
   @@unique([organizationId, code])
   @@unique([id, organizationId])
   @@index([organizationId, active])
+}
+
+model WorkspaceRuleProfile {
+  id             String               @id @default(uuid())
+  organizationId String               @unique
+  currentVersion Int                  @default(0)
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  versions       RuleProfileVersion[]
+
+  @@unique([id, organizationId])
+}
+
+model RuleProfileVersion {
+  id              String                @id @default(uuid())
+  organizationId  String
+  profileId       String
+  version         Int
+  schemaVersion   Int                   @default(3)
+  industryCode    String                @db.VarChar(64)
+  templateCode    String                @db.VarChar(64)
+  templateVersion Int
+  templateHash    String                @db.Char(64)
+  checksum        String                @db.Char(64)
+  snapshot        Json
+  createdBy       String
+  createdAt       DateTime              @default(now())
+  profile         WorkspaceRuleProfile  @relation(fields: [profileId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([profileId, version])
+  @@index([organizationId, createdAt])
 }
