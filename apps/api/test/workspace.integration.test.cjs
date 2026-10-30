@@ -145,6 +145,40 @@ test('two self-service unit managers remain isolated and sessions can be revoked
       where:{id:guardCategory.json.id,organizationId:security.json.id},
     });
     assert.ok(importedCategory);
+    const securityTemplates = await request('/workspaces/' + security.json.id + '/rule-profiles/templates', 'GET', tokenB);
+    const healthcareTemplates = await request('/workspaces/' + workspaceA.json.id + '/rule-profiles/templates', 'GET', tokenA);
+    assert.equal(securityTemplates.status,200);
+    assert.equal(healthcareTemplates.status,200);
+    assert.deepEqual(securityTemplates.json.map(item => item.industryCode),['SECURITY']);
+    assert.deepEqual(healthcareTemplates.json.map(item => item.industryCode),['HEALTHCARE']);
+    assert.equal((await request('/workspaces/' + security.json.id + '/rule-profiles/templates','GET',tokenA)).status,403);
+    const wrongIndustry = await request('/workspaces/' + security.json.id + '/rule-profiles/versions','POST',tokenB,{
+      templateCode:'HEALTHCARE',templateVersion:1,expectedVersion:0,
+    });
+    assert.equal(wrongIndustry.status,400);
+    const firstProfile = await request('/workspaces/' + security.json.id + '/rule-profiles/versions','POST',tokenB,{
+      templateCode:'BALANCED',templateVersion:1,expectedVersion:0,
+    });
+    assert.equal(firstProfile.status,201);
+    assert.equal(firstProfile.json.version,1);
+    assert.match(firstProfile.json.checksum,/^[a-f0-9]{64}$/);
+    const stale = await request('/workspaces/' + security.json.id + '/rule-profiles/versions','POST',tokenB,{
+      templateCode:'BALANCED',templateVersion:1,expectedVersion:0,
+    });
+    assert.equal(stale.status,409);
+    const secondProfile = await request('/workspaces/' + security.json.id + '/rule-profiles/versions','POST',tokenB,{
+      templateCode:'BALANCED',templateVersion:1,expectedVersion:1,
+      overrides:{fairnessWeights:{night:45,weekend:25,holiday:20,preference:10}},
+    });
+    assert.equal(secondProfile.status,201);
+    assert.equal(secondProfile.json.version,2);
+    assert.notEqual(secondProfile.json.checksum,firstProfile.json.checksum);
+    const profileHistory=await request('/workspaces/' + security.json.id + '/rule-profiles/versions','GET',tokenB);
+    assert.equal(profileHistory.status,200);
+    assert.deepEqual(profileHistory.json.items.map(item=>item.version),[2,1]);
+    assert.equal((await request('/workspaces/' + security.json.id + '/rule-profiles','GET',tokenA)).status,403);
+    assert.equal((await prisma.ruleSetVersion.count({where:{organizationId:security.json.id}})),0);
+
 
     const invalidIndustry = await request('/workspaces', 'POST', tokenA, {
       organizationName: 'Invalid Fixture', unitName: 'Guard Operations',
