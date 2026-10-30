@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nobet.local/contracts/solver-output-v3.schema.json",
+  "title": "Nobet generic sector solver output V3",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "jobId",
+    "tenantId",
+    "scheduleId",
+    "revisionId",
+    "snapshotHash",
+    "ruleProfileVersionId",
+    "solverVersion",
+    "status",
+    "assignments",
+    "objective",
+    "diagnostics",
+    "runtimeMs",
+    "seed"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "3.0"
+    },
+    "jobId": {
+      "type": "string"
+    },
+    "tenantId": {
+      "type": "string"
+    },
+    "scheduleId": {
+      "type": "string"
+    },
+    "revisionId": {
+      "type": "string"
+    },
+    "snapshotHash": {
+      "type": "string"
+    },
+    "solverVersion": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "OPTIMAL",
+        "FEASIBLE",
+        "INFEASIBLE",
+        "UNKNOWN",
+        "CANCELLED",
+        "INVALID_INPUT",
+        "ENGINE_ERROR"
+      ]
+    },
+    "assignments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "employeeId",
+          "shiftId"
+        ],
+        "properties": {
+          "employeeId": {
+            "type": "string"
+          },
+          "shiftId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "objective": {
+      "type": "object",
+      "required": [
+        "value",
+        "components"
+      ],
+      "properties": {
+        "value": {
+          "type": "number"
+        },
+        "components": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "employeeId": {
+            "type": "string"
+          },
+          "shiftId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "runtimeMs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "fairnessReport": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "employeeId",
+          "component",
+          "target",
+          "actual",
+          "deviation",
+          "weight",
+          "objectiveComponent"
+        ],
+        "properties": {
+          "employeeId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "component": {
+            "enum": [
+              "TOTAL_WORK_MINUTES",
+              "HISTORICAL_WORKLOAD_MINUTES",
+              "NIGHT_MINUTES",
+              "WEEKEND_MINUTES",
+              "HOLIDAY_MINUTES",
+              "PREFERENCE"
+            ]
+          },
+          "target": {
+            "type": "number",
+            "minimum": 0
+          },
+          "actual": {
+            "type": "number",
+            "minimum": 0
+          },
+          "deviation": {
+            "type": "number",
+            "minimum": 0
+          },
+          "weight": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "objectiveComponent": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "ruleProfileVersionId": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "OPTIMAL",
+              "FEASIBLE"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "fairnessReport": {
+            "$ref": "#/properties/fairnessReport"
+          }
+        },
+        "required": [
+          "fairnessReport"
+        ]
+      }
+    }
+  ]
+}
