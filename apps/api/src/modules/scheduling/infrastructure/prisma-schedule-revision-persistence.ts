@@ -1019,6 +1019,14 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
     if (!latestJob || latestJob.status !== 'COMPLETED') return undefined;
     const expectedVersionOffset = revision.status === 'GENERATING' ? 1 : revision.status === 'READY' ? 2 : revision.status === 'PUBLISHED' ? 3 : 0;
     if (expectedVersionOffset === 0 || latestJob.sourceRevisionVersion + expectedVersionOffset !== revision.version) return undefined;
+    if (latestJob.contractVersion === '3.0') {
+      if (!revision.ruleProfileVersionId || latestJob.ruleProfileVersionId !== revision.ruleProfileVersionId) return undefined;
+      return verifiedGenericSolverAssignments(latestJob.result, {
+        jobId: latestJob.jobId, tenantId: organizationId, scheduleId, revisionId: revision.id,
+        snapshotHash: latestJob.snapshotHash, ruleProfileVersionId: revision.ruleProfileVersionId,
+      });
+    }
+    if (!revision.rulesetVersionId) return undefined;
     return verifiedSolverAssignments(latestJob.result, {
       jobId: latestJob.jobId,
       tenantId: organizationId,
