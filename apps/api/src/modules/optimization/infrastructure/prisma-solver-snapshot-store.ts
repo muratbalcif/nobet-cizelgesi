@@ -10,6 +10,7 @@ import { buildSolverInputSnapshotV2, canonicalizeJson } from '../domain/solver-i
 import { SolverInputV2 } from '../domain/solver-contract-v2';
 import { SolverInputV3 } from '../domain/solver-contract-v3';
 import { verifySolverInputSnapshotV3 } from '../domain/solver-input-snapshot-v3';
+import { createGenericGeneration } from './create-generic-generation';
 import { decryptSnapshot, encryptSnapshot, parseSnapshotEncryptionKey, snapshotRetentionExpiry } from './solver-snapshot-cryptography';
 import { observabilityMetrics } from '../../../shared/observability/observability-metrics';
 import { writeStructuredLog } from '../../../shared/observability/structured-log';
@@ -41,6 +42,13 @@ export class PrismaSolverSnapshotStore implements SolverSnapshotStore {
       const revision = await tx.scheduleRevision.findFirst({ where: { id: revisionId, scheduleId, organizationId: tenantId }, include: { shifts: { include: { shiftType: true, assignments: true }, orderBy: { startsAt: 'asc' } } } });
       if (!schedule || !revision) throw new NotFoundException('SCHEDULE_REVISION_NOT_FOUND');
       if (revision.status !== 'DRAFT' || revision.version !== expectedVersion) throw new ConflictException('SCHEDULE_REVISION_VERSION_CONFLICT');
+      const sector = await tx.organization.findFirst({
+        where:{id:tenantId},select:{industryProfile:{select:{code:true}}},
+      });
+      if((sector?.industryProfile?.code??'HEALTHCARE')!=='HEALTHCARE'){
+        return createGenericGeneration(tx,this.auditOutbox,tenantId,scheduleId,revisionId,
+          expectedVersion,idempotencyKey,audit,key,keyId,expiresAt);
+      }
       if (!revision.rulesetVersionId) throw new BadRequestException('SOLVER_RULESET_VERSION_REQUIRED');
       const rulesetRow = await tx.ruleSetVersion.findFirst({ where: { id: revision.rulesetVersionId, organizationId: tenantId } });
       if (!rulesetRow) throw new BadRequestException('SOLVER_RULESET_VERSION_INVALID');
