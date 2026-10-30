@@ -17,6 +17,7 @@ CREATE TABLE "WorkspaceSubscription" (
   CONSTRAINT "WorkspaceSubscription_pkey" PRIMARY KEY ("id")
 );
 CREATE UNIQUE INDEX "WorkspaceSubscription_organizationId_key" ON "WorkspaceSubscription"("organizationId");
+CREATE UNIQUE INDEX "WorkspaceSubscription_provider_providerRef_key" ON "WorkspaceSubscription"("provider", "providerRef");
 CREATE INDEX "WorkspaceSubscription_status_periodEndsAt_idx" ON "WorkspaceSubscription"("status", "periodEndsAt");
 ALTER TABLE "WorkspaceSubscription" ADD CONSTRAINT "WorkspaceSubscription_organizationId_fkey"
  FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
