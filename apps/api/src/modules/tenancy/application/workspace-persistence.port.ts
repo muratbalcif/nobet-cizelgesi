@@ -45,6 +45,7 @@ export interface WorkspaceDashboardSnapshot {
 }
 
 export interface WorkspacePersistence {
+  listIndustryProfiles(): Promise<Array<{ code: string; displayName: string }>>;
   createForOwner(userId: string, name: string, unitName: string, timezone: string, industryCode: string, audit: WorkspaceAuditContext): Promise<WorkspaceRecord>;
   listForUser(userId: string): Promise<WorkspaceListRecord[]>;
   findInTenant(workspaceId: string, organizationId: string): Promise<WorkspaceRecord | null>;
