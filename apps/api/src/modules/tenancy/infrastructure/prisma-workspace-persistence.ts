@@ -20,7 +20,7 @@ export class PrismaWorkspacePersistence implements WorkspacePersistence {
     @Inject(AUDIT_OUTBOX_WRITER) private readonly auditOutbox: AuditOutboxWriter,
   ) {}
 
-  createForOwner(userId: string, name: string, unitName: string, timezone: string, audit: WorkspaceAuditContext): Promise<WorkspaceRecord> {
+  createForOwner(userId: string, name: string, unitName: string, timezone: string, industryCode: string, audit: WorkspaceAuditContext): Promise<WorkspaceRecord> {
     return this.db.$transaction(async (tx) => {
       // MVP workspace cap is counted against the authenticated OWNER identity.
       // Serialize concurrent workspace creation for the same owner.
@@ -40,8 +40,12 @@ export class PrismaWorkspacePersistence implements WorkspacePersistence {
       if (workspaceLimit !== null && ownerships.length >= workspaceLimit) {
         throw new ForbiddenException('BILLING_WORKSPACE_LIMIT_REACHED');
       }
+      const profile = await tx.industryProfile.findUnique({
+        where: { code: industryCode }, select: { id: true, active: true },
+      });
+      if (!profile?.active) throw new ForbiddenException('INDUSTRY_PROFILE_NOT_AVAILABLE');
       const workspace = await tx.organization.create({
-        data: { name, unitName, timezone },
+        data: { name, unitName, timezone, industryProfileId: profile.id },
         select: { id: true, name: true, unitName: true, timezone: true },
       });
       const defaultDepartment = await tx.department.create({
@@ -71,7 +75,7 @@ export class PrismaWorkspacePersistence implements WorkspacePersistence {
         requestId: audit.requestId,
         payload: { workspaceId: workspace.id, defaultDepartmentId: defaultDepartment.id },
       });
-      return workspace;
+      return { ...workspace, industryCode };
     });
   }
 
@@ -80,19 +84,20 @@ export class PrismaWorkspacePersistence implements WorkspacePersistence {
       where: { userId, active: true },
       select: {
         role: true,
-        organization: { select: { id: true, name: true, unitName: true, timezone: true } },
+        organization: { select: { id: true, name: true, unitName: true, timezone: true, industryProfile: { select: { code: true } } } },
       },
       orderBy: { createdAt: 'desc' },
     });
-    return rows.map(({ role, organization }) => ({ ...organization, role }));
+    return rows.map(({ role, organization }) => ({ id: organization.id, name: organization.name, unitName: organization.unitName, timezone: organization.timezone, industryCode: organization.industryProfile?.code ?? 'HEALTHCARE', role }));
   }
 
-  findInTenant(workspaceId: string, organizationId: string): Promise<WorkspaceRecord | null> {
+  async findInTenant(workspaceId: string, organizationId: string): Promise<WorkspaceRecord | null> {
     if (workspaceId !== organizationId) return Promise.resolve(null);
-    return this.db.organization.findUnique({
+    const workspace = await this.db.organization.findUnique({
       where: { id: workspaceId },
-      select: { id: true, name: true, unitName: true, timezone: true },
+      select: { id: true, name: true, unitName: true, timezone: true, industryProfile: { select: { code: true } } },
     });
+    return workspace ? { id: workspace.id, name: workspace.name, unitName: workspace.unitName, timezone: workspace.timezone, industryCode: workspace.industryProfile?.code ?? 'HEALTHCARE' } : null;
   }
 
   findMembership(userId: string, organizationId: string): Promise<WorkspaceMembershipRecord | null> {
@@ -105,7 +110,7 @@ export class PrismaWorkspacePersistence implements WorkspacePersistence {
   async getDashboardSnapshot(organizationId: string, now: Date): Promise<WorkspaceDashboardSnapshot | null> {
     const workspace = await this.db.organization.findUnique({
       where: { id: organizationId },
-      select: { id: true, name: true, unitName: true, timezone: true },
+      select: { id: true, name: true, unitName: true, timezone: true, industryProfile: { select: { code: true } } },
     });
     if (!workspace) return null;
 
@@ -152,7 +157,7 @@ export class PrismaWorkspacePersistence implements WorkspacePersistence {
     ]);
 
     return {
-      workspace,
+      workspace: { id: workspace.id, name: workspace.name, unitName: workspace.unitName, timezone: workspace.timezone, industryCode: workspace.industryProfile?.code ?? 'HEALTHCARE' },
       personnel: { total, active, onLeave },
       upcomingShifts: {
         count: upcomingCount,
