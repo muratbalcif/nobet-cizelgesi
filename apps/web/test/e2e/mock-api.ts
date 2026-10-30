@@ -366,6 +366,32 @@ const server = createServer(async (request, response) => {
     response.writeHead(201).end(JSON.stringify(workspace));
     return;
   }
+  const billingMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/billing$/);
+  if (billingMatch && request.method === 'GET') {
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
+    const session = sessionsByAccess.get(token);
+    if (!session || session.accessExpiresAt.getTime() <= Date.now()) {
+      response.writeHead(401).end(JSON.stringify({ status: 401, code: 'AUTH_REQUIRED' }));
+      return;
+    }
+    const current = (workspaces.get(token) ?? []).find((item) => item.id === billingMatch[1]);
+    if (!current || current.role !== 'OWNER') {
+      response.writeHead(403).end(JSON.stringify({ status: 403, code: 'WORKSPACE_ACCESS_DENIED' }));
+      return;
+    }
+    const employeeCount = employeesByWorkspace.get(current.id)?.filter((item) => item.active).length ?? 0;
+    response.writeHead(200).end(JSON.stringify({
+      workspaceId: current.id, plan: 'TRIAL', status: 'TRIALING',
+      trialEndsAt: '2099-11-15T00:00:00.000Z', periodEndsAt: '2099-11-15T00:00:00.000Z',
+      cancelAtPeriodEnd: false, billingEnabled: false,
+      usage: { activeEmployees: employeeCount, ownedWorkspaces: (workspaces.get(token) ?? []).filter((item) => item.role === 'OWNER').length,
+        generationsThisMonth: 0, periodKey: '2026-10' },
+      limits: { maxActiveEmployees: 20, maxWorkspaces: 2, monthlyGenerations: 20,
+        allowExport: true, allowAdvancedRules: true },
+      message: null,
+    }));
+    return;
+  }
   const dashboardMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/dashboard$/);
   if (dashboardMatch && request.method === 'GET') {
     const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
