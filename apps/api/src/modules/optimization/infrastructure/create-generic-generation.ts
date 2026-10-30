@@ -82,7 +82,7 @@ export async function createGenericGeneration(
   const start=new Date(Math.min(...revision.shifts.map(s=>s.startsAt.getTime())));
   const end=new Date(Math.max(...revision.shifts.map(s=>s.endsAt.getTime())));
   const activeIds=employees.map(e=>e.id);
-  const [leaves,availability,history]=await Promise.all([
+  const [leaves,availability,history,historyHolidays]=await Promise.all([
     tx.leaveRequest.findMany({where:{organizationId:tenantId,status:'APPROVED',
       employeeId:{in:activeIds},startsAt:{lt:end},endsAt:{gt:start}},
       select:{employeeId:true,startsAt:true,endsAt:true}}),
@@ -96,7 +96,11 @@ export async function createGenericGeneration(
       select:{employeeId:true,shift:{select:{startsAt:true,endsAt:true,
         shiftType:{select:{period:true}}}}}},
     }),
+    tx.workspaceHoliday.findMany({where:{organizationId:tenantId,active:true,
+      date:{gte:new Date(start.getTime()-90*86400000),lt:start}},
+      select:{date:true}}),
   ]);
+  const historyHolidaySet=new Set(historyHolidays.map(h=>h.date.toISOString().slice(0,10)));
   const historicalWorkload=employees.map(employee=>{
     const report={employeeId:employee.id,workMinutes:0,nightMinutes:0,
       weekendMinutes:0,holidayMinutes:0};
@@ -106,7 +110,7 @@ export async function createGenericGeneration(
       report.workMinutes+=minutes;
       if(item.shift.shiftType.period==='NIGHT')report.nightMinutes+=minutes;
       if(day.weekday==='Sat'||day.weekday==='Sun')report.weekendMinutes+=minutes;
-      if(holidaySet.has(day.date))report.holidayMinutes+=minutes;
+      if(historyHolidaySet.has(day.date))report.holidayMinutes+=minutes;
     }
     return report;
   });
