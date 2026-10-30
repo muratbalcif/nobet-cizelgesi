@@ -66,7 +66,7 @@ export async function publishGenericRevision(
   ]);
   if(temporary>0)throw new ConflictException('SCHEDULE_UNVERIFIED_EXTERNAL_STAFFING');
   const shifts=revision.shifts.map(shift=>{
-    if(!shift.jobCategoryId)throw new ConflictException('SCHEDULE_V3_SHIFT_CATEGORY_MISSING');
+    if(!shift.jobCategoryId||!shift.jobCategory?.active)throw new ConflictException('SCHEDULE_V3_SHIFT_CATEGORY_MISSING');
     const localDate=localCalendarDate(shift.startsAt,organization.timezone);
     return {id:shift.id,startsAt:shift.startsAt,endsAt:shift.endsAt,localDate,
       period:shift.shiftType.period??'DAY',requiredCount:shift.requiredCount,
