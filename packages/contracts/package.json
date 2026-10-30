@@ -9,7 +9,11 @@
     "solver-input-v2.schema.json",
     "solver-output-v2.schema.json",
     "solver-worker-request-v1.schema.json",
-    "solver-worker-response-v1.schema.json"
+    "solver-worker-response-v1.schema.json",
+    "solver-input-v3.schema.json",
+    "solver-output-v3.schema.json",
+    "solver-worker-request-v2.schema.json",
+    "solver-worker-response-v2.schema.json"
   ],
   "exports": {
     "./solver-input-v1.schema.json": "./solver-input-v1.schema.json",
@@ -17,6 +21,10 @@
     "./solver-input-v2.schema.json": "./solver-input-v2.schema.json",
     "./solver-output-v2.schema.json": "./solver-output-v2.schema.json",
     "./solver-worker-request-v1.schema.json": "./solver-worker-request-v1.schema.json",
-    "./solver-worker-response-v1.schema.json": "./solver-worker-response-v1.schema.json"
+    "./solver-worker-response-v1.schema.json": "./solver-worker-response-v1.schema.json",
+    "./solver-input-v3.schema.json": "./solver-input-v3.schema.json",
+    "./solver-output-v3.schema.json": "./solver-output-v3.schema.json",
+    "./solver-worker-request-v2.schema.json": "./solver-worker-request-v2.schema.json",
+    "./solver-worker-response-v2.schema.json": "./solver-worker-response-v2.schema.json"
   }
 }
