@@ -29,7 +29,9 @@ const failedCalendarRequests = new Set<string>();
 interface Employee {
   id: string;
   fullName: string;
-  profession: 'DOCTOR' | 'NURSE' | 'MIDWIFE' | 'TECHNICIAN' | 'OTHER';
+  profession: 'DOCTOR' | 'NURSE' | 'MIDWIFE' | 'TECHNICIAN' | 'OTHER' | null;
+  jobCategoryId?: string | null;
+  jobCategory?: { code: string; displayName: string } | null;
   fte: string;
   active: boolean;
   skills: string[];
@@ -38,6 +40,7 @@ interface Employee {
   updatedAt: string;
 }
 const employeesByWorkspace = new Map<string, Employee[]>();
+const jobCategoriesByWorkspace = new Map<string, Array<{ id: string; code: string; displayName: string; active: boolean }>>();
 interface MockLeave {
   id: string;
   employeeId: string;
@@ -280,6 +283,14 @@ const server = createServer(async (request, response) => {
       timezone: String(body.timezone ?? 'Europe/Istanbul'),
       role: body.unitName === 'İkinci Birim' ? 'VIEWER' : body.unitName === 'E2E Scheduler Birimi' ? 'SCHEDULER' : 'OWNER',
     };
+    jobCategoriesByWorkspace.set(workspace.id, workspace.industryCode === 'HEALTHCARE'
+      ? [
+        {id:randomUUID(),code:'DOCTOR',displayName:'Doktor',active:true},
+        {id:randomUUID(),code:'NURSE',displayName:'Hemşire',active:true},
+        {id:randomUUID(),code:'MIDWIFE',displayName:'Ebe',active:true},
+        {id:randomUUID(),code:'TECHNICIAN',displayName:'Teknisyen',active:true},
+        {id:randomUUID(),code:'OTHER',displayName:'Diğer sağlık personeli',active:true},
+      ] : []);
     userWorkspaces.push(workspace);
     workspaces.set(session.accessToken, userWorkspaces);
     dashboards.set(workspace.id, {
@@ -383,6 +394,39 @@ const server = createServer(async (request, response) => {
     calendarsByWorkspace.set(workspace.id, workspace.unitName === 'Boş Birim' ? [] : calendarRows.filter((row) =>
       row.localDate.startsWith('2026-11-') || (workspace.unitName === 'Acil Servis' && row.localDate.startsWith('2026-10-'))));
     response.writeHead(201).end(JSON.stringify(workspace));
+    return;
+  }
+  const categoryMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/job-categories$/);
+  if (categoryMatch && ['GET','POST'].includes(request.method ?? '')) {
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '';
+    const session = sessionsByAccess.get(token);
+    if (!session || session.accessExpiresAt.getTime() <= Date.now()) {
+      response.writeHead(401).end(JSON.stringify({status:401,code:'AUTH_REQUIRED'}));
+      return;
+    }
+    const workspace = (workspaces.get(token) ?? []).find(row => row.id === categoryMatch[1]);
+    if (!workspace || workspace.role === 'VIEWER') {
+      response.writeHead(403).end(JSON.stringify({status:403,code:'WORKSPACE_ACCESS_DENIED'}));
+      return;
+    }
+    const current = jobCategoriesByWorkspace.get(workspace.id) ?? [];
+    if (request.method === 'GET') {
+      response.writeHead(200).end(JSON.stringify(current));
+      return;
+    }
+    const code = String(body.code ?? '').trim().toUpperCase();
+    const displayName = String(body.displayName ?? '').trim();
+    if (!/^[A-Z][A-Z0-9_]{1,63}$/.test(code) || displayName.length < 2) {
+      response.writeHead(400).end(JSON.stringify({status:400,code:'JOB_CATEGORY_INVALID'}));
+      return;
+    }
+    if (current.some(row => row.code === code)) {
+      response.writeHead(409).end(JSON.stringify({status:409,code:'JOB_CATEGORY_EXISTS'}));
+      return;
+    }
+    const created = {id:randomUUID(),code,displayName,active:true};
+    jobCategoriesByWorkspace.set(workspace.id,[...current,created]);
+    response.writeHead(201).end(JSON.stringify(created));
     return;
   }
   const billingMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/billing$/);
