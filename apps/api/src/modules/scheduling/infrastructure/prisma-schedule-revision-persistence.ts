@@ -752,7 +752,11 @@ export class PrismaScheduleRevisionPersistence implements ScheduleRevisionPersis
       if (!current) throw new NotFoundException('SCHEDULE_REVISION_NOT_FOUND');
       if (status === 'READY' || status === 'PUBLISHED') {
         const latestJob = await tx.generationJob.findFirst({ where: { organizationId, scheduleId, revisionId },
-          orderBy: { createdAt: 'desc' }, select: { jobId: true, snapshotHash: true, result: true, status: true } });
+          orderBy: { createdAt: 'desc' }, select: { jobId: true, snapshotHash: true, result: true, status: true, contractVersion: true, ruleProfileVersionId: true, sourceRevisionVersion: true } });
+        if (current.ruleProfileVersionId && (!latestJob || latestJob.contractVersion !== '3.0'
+          || latestJob.ruleProfileVersionId !== current.ruleProfileVersionId
+          || latestJob.sourceRevisionVersion + 1 !== current.version))
+          throw new ConflictException('SCHEDULE_V3_VALIDATED_GENERATION_REQUIRED');
         if (latestJob && (latestJob.status !== 'COMPLETED'
           || !hasIndependentValidation(latestJob.result, latestJob.jobId, organizationId, scheduleId, revisionId, latestJob.snapshotHash))) {
           throw new ConflictException('SCHEDULE_SOLVER_RESULT_NOT_VALIDATED');
