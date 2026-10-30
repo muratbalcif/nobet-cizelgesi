@@ -17,7 +17,7 @@ export interface IndependentValidationContext {
 
 export interface IndependentValidationAttestation {
   readonly valid: true;
-  readonly validatorVersion: '1';
+  readonly validatorVersion: '1' | '3';
   readonly verifiedAt: string;
   readonly crossUnitTemporaryStaffing: 'NOT_PRESENT' | 'UNVERIFIED';
   readonly warnings: readonly string[];
