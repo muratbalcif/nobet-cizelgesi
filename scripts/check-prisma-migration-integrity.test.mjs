@@ -48,7 +48,7 @@ test('historical migration waiver is refused without exact old and new checksums
 
 test('F4-11 migration is additive and declares tenant-safe billing uniqueness', () => {
   const sql = readFileSync(new URL('../apps/api/prisma/migrations/20261030170000_f4_11_subscription_foundation/migration.sql', import.meta.url), 'utf8');
-  assert.doesNotMatch(sql, /\\b(?:DROP|TRUNCATE|DELETE|UPDATE)\\b/i);
+  assert.doesNotMatch(sql, /\b(?:DROP|TRUNCATE|DELETE|UPDATE)\b/i);
   for (const table of ['WorkspaceSubscription', 'BillingUsageCounter', 'BillingWebhookReceipt']) {
     assert.ok(sql.includes(`CREATE TABLE "${table}"`), table);
   }
