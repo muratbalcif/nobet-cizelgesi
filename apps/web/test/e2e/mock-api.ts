@@ -6,6 +6,7 @@ interface Workspace {
   name: string;
   unitName: string;
   timezone: string;
+  industryCode: string;
   role: 'OWNER' | 'SCHEDULER' | 'VIEWER';
 }
 
@@ -256,7 +257,8 @@ const server = createServer(async (request, response) => {
     const userWorkspaces = workspaces.get(session.accessToken) ?? [];
     const workspace: Workspace = {
       id: randomUUID(),
-      name: String(body.hospitalName ?? ''),
+      name: String(body.organizationName ?? body.hospitalName ?? ''),
+      industryCode: String(body.industryCode ?? 'HEALTHCARE'),
       unitName: String(body.unitName ?? ''),
       timezone: String(body.timezone ?? 'Europe/Istanbul'),
       role: body.unitName === 'İkinci Birim' ? 'VIEWER' : body.unitName === 'E2E Scheduler Birimi' ? 'SCHEDULER' : 'OWNER',
