@@ -737,7 +737,7 @@ model RuleProfileVersion {
   snapshot        Json
   createdBy       String
   createdAt       DateTime              @default(now())
-  profile         WorkspaceRuleProfile  @relation(fields: [profileId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  profile         WorkspaceRuleProfile  @relation(fields: [profileId, organizationId], references: [id, organizationId], onDelete: Cascade)
 
   @@unique([profileId, version])
   @@index([organizationId, createdAt])
