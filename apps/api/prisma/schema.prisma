@@ -209,6 +209,8 @@ model Organization {
   subscription              WorkspaceSubscription?
   usageCounters             BillingUsageCounter[]
   industryProfile           IndustryProfile?           @relation(fields: [industryProfileId], references: [id], onDelete: Restrict)
+
+  @@index([industryProfileId])
 }
 
 model AuditEvent {
