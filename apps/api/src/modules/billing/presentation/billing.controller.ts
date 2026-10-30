@@ -1,5 +1,6 @@
 import { Controller, Get, Param } from '@nestjs/common';
-import { WorkspacePermission } from '../../tenancy/presentation/access.decorators';
+import { CurrentActor, WorkspacePermission } from '../../tenancy/presentation/access.decorators';
+import { ActorContext } from '../../tenancy/application/actor-context';
 import { BillingEntitlementsService } from '../application/billing-entitlements.service';
 
 @Controller('workspaces/:workspaceId/billing')
@@ -8,7 +9,7 @@ export class BillingController {
 
   @Get()
   @WorkspacePermission('workspace:manage')
-  report(@Param('workspaceId') workspaceId: string) {
-    return this.billing.report(workspaceId);
+  report(@Param('workspaceId') workspaceId: string, @CurrentActor() actor: ActorContext) {
+    return this.billing.report(workspaceId, actor.userId);
   }
 }
