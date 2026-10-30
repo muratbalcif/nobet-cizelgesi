@@ -62,3 +62,35 @@ Staging/test database gerekiyorsa yalniz sentetik ve disposable PostgreSQL 16 ku
 | Production activation | **KAPALI** |
 
 **Karar: GP-05 temel teknik iskelet tamamlandi fakat GP-05 tum kabul kriterleri tamamlanmadi. Bu asama production icin NO-GO.** Sonraki is eklenecek koddan önce izole CI/typecheck ve V3 result validation testlerini duzeltmek; daha sonra V3 persistence + worker + attestation uyarlamasini tek atomik test dizisiyle bitirmek.
+
+
+## 2026-10-30 — Kritik işleri kapatma ilerlemesi (ek geliştirme)
+
+Bu ek çalışmada aşağıdaki somut parçalar tamamlandı:
+1. `20261031010000_gp_05_solver_v3_version_metadata` migration'ı: V2 default koruyan `contractVersion`, nullable `ruleProfileVersionId`, snapshot profile checksum, DB CHECK ve **tenant composite FK**. Uygulanmış migration dosyaları ve existing records değiştirilmedi. **Migration henüz çalıştırılmadı.**
+2. `SolverSnapshotStore.getForWorker` V3 şifre çözme sonrası canonical SHA-256, tenant/job/schedule/revision ve immutable profile checksum kontrolü yapabiliyor. V2 okuma davranışı korunuyor. V3 snapshot yaratma henüz kuyruğa bağlanmadı.
+3. Worker, V3 input geldiğinde V2 runner/attestation'a düşürmeden **`SOLVER_V3_PUBLICATION_NOT_READY`** ile fail-closed davranır. Böylece eksik V3 publish safety gate atlanmaz.
+4. V3 Python solver personel tercihini CP-SAT objective'e bağladı. V3 çıktısının fairness ledger'ı API doğrulayıcısında alan/weight/bütünlük açısından denetleniyor.
+5. `gp05-version-migration.test.cjs` ve ilgili TypeScript sözleşme testleri eklendi. Çalıştırılmadı.
+
+### Kapanmayan kritikler ve neden NO-GO
+
+- Gerçek V3 **transactional input assembler** (current tenant profile, active JobCategory, shifts, approved absence, manual locks, FTE history, reliable day type) henüz yok.
+- V3 **encrypted snapshot CREATE**, idempotent queue commit ve secure outbox publish bağlantısı yok. Read/verify tek başına yeterli değil.
+- BullMQ V3 subprocess dispatch / cancellation / retry / independent V3 attestation / publication assignment projection yok. Worker'daki fail-closed guard bu boşluğu bilerek korur.
+- Generic sektorlerde `ScheduleRevision` oluşturma/publish hala legacy RuleSet V2 bağımlılıklarına sahip. Bu değiştirilmedikçe "V3 çalışıyor" denemez.
+- Full build/test/integration/performance, V2 replay parity ve restore testleri **çalıştırılmadı**.
+
+Önerilen zorunlu tamamlama sırası: (a) izole DB migration & Prisma validate, (b) generation adapter + profile verified snapshot, (c) version-aware BullMQ dispatch, (d) bağımsız V3 rule attestation, (e) publish/READY projection + manual edits, (f) sentetik E2E + perf & replay, (g) kademeli staging flag, (h) production release onayı.
+
+Yalnız sentetik disposable PostgreSQL üzerinde:
+```bash
+npx prisma validate --schema apps/api/prisma/schema.prisma
+npx prisma generate --schema apps/api/prisma/schema.prisma
+npm run typecheck --workspace @nobet/api
+npm run build --workspace @nobet/api
+node --test apps/api/test/gp05-version-migration.test.cjs
+node --test apps/api/test/solver-contract-v3.test.cjs
+python -m unittest discover -s apps/solver/tests -p 'test_generic_solver_v3.py' -v
+```
+**Bu geliştirme production GO kararı vermez.**
