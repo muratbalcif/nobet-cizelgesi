@@ -114,6 +114,10 @@ export function workspaceApiPath(segments: string[], method: string): string | n
     return `/workspaces/${segments[1]}/schedules/${segments[3]}/revisions/${segments[5]}/shifts/clear`;
   }
   if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
+    && segments[2] === 'job-categories' && ['GET', 'POST'].includes(method)) {
+    return `/workspaces/${segments[1]}/job-categories`;
+  }
+  if (segments.length === 3 && segments[0] === 'workspaces' && WORKSPACE_ID.test(segments[1] ?? '')
     && segments[2] === 'employees' && ['GET', 'POST'].includes(method)) {
     return `/workspaces/${segments[1]}/employees`;
   }
