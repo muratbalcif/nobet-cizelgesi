@@ -1,5 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../shared/database/prisma.service';
+import { effectivePlan, PLAN_ENTITLEMENTS } from '../../billing/domain/subscription-policy';
 import { AUDIT_OUTBOX_WRITER, AuditOutboxWriter } from '../../audit/application/audit-outbox.port';
 import {
   WorkspaceListRecord,
@@ -20,6 +22,24 @@ export class PrismaWorkspacePersistence implements WorkspacePersistence {
 
   createForOwner(userId: string, name: string, unitName: string, timezone: string, audit: WorkspaceAuditContext): Promise<WorkspaceRecord> {
     return this.db.$transaction(async (tx) => {
+      // MVP workspace cap is counted against the authenticated OWNER identity.
+      // Serialize concurrent workspace creation for the same owner.
+      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`billing-owner:${userId}`}, 0)) IS NULL AS locked`);
+      const ownerships = await tx.workspaceMembership.findMany({
+        where: { userId, role: 'OWNER', active: true },
+        select: { organization: { select: { subscription: true } } },
+      });
+      const plans = ownerships.map(({ organization }) => effectivePlan(organization.subscription));
+      if (plans.length && plans.every((plan) => plan === 'READ_ONLY')) {
+        throw new ForbiddenException('BILLING_ACCOUNT_SUBSCRIPTION_READ_ONLY');
+      }
+      const allowances = plans.filter((plan) => plan !== 'READ_ONLY').map((plan) => PLAN_ENTITLEMENTS[plan].maxWorkspaces);
+      const workspaceLimit = plans.length
+        ? allowances.includes(null) ? null : Math.max(0, ...allowances.filter((value): value is number => value !== null))
+        : PLAN_ENTITLEMENTS.TRIAL.maxWorkspaces;
+      if (workspaceLimit !== null && ownerships.length >= workspaceLimit) {
+        throw new ForbiddenException('BILLING_WORKSPACE_LIMIT_REACHED');
+      }
       const workspace = await tx.organization.create({
         data: { name, unitName, timezone },
         select: { id: true, name: true, unitName: true, timezone: true },
@@ -27,6 +47,14 @@ export class PrismaWorkspacePersistence implements WorkspacePersistence {
       const defaultDepartment = await tx.department.create({
         data: { organizationId: workspace.id, name: workspace.unitName },
         select: { id: true },
+      });
+      // New tenant trial is explicit, versioned and created in the same transaction.
+      // Old tenant subscriptions are intentionally not backfilled by this migration.
+      const trialStart = new Date();
+      const trialEnd = new Date(trialStart.getTime() + 14 * 24 * 60 * 60 * 1000);
+      await tx.workspaceSubscription.create({
+        data: { organizationId: workspace.id, planCode: 'TRIAL', status: 'TRIALING',
+          trialEndsAt: trialEnd, periodStartsAt: trialStart, periodEndsAt: trialEnd },
       });
       await tx.workspaceMembership.create({
         data: { organizationId: workspace.id, userId, role: 'OWNER' },
