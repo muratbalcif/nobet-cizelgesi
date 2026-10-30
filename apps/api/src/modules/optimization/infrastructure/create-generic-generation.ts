@@ -35,3 +35,45 @@ export async function createGenericGeneration(
   const selected=await tx.workspaceRuleProfile.findUnique({where:{organizationId:tenantId}});
   if(selected?.currentVersion!==profile.version)throw new ConflictException('SOLVER_V3_RULE_PROFILE_STALE');
   const policy=verifyGenericRuleProfileV3(profile);
+
+  const organization=await tx.organization.findFirst({where:{id:tenantId},
+    select:{timezone:true,industryProfile:{select:{code:true}}}});
+  if(!organization||(organization.industryProfile?.code??'HEALTHCARE')==='HEALTHCARE')
+    throw new BadRequestException('SOLVER_V3_SECTOR_REQUIRED');
+  const employees=await tx.employee.findMany({
+    where:{organizationId:tenantId,departmentId:schedule.departmentId,active:true},
+    include:{jobCategory:{select:{code:true,active:true}},skills:{select:{code:true}}},
+  });
+  if(!revision.shifts.length||!employees.length||employees.some(e=>!e.jobCategory?.active))
+    throw new BadRequestException('SOLVER_V3_WORKFORCE_INVALID');
+  const needs=await tx.shiftNeedRule.findMany({where:{organizationId:tenantId,active:true},
+    include:{jobCategory:{select:{code:true,active:true}}}});
+  const holidays=await tx.workspaceHoliday.findMany({
+    where:{organizationId:tenantId,active:true,date:{gte:revision.startDate,lte:revision.endDate}},
+    select:{date:true},
+  });
+  const holidaySet=new Set(holidays.map(h=>h.date.toISOString().slice(0,10)));
+  const shifts=revision.shifts.map(shift=>{
+    const day=local(shift.startsAt,organization.timezone);
+    const weekday=new Date(day.date+'T00:00:00Z').getUTCDay();
+    const dayType=holidaySet.has(day.date)?'HOLIDAY':
+      day.weekday==='Sat'||day.weekday==='Sun'?'WEEKEND':'WEEKDAY';
+    const matching=(kind:string)=>needs.filter(rule=>
+      rule.jobCategoryId===shift.jobCategoryId && rule.shiftTypeId===shift.shiftTypeId
+      && rule.dayType===kind && (rule.weekday===null||rule.weekday===weekday)
+      && rule.requiredCount===shift.requiredCount
+      && rule.requiredSkillCode===shift.requiredSkillCode);
+    let rules=matching(dayType);
+    if(!rules.length&&dayType==='HOLIDAY')
+      rules=matching(day.weekday==='Sat'||day.weekday==='Sun'?'WEEKEND':'WEEKDAY');
+    if(!shift.jobCategoryId||rules.length!==1||!rules[0]!.jobCategory?.active)
+      throw new ConflictException('SOLVER_V3_SHIFT_NEED_INVALID');
+    const category=rules[0]!.jobCategory!.code;
+    const required=[shift.requiredSkillCode,...policy.requiredQualifications
+      .filter(q=>q.jobCategoryCode===category).map(q=>q.skillCode)]
+      .filter((x):x is string=>typeof x==='string');
+    return {id:shift.id,startsAt:shift.startsAt.toISOString(),
+      endsAt:shift.endsAt.toISOString(),requiredCount:shift.requiredCount,
+      jobCategoryCode:category,requiredSkillCodes:[...new Set(required)].sort(),
+      localDate:day.date,dayType,period:shift.shiftType.period??'DAY'};
+  });
