@@ -35,16 +35,17 @@ export class BillingEntitlementsService {
     if (reason) throw new ForbiddenException(reason);
   }
 
-  async report(organizationId: string, at = new Date()) {
+  async report(organizationId: string, userId: string, at = new Date()) {
     const subscription = await this.db.workspaceSubscription.findUnique({ where: { organizationId } });
     const plan = effectivePlan(subscription, at);
     const entitlements = plan === 'READ_ONLY' ? PLAN_ENTITLEMENTS.TRIAL : PLAN_ENTITLEMENTS[plan];
     const monthKey = monthlyPeriodKey(at);
     const monthStart = new Date(`${monthKey}-01T00:00:00.000Z`);
     const monthEnd = new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 1));
-    const [employees, generations] = await Promise.all([
+    const [employees, generations, ownedWorkspaces] = await Promise.all([
       this.db.employee.count({ where: { organizationId, active: true } }),
       this.db.generationJob.count({ where: { organizationId, createdAt: { gte: monthStart, lt: monthEnd } } }),
+      this.db.workspaceMembership.count({ where: { userId, role: 'OWNER', active: true } }),
     ]);
     return {
       workspaceId: organizationId,
@@ -53,7 +54,7 @@ export class BillingEntitlementsService {
       trialEndsAt: subscription?.trialEndsAt ?? null,
       periodEndsAt: subscription?.periodEndsAt ?? null,
       cancelAtPeriodEnd: subscription?.cancelAtPeriodEnd ?? false,
-      usage: { activeEmployees: employees, generationsThisMonth: generations, periodKey: monthKey },
+      usage: { activeEmployees: employees, ownedWorkspaces, generationsThisMonth: generations, periodKey: monthKey },
       limits: entitlements,
       billingEnabled: false,
       message: plan === 'READ_ONLY' ? 'Abonelik süresi doldu. Önceki çizelgeler ve raporlar görüntülenebilir.' : null,
