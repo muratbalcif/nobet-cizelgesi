@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { JobCategoryService } from './application/job-category.service';
+import { JobCategoryController } from './presentation/job-category.controller';
 import { WorkforceService } from './application/workforce.service';
 import { WORKFORCE_PERSISTENCE } from './application/workforce-persistence.port';
 import { PrismaWorkforcePersistence } from './infrastructure/prisma-workforce-persistence';
@@ -9,9 +11,10 @@ import { WORKFORCE_CALENDAR_DIRECTORY } from './application/workforce-calendar-d
 import { PrismaWorkforceCalendarDirectory } from './infrastructure/prisma-workforce-calendar-directory';
 
 @Module({
-  controllers: [WorkforceController],
+  controllers: [WorkforceController, JobCategoryController],
   providers: [
     WorkforceService,
+    JobCategoryService,
     { provide: WORKFORCE_PERSISTENCE, useClass: PrismaWorkforcePersistence },
     { provide: EMPLOYEE_IMPORT_PARSER, useClass: EmployeeFileParserAdapter },
     { provide: WORKFORCE_CALENDAR_DIRECTORY, useClass: PrismaWorkforceCalendarDirectory },
