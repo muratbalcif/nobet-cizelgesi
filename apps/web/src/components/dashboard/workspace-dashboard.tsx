@@ -48,7 +48,7 @@ const setupDefinitions: Array<{
   href?: string;
   linkLabel?: string;
 }> = [
-  { title: 'Hastane ve birim', description: 'Çalışma alanınız hazır.' },
+  { title: 'Kurum ve birim', description: 'Çalışma alanınız hazır.' },
   { key: 'employees', title: 'Personel', description: 'Çalışma çizelgesine katılacak personeli ekleyin.', href: '/app/personel', linkLabel: 'Personel listesine git' },
   { key: 'shiftTypes', title: 'Vardiya türleri', description: 'Gündüz ve gece vardiyalarını tanımlayın.', href: '/app/vardiyalar', linkLabel: 'Vardiya türlerini tanımla' },
   { key: 'rules', title: 'Planlama kuralları', description: 'Kurumunuzun çalışma sınırlarını ve tercihlerini belirleyin.', href: '/app/kurallar', linkLabel: 'Kuralları gözden geçir' },

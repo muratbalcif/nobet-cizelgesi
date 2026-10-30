@@ -44,6 +44,8 @@ function employeeProfessionLabel(employee: Employee): string {
 }
 const employeesByWorkspace = new Map<string, Employee[]>();
 const jobCategoriesByWorkspace = new Map<string, Array<{ id: string; code: string; displayName: string; active: boolean }>>();
+const ruleProfilesByWorkspace = new Map<string, Array<{id:string;version:number;templateCode:string;checksum:string;snapshot:Record<string,unknown>;createdAt:string}>>();
+
 interface MockLeave {
   id: string;
   employeeId: string;
@@ -431,6 +433,43 @@ const server = createServer(async (request, response) => {
     jobCategoriesByWorkspace.set(workspace.id,[...current,created]);
     response.writeHead(201).end(JSON.stringify(created));
     return;
+  }
+  const ruleProfileMatch=url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/rule-profiles(?:\/(templates|versions))?$/);
+  if(ruleProfileMatch && ['GET','POST'].includes(request.method??'')) {
+    const token=request.headers.authorization?.replace(/^Bearer\s+/i,'')??'';
+    const session=sessionsByAccess.get(token);
+    if(!session || session.accessExpiresAt.getTime()<=Date.now()) {
+      response.writeHead(401).end(JSON.stringify({status:401,code:'AUTH_REQUIRED'}));return;
+    }
+    const workspace=(workspaces.get(token)??[]).find(item=>item.id===ruleProfileMatch[1]);
+    if(!workspace) {response.writeHead(403).end(JSON.stringify({status:403,code:'WORKSPACE_ACCESS_DENIED'}));return;}
+    const history=ruleProfilesByWorkspace.get(workspace.id)??[];
+    const snapshot={schemaVersion:3,minimumRestMinutes:660,maximumWorkMinutesPerRolling7Days:2880,
+      maximumConsecutiveShiftDays:6,fairnessWeights:{night:35,weekend:35,holiday:20,preference:10},
+      requiredQualifications:[]};
+    if(ruleProfileMatch[2]==='templates' && request.method==='GET') {
+      response.writeHead(200).end(JSON.stringify([{code:'BALANCED',version:1,industryCode:workspace.industryCode,
+        label:'Dengeli vardiya',description:'Sentetik örnek şablon',checksum:'a'.repeat(64),snapshot}]));
+      return;
+    }
+    if(request.method==='GET') {
+      response.writeHead(200).end(JSON.stringify(ruleProfileMatch[2]==='versions' ? {items:[...history].reverse()} : {current:history.at(-1)??null}));
+      return;
+    }
+    if(workspace.role==='VIEWER' || ruleProfileMatch[2]!=='versions') {
+      response.writeHead(403).end(JSON.stringify({status:403,code:'WORKSPACE_ACCESS_DENIED'}));return;
+    }
+    if(body.expectedVersion!==undefined && body.expectedVersion!==history.length) {
+      response.writeHead(409).end(JSON.stringify({status:409,code:'RULE_PROFILE_VERSION_CONFLICT'}));return;
+    }
+    if(body.templateCode!=='BALANCED' || body.templateVersion!==1) {
+      response.writeHead(400).end(JSON.stringify({status:400,code:'RULE_TEMPLATE_NOT_AVAILABLE_FOR_SECTOR'}));return;
+    }
+    const overrides=(body.overrides??{}) as Record<string,unknown>;
+    const saved={id:randomUUID(),version:history.length+1,templateCode:'BALANCED',checksum:'b'.repeat(64),
+      snapshot:{...snapshot,...overrides},createdAt:new Date().toISOString()};
+    ruleProfilesByWorkspace.set(workspace.id,[...history,saved]);
+    response.writeHead(201).end(JSON.stringify(saved));return;
   }
   const billingMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/billing$/);
   if (billingMatch && request.method === 'GET') {

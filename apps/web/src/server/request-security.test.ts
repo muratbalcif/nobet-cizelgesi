@@ -230,3 +230,15 @@ test('billing proxy permits only tenant-scoped subscription read, never browser-
   }
   assert.equal(workspaceApiPath(['workspaces', '..', 'billing'], 'GET'), null);
 });
+
+test('GP-04 generic rule-profile proxy allows only documented tenant methods',()=>{
+  const id='9f3ea773-ade3-492a-9b1f-930c74683840';
+  assert.equal(workspaceApiPath(['workspaces',id,'rule-profiles'],'GET'),`/workspaces/${id}/rule-profiles`);
+  assert.equal(workspaceApiPath(['workspaces',id,'rule-profiles','templates'],'GET'),`/workspaces/${id}/rule-profiles/templates`);
+  assert.equal(workspaceApiPath(['workspaces',id,'rule-profiles','versions'],'GET'),`/workspaces/${id}/rule-profiles/versions`);
+  assert.equal(workspaceApiPath(['workspaces',id,'rule-profiles','versions'],'POST'),`/workspaces/${id}/rule-profiles/versions`);
+  for(const method of ['DELETE','PATCH','PUT']) {
+    assert.equal(workspaceApiPath(['workspaces',id,'rule-profiles','versions'],method),null);
+  }
+  assert.equal(workspaceApiPath(['workspaces','..','rule-profiles','versions'],'POST'),null);
+});
