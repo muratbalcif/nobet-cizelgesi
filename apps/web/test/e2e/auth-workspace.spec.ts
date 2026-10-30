@@ -81,6 +81,7 @@ test('owner can create a workspace and a workspace API failure is shown safely',
   const response = await loginResponse;
   expect(response.status()).toBe(200);
   await page.getByLabel('Kurum adı').fill('Örnek Hastane');
+  await page.getByLabel('Sektör').selectOption('HEALTHCARE');
   await page.getByLabel('Birim adı').fill('Acil Servis');
   await page.getByLabel('Saat dilimi').selectOption('Europe/London');
   await page.getByRole('button', { name: 'Çalışma alanı oluştur' }).click();
@@ -189,4 +190,21 @@ test('workspace selection survives personnel navigation and old tenant rows clea
   await workspaceSelect.selectOption(createdSecond.body.id);
   await expect(page.getByText('Personel listesi alınamadı. Bağlantınızı kontrol edip yeniden deneyin.')).toBeVisible();
   await expect(page.getByText('Test Hemşire 01')).toHaveCount(0);
+});
+
+test('generic onboarding lets an owner choose the security sector', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('E-posta').fill('gp02-security@example.test');
+  await page.getByLabel('Parola').fill('Password123!');
+  await page.getByRole('button', { name: 'Giriş yap' }).click();
+  await page.getByLabel('Kurum adı').fill('Örnek Güvenlik Kurumu');
+  await page.getByLabel('Sektör').selectOption('SECURITY');
+  await page.getByLabel('Birim adı').fill('Saha Ekibi');
+  await page.getByRole('button', { name: 'Birim çalışma alanı oluştur' }).click();
+  await expect(page.getByRole('heading', { name: 'Saha Ekibi' })).toBeVisible();
+  const sectors = await page.evaluate(async () => {
+    const response = await fetch('/api/backend/workspaces');
+    return response.json() as Promise<Array<{ name: string; industryCode: string }>>;
+  });
+  expect(sectors.some((row) => row.name === 'Örnek Güvenlik Kurumu' && row.industryCode === 'SECURITY')).toBe(true);
 });
