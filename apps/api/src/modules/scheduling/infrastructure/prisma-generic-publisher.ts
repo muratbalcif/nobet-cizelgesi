@@ -72,6 +72,7 @@ export async function publishGenericRevision(
       period:shift.shiftType.period??'DAY',requiredCount:shift.requiredCount,
       profession:shift.jobCategory?.code??'__MISSING__',requiredSkillCode:shift.requiredSkillCode};
   });
+  if(employees.some(e=>!e.jobCategory?.active)) throw new ConflictException('SCHEDULE_V3_EMPLOYEE_CATEGORY_INACTIVE');
   const candidate={
     policy:{minimumRestMinutes:policy.minimumRestMinutes,
       maximumWorkMinutesPerRolling7Days:policy.maximumWorkMinutesPerRolling7Days,
