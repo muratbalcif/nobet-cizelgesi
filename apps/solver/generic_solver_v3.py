@@ -19,8 +19,14 @@ with (CONTRACTS / "solver-input-v3.schema.json").open(encoding="utf8") as handle
     INPUT_SCHEMA = json.load(handle)
 with (CONTRACTS / "solver-output-v3.schema.json").open(encoding="utf8") as handle:
     OUTPUT_SCHEMA = json.load(handle)
+with (CONTRACTS / "solver-worker-request-v2.schema.json").open(encoding="utf8") as handle:
+    REQUEST_SCHEMA = json.load(handle)
+with (CONTRACTS / "solver-worker-response-v2.schema.json").open(encoding="utf8") as handle:
+    RESPONSE_SCHEMA = json.load(handle)
 INPUT_VALIDATOR = Draft202012Validator(INPUT_SCHEMA, format_checker=FormatChecker())
 OUTPUT_VALIDATOR = Draft202012Validator(OUTPUT_SCHEMA, format_checker=FormatChecker())
+REQUEST_VALIDATOR = Draft202012Validator(REQUEST_SCHEMA)
+RESPONSE_VALIDATOR = Draft202012Validator(RESPONSE_SCHEMA)
 IDENTITY = ("jobId", "tenantId", "scheduleId", "revisionId", "snapshotHash", "ruleProfileVersionId")
 
 
