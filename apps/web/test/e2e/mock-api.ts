@@ -1084,7 +1084,8 @@ const server = createServer(async (request, response) => {
       const employee: Employee = {
         id: randomUUID(),
         fullName: String(body.fullName ?? ''),
-        profession: body.profession as Employee['profession'],
+        profession: body.jobCategoryId ? null : body.profession as Employee['profession'],
+        ...(body.jobCategoryId ? { jobCategoryId: String(body.jobCategoryId), jobCategory: jobCategoriesByWorkspace.get(workspace.id)?.find(item => item.id === body.jobCategoryId) ?? null } : {}),
         fte: Number(body.fte ?? 1).toFixed(2),
         active: true,
         skills: Array.isArray(body.skills) ? body.skills.map((skill) => String(skill).trim().toUpperCase()).sort() : [],
@@ -1130,6 +1131,11 @@ const server = createServer(async (request, response) => {
     if (request.method === 'PATCH' && employee) {
       if (typeof body.fullName === 'string') employee.fullName = body.fullName;
       if (typeof body.profession === 'string') employee.profession = body.profession as Employee['profession'];
+      if (typeof body.jobCategoryId === 'string') {
+        employee.profession = null;
+        employee.jobCategoryId = body.jobCategoryId;
+        employee.jobCategory = jobCategoriesByWorkspace.get(workspace.id)?.find(item => item.id === body.jobCategoryId) ?? null;
+      }
       if (typeof body.fte === 'number') employee.fte = body.fte.toFixed(2);
       if (Array.isArray(body.skills)) employee.skills = body.skills.map((skill) => String(skill).trim().toUpperCase()).sort();
       employee.updatedAt = new Date().toISOString();
