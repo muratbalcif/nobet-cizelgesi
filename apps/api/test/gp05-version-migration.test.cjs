@@ -18,10 +18,12 @@ test('V3 profile relationship is tenant-scoped and cannot reference another tena
     assert.ok(sql.includes('REFERENCES "RuleProfileVersion"("id", "organizationId")'));
   }
 });
-test('V2 production worker refuses V3 before invoking the V2 attestation',()=>{
+test('V3 dispatch uses a separate validator and remains feature-flagged',()=>{
   const worker=fs.readFileSync(path.join(__dirname,'../src/modules/optimization/infrastructure/generation.worker.ts'),'utf8');
-  const guard=worker.indexOf("input.schemaVersion === '3.0'");
-  const call=worker.indexOf("this.runSolver(input,");
-  assert.ok(guard>0 && call>guard,'V3 is rejected before V2 subprocess and attestation');
-  assert.ok(worker.includes('SOLVER_V3_PUBLICATION_NOT_READY'));
+  const store=fs.readFileSync(path.join(__dirname,'../src/modules/optimization/infrastructure/prisma-solver-snapshot-store.ts'),'utf8');
+  assert.match(worker,/SOLVER_CONTRACT_VERSION_MISMATCH/);
+  assert.match(worker,/verifyGenericWorkerResponse/);
+  assert.match(worker,/validateGenericHardRules/);
+  assert.match(worker,/GP05_GENERIC_SOLVER_ENABLED/);
+  assert.match(store,/GP05_GENERIC_SOLVER_ENABLED/);
 });
