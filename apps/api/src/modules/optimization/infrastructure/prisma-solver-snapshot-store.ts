@@ -8,6 +8,8 @@ import { verifyRuleSetVersion } from '../../policies/domain/rule-set-policy';
 import { SolverSnapshotStore, SnapshotAuditContext } from '../application/solver-snapshot.port';
 import { buildSolverInputSnapshotV2, canonicalizeJson } from '../domain/solver-input-snapshot';
 import { SolverInputV2 } from '../domain/solver-contract-v2';
+import { SolverInputV3 } from '../domain/solver-contract-v3';
+import { verifySolverInputSnapshotV3 } from '../domain/solver-input-snapshot-v3';
 import { decryptSnapshot, encryptSnapshot, parseSnapshotEncryptionKey, snapshotRetentionExpiry } from './solver-snapshot-cryptography';
 import { observabilityMetrics } from '../../../shared/observability/observability-metrics';
 import { writeStructuredLog } from '../../../shared/observability/structured-log';
@@ -164,7 +166,7 @@ export class PrismaSolverSnapshotStore implements SolverSnapshotStore {
     }, { maxWait: 5_000, timeout: 20_000, isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 
-  async getForWorker(jobId: string, snapshotHash: string): Promise<SolverInputV2> {
+  async getForWorker(jobId: string, snapshotHash: string): Promise<SolverInputV2 | SolverInputV3> {
     if (!/^sha256:[a-f0-9]{64}$/u.test(snapshotHash)) throw new NotFoundException('SOLVER_SNAPSHOT_NOT_FOUND');
     const now = new Date();
     const row = await this.db.solverInputSnapshot.findUnique({ where: { jobId } });
@@ -179,6 +181,24 @@ export class PrismaSolverSnapshotStore implements SolverSnapshotStore {
     const { snapshotHash: embeddedHash, ...hashless } = payload as Record<string, unknown>;
     const expectedHash = `sha256:${createHash('sha256').update(canonicalizeJson(hashless), 'utf8').digest('hex')}`;
     if (embeddedHash !== row.snapshotHash || expectedHash !== row.snapshotHash) throw new Error('SOLVER_SNAPSHOT_HASH_MISMATCH');
+    if (row.contractVersion === '3.0') {
+      const verified = verifySolverInputSnapshotV3(payload, row.snapshotHash);
+      if (verified.jobId !== row.jobId || verified.tenantId !== row.organizationId
+        || verified.scheduleId !== row.scheduleId || verified.revisionId !== row.revisionId
+        || verified.ruleProfileVersionId !== row.ruleProfileVersionId
+        || verified.ruleProfileChecksum !== row.ruleProfileChecksum) {
+        throw new Error('SOLVER_SNAPSHOT_IDENTITY_MISMATCH');
+      }
+      const profile = await this.db.ruleProfileVersion.findFirst({
+        where: { id: row.ruleProfileVersionId!, organizationId: row.organizationId },
+        select: { checksum: true, schemaVersion: true },
+      });
+      if (!profile || profile.schemaVersion !== 3 || profile.checksum !== verified.ruleProfileChecksum) {
+        throw new Error('SOLVER_RULE_PROFILE_CHANGED');
+      }
+      return verified;
+    }
+    if (row.contractVersion !== '2.0') throw new Error('SOLVER_SNAPSHOT_CONTRACT_UNSUPPORTED');
     const verified = buildSolverInputSnapshotV2(hashless as never);
     if (verified.snapshotHash !== row.snapshotHash || verified.payload.tenantId !== row.organizationId || verified.payload.scheduleId !== row.scheduleId || verified.payload.revisionId !== row.revisionId || verified.payload.jobId !== row.jobId) {
       throw new Error('SOLVER_SNAPSHOT_IDENTITY_MISMATCH');
