@@ -14,7 +14,7 @@ import {
 } from '../domain/schedule-aggregate';
 import { assertMinimumRest, assertNoOverlappingDuty } from '../domain/assignment-policy';
 import { ShiftInterval } from '../domain/shift-interval';
-import { localCalendarDate, verifiedSolverAssignments } from '../domain/schedule-calendar';
+import { localCalendarDate, verifiedSolverAssignments, verifiedGenericSolverAssignments } from '../domain/schedule-calendar';
 import { ScheduleRevisionStatus } from '../domain/schedule-status';
 import { ScheduleAssignmentCommand } from '../domain/schedule-assignment';
 import { compareScheduleRevisions, RevisionDiffSnapshot } from '../domain/schedule-revision-diff';
@@ -1193,7 +1193,13 @@ function hasIndependentValidation(value: Prisma.JsonValue | null, jobId: string,
   const attestation = result.independentValidation;
   if (!attestation || typeof attestation !== 'object' || Array.isArray(attestation)) return false;
   const proof = attestation as Prisma.JsonObject;
-  return proof.valid === true && proof.validatorVersion === '1'
+  return proof.valid === true && (
+    (result.schemaVersion === '3.0' && proof.validatorVersion === '3'
+      && proof.crossUnitTemporaryStaffing === 'NOT_PRESENT'
+      && Array.isArray(proof.warnings) && proof.warnings.length === 0
+      && Array.isArray(proof.violations) && proof.violations.length === 0)
+    || (result.schemaVersion !== '3.0' && proof.validatorVersion === '1')
+  )
     && result.jobId === jobId && result.tenantId === tenantId && result.scheduleId === scheduleId
     && result.revisionId === revisionId && result.snapshotHash === snapshotHash;
 }
