@@ -17,6 +17,8 @@ const approvedHistoricalMigration = {
 };
 
 const requiredForeignKeys = [
+  'WorkspaceSubscription_organizationId_fkey',
+  'BillingUsageCounter_organizationId_fkey',
   'Assignment_employeeId_organizationId_fkey',
   'Assignment_revisionId_organizationId_fkey',
   'Assignment_shiftId_revisionId_organizationId_fkey',
@@ -57,6 +59,20 @@ async function main() {
       ORDER BY migration_name, started_at DESC
     `;
     const appliedByName = new Map(appliedRows.map((row) => [row.migration_name, row.checksum]));
+    const directorySet = new Set(directories);
+    const orphanedApplied = [...appliedByName.keys()].filter((name) => !directorySet.has(name));
+    if (orphanedApplied.length > 0) {
+      throw new Error(`Applied migrations absent from repository: ${orphanedApplied.join(', ')}`);
+    }
+    const incomplete = await prisma.$queryRaw`
+      SELECT migration_name, COUNT(*)::int AS count
+      FROM "_prisma_migrations"
+      WHERE finished_at IS NULL AND rolled_back_at IS NULL
+      GROUP BY migration_name
+    `;
+    if (incomplete.length > 0) {
+      throw new Error(`Unresolved/failed migrations: ${incomplete.map((item) => item.migration_name).join(', ')}`);
+    }
     const mismatches = [];
     const missing = [];
 
@@ -128,10 +144,73 @@ async function main() {
       throw new Error(`Database contains ${invalidIndexes[0].count} invalid indexes.`);
     }
 
-    if (onlyKnownMismatch) {
-      console.warn(`Known historical checksum mismatch accepted after verifying ${approvedHistoricalMigration.dependentMigration}, unique index, and duplicate count.`);
+    const requiredBillingIndexes = [
+      'WorkspaceSubscription_organizationId_key',
+      'WorkspaceSubscription_provider_providerRef_key',
+      'BillingUsageCounter_organizationId_metric_periodKey_key',
+      'BillingWebhookReceipt_provider_eventId_key',
+    ];
+    const billingIndexRows = await prisma.$queryRaw`
+      SELECT c.relname AS name, i.indisunique AS is_unique, i.indisvalid AS is_valid
+      FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relname IN (
+        'WorkspaceSubscription_organizationId_key',
+        'WorkspaceSubscription_provider_providerRef_key',
+        'BillingUsageCounter_organizationId_metric_periodKey_key',
+        'BillingWebhookReceipt_provider_eventId_key'
+      )
+    `;
+    const billingIndexMap = new Map(billingIndexRows.map((index) => [index.name, index]));
+    const invalidBillingIndexes = requiredBillingIndexes.filter((name) => {
+      const index = billingIndexMap.get(name);
+      return !index?.is_unique || !index?.is_valid;
+    });
+    if (invalidBillingIndexes.length > 0) {
+      throw new Error(`Missing or invalid billing unique indexes: ${invalidBillingIndexes.join(', ')}`);
     }
-    console.log(`Migration integrity OK: ${directories.length} migrations applied; ${requiredForeignKeys.length} tenant foreign keys validated; shift lineage unique index valid; 0 duplicate groups.`);
+
+    const brokenPublished = await prisma.$queryRaw`
+      SELECT count(*)::int AS count FROM "Schedule" s
+      LEFT JOIN "ScheduleRevision" r
+        ON r.id = s."currentPublishedRevisionId"
+       AND r."organizationId" = s."organizationId"
+       AND r."scheduleId" = s.id
+      WHERE s."currentPublishedRevisionId" IS NOT NULL
+        AND (r.id IS NULL OR r.status::text <> 'PUBLISHED')
+    `;
+    if (brokenPublished[0].count > 0) {
+      throw new Error(`Broken published revision pointers: ${brokenPublished[0].count}`);
+    }
+    const invalidAssignments = await prisma.$queryRaw`
+      SELECT count(*)::int AS count FROM "Assignment" a
+      LEFT JOIN "ScheduleRevision" r ON r.id = a."revisionId" AND r."organizationId" = a."organizationId"
+      LEFT JOIN "ShiftInstance" sh ON sh.id = a."shiftId" AND sh."revisionId" = a."revisionId" AND sh."organizationId" = a."organizationId"
+      LEFT JOIN "Employee" e ON e.id = a."employeeId" AND e."organizationId" = a."organizationId"
+      WHERE r.id IS NULL OR sh.id IS NULL OR e.id IS NULL
+    `;
+    if (invalidAssignments[0].count > 0) {
+      throw new Error(`Cross-tenant or dangling assignment references: ${invalidAssignments[0].count}`);
+    }
+    const duplicateEventIds = await prisma.$queryRaw`
+      SELECT (SELECT count(*)::int FROM (
+        SELECT "eventId" FROM "AuditEvent" GROUP BY "eventId" HAVING count(*) > 1
+      ) a) AS audit_count,
+      (SELECT count(*)::int FROM (
+        SELECT "eventId" FROM "OutboxEvent" GROUP BY "eventId" HAVING count(*) > 1
+      ) o) AS outbox_count
+    `;
+    if (duplicateEventIds[0].audit_count > 0 || duplicateEventIds[0].outbox_count > 0) {
+      throw new Error('Duplicate audit or outbox event IDs found.');
+    }
+
+    if (onlyKnownMismatch) {
+      if (process.env.ALLOW_KNOWN_MIGRATION_DRIFT !== '1') {
+        throw new Error('Known historical migration checksum drift detected. Requires backup, isolated upgrade proof, operator approval and explicit ALLOW_KNOWN_MIGRATION_DRIFT=1; migration history was not changed.');
+      }
+      console.warn(`EXPLICIT EXCEPTION: known historical checksum mismatch accepted after verifying ${approvedHistoricalMigration.dependentMigration}, unique index, and duplicate count; no migration history was rewritten.`);
+    }
+    console.log(`Migration integrity OK: ${directories.length} migrations applied; ${requiredForeignKeys.length} tenant foreign keys validated; shift lineage unique index valid; billing unique indexes valid; published/assignment/audit integrity OK; 0 duplicate groups.`);
   } finally {
     await prisma.$disconnect();
   }
