@@ -125,6 +125,27 @@ test('two self-service unit managers remain isolated and sessions can be revoked
       where: { id: security.json.id }, include: { industryProfile: true },
     });
     assert.equal(securityPersisted.industryProfile.code, 'SECURITY');
+    const guardCategory = await request('/workspaces/' + security.json.id + '/job-categories', 'POST', tokenB, {
+      code: 'GUARD', displayName: 'Güvenlik görevlisi',
+    });
+    assert.equal(guardCategory.status, 201);
+    assert.equal(guardCategory.json.code, 'GUARD');
+    assert.equal((await request('/workspaces/' + security.json.id + '/job-categories','GET',tokenA)).status,403);
+    const guard = await request('/workspaces/' + security.json.id + '/employees','POST',tokenB, {
+      fullName:'Sentetik Güvenlik Personeli',jobCategoryId:guardCategory.json.id,fte:1,
+    });
+    assert.equal(guard.status,201);
+    assert.equal(guard.json.profession,null);
+    assert.equal(guard.json.jobCategory.code,'GUARD');
+    const foreignCategory = await request('/workspaces/' + workspaceA.json.id + '/employees','POST',tokenA,{
+      fullName:'Sentetik Çapraz Kategori',jobCategoryId:guardCategory.json.id,fte:1,
+    });
+    assert.equal(foreignCategory.status,400);
+    const importedCategory = await prisma.jobCategory.findFirst({
+      where:{id:guardCategory.json.id,organizationId:security.json.id},
+    });
+    assert.ok(importedCategory);
+
     const invalidIndustry = await request('/workspaces', 'POST', tokenA, {
       organizationName: 'Invalid Fixture', unitName: 'Guard Operations',
       industryCode: 'NOT_REGISTERED',
