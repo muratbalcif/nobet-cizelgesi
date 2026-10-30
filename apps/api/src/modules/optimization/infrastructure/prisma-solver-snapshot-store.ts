@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import { Prisma, ScheduleRevisionStatus } from '@prisma/client';
 import { randomUUID, createHash } from 'node:crypto';
 import { PrismaService } from '../../../shared/database/prisma.service';
+import { assertTenantQuota } from '../../billing/infrastructure/prisma-billing-quota';
 import { AUDIT_OUTBOX_WRITER, AuditOutboxWriter } from '../../audit/application/audit-outbox.port';
 import { verifyRuleSetVersion } from '../../policies/domain/rule-set-policy';
 import { SolverSnapshotStore, SnapshotAuditContext } from '../application/solver-snapshot.port';
@@ -32,6 +33,7 @@ export class PrismaSolverSnapshotStore implements SolverSnapshotStore {
         const existingSnapshot = await tx.solverInputSnapshot.findFirst({ where: { jobId: existing.jobId, organizationId: tenantId }, select: { expiresAt: true } });
         return { jobId: existing.jobId, snapshotHash: existing.snapshotHash, expiresAt: existingSnapshot?.expiresAt ?? null, status: existing.status };
       }
+      await assertTenantQuota(tx, tenantId, 'schedule:generate');
       await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${tenantId}:${scheduleId}`}, 0)) IS NULL AS locked`);
       const schedule = await tx.schedule.findFirst({ where: { id: scheduleId, organizationId: tenantId }, select: { departmentId: true, startDate: true, endDate: true } });
       const revision = await tx.scheduleRevision.findFirst({ where: { id: revisionId, scheduleId, organizationId: tenantId }, include: { shifts: { include: { shiftType: true, assignments: true }, orderBy: { startsAt: 'asc' } } } });
