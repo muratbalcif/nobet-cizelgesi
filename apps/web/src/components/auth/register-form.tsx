@@ -9,7 +9,6 @@ export function RegisterForm() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [accepted, setAccepted] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState<ApiProblemError>();
@@ -20,8 +19,8 @@ export function RegisterForm() {
     event.preventDefault();
     setError(undefined);
     setNotice('');
-    if (password !== confirm || !accepted || password.length < 12) {
-      setNotice('Parolaların eşleştiğinden, en az 12 karakter kullandığınızdan ve koşulları kabul ettiğinizden emin olun.');
+    if (password !== confirm || password.length < 12) {
+      setNotice('Parolaların eşleştiğinden ve en az 12 karakter kullandığınızdan emin olun.');
       return;
     }
     setPending(true);
@@ -99,11 +98,7 @@ export function RegisterForm() {
     <label className="block space-y-2 text-sm font-medium text-slate-700"><span>Parolayı doğrula</span>
       <input name="confirmPassword" type="password" autoComplete="new-password" minLength={12} maxLength={128} required
         value={confirm} onChange={e => setConfirm(e.target.value)} className="w-full rounded-xl border border-slate-300 px-4 py-3"/></label>
-    <label className="flex items-start gap-3 text-sm text-slate-700">
-      <input type="checkbox" checked={accepted} onChange={e=>setAccepted(e.target.checked)} required className="mt-1 size-4"/>
-      <span>Hesap oluşturma koşullarını ve gizlilik bilgilendirmesini okudum, kabul ediyorum.</span>
-    </label>
-    <button disabled={pending || !accepted} className="w-full rounded-xl bg-teal-800 px-4 py-3 font-semibold text-white disabled:opacity-70">
+    <button disabled={pending} className="w-full rounded-xl bg-teal-800 px-4 py-3 font-semibold text-white disabled:opacity-70">
       {pending ? 'Hesap oluşturuluyor…' : 'Hesap oluştur ve doğrulamaya geç'}
     </button>
     <p className="text-center text-sm text-slate-600">Zaten hesabınız var mı? <Link href="/login" className="font-semibold text-teal-800 underline">Giriş yap</Link></p>
