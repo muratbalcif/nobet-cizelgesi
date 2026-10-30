@@ -1,0 +1,34 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs');
+const {join}=require('node:path');
+const root=join(__dirname,'../prisma/migrations');
+const s1=readFileSync(join(root,'20261031010000_gp_05_solver_v3_version_metadata/migration.sql'),'utf8');
+const s2=readFileSync(join(root,'20261031020000_gp_05_shift_category_identity/migration.sql'),'utf8');
+test('V3 migration retains V2 snapshot metadata and legacy assignment rows',()=>{
+  assert.equal((s1.match(/DEFAULT '2.0'/g)||[]).length,2);
+  assert.match(s1,/ALTER TABLE "SolverInputSnapshot" ALTER COLUMN "rulesetVersionId" DROP NOT NULL/);
+  assert.match(s1,/contract_version_check/);
+  for(const sql of [s1,s2]){
+    assert.doesNotMatch(sql,/\b(?:DROP TABLE|TRUNCATE|DELETE FROM|UPDATE "Assignment"|UPDATE "ScheduleRevision")\b/i);
+  }
+});
+test('V3 rule profile and shift categories are bound to the same tenant',()=>{
+  assert.match(s1,/SolverInputSnapshot_ruleProfileVersionId_organizationId_fkey/);
+  assert.match(s1,/GenerationJob_ruleProfileVersionId_organizationId_fkey/);
+  assert.match(s2,/ShiftInstance_jobCategoryId_organizationId_fkey/);
+  assert.match(s2,/ScheduleRevision_ruleProfileVersionId_organizationId_fkey/);
+  assert.match(s2,/FOREIGN KEY \("jobCategoryId","organizationId"\)/);
+  assert.match(s2,/FOREIGN KEY \("ruleProfileVersionId","organizationId"\)/);
+});
+test('generic rollout must stay opt-in at three independent enforcement points',()=>{
+  const base=join(__dirname,'../src/modules');
+  const files=[
+    'optimization/infrastructure/prisma-solver-snapshot-store.ts',
+    'optimization/infrastructure/generation.worker.ts',
+    'scheduling/infrastructure/prisma-schedule-revision-persistence.ts',
+  ];
+  for(const p of files){
+    assert.match(readFileSync(join(base,p),'utf8'),/GP05_GENERIC_SOLVER_ENABLED/);
+  }
+});
