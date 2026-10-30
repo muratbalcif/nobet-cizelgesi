@@ -11,7 +11,7 @@ interface BillingSummary {
   periodEndsAt: string | null;
   cancelAtPeriodEnd: boolean;
   billingEnabled: boolean;
-  usage: { activeEmployees: number; generationsThisMonth: number; periodKey: string };
+  usage: { activeEmployees: number; ownedWorkspaces: number; generationsThisMonth: number; periodKey: string };
   limits: {
     maxActiveEmployees: number | null;
     maxWorkspaces: number | null;
@@ -48,8 +48,9 @@ export function SubscriptionSummary({ workspaceId }: { workspaceId: string }) {
         <h2 className="mt-1 text-xl font-semibold text-slate-950">{planLabels[summary.plan]}</h2></div>
       <span className="rounded-full bg-slate-100 px-3 py-1 text-sm text-slate-700">{summary.status === 'TRIALING' ? 'Deneme sürüyor' : summary.status === 'ACTIVE' ? 'Aktif' : summary.status === 'GRANDFATHERED' ? 'Mevcut hesap' : 'İşlem kısıtlı'}</span>
     </div>
-    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+    <div className="mt-4 grid gap-3 sm:grid-cols-3">
       <p className="rounded-xl bg-slate-50 p-3 text-sm">Aktif personel: <strong>{summary.usage.activeEmployees} / {summary.limits.maxActiveEmployees ?? 'Sınırsız'}</strong></p>
+      <p className="rounded-xl bg-slate-50 p-3 text-sm">Çalışma alanları: <strong>{summary.usage.ownedWorkspaces} / {summary.limits.maxWorkspaces ?? 'Sınırsız'}</strong></p>
       <p className="rounded-xl bg-slate-50 p-3 text-sm">Bu ay nöbet üretimi: <strong>{summary.usage.generationsThisMonth} / {summary.limits.monthlyGenerations ?? 'Sınırsız'}</strong></p>
     </div>
     {summary.trialEndsAt ? <p className="mt-3 text-sm text-slate-600">Deneme bitişi: {new Date(summary.trialEndsAt).toLocaleDateString('tr-TR')}</p> : null}
