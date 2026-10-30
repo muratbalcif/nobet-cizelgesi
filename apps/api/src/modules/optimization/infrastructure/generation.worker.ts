@@ -255,6 +255,11 @@ export class GenerationWorker implements OnModuleInit, OnModuleDestroy {
       employeeId:{in:ids},startsAt:{lt:end},endsAt:{gt:start}},select:{employeeId:true,startsAt:true,endsAt:true}});
     const unavailable=await this.db.availability.findMany({where:{organizationId:row.organizationId,kind:'UNAVAILABLE',
       employeeId:{in:ids},startsAt:{lt:end},endsAt:{gt:start}},select:{employeeId:true,startsAt:true,endsAt:true}});
+    const normalize=(items:readonly {employeeId:string;startsAt:Date|string;endsAt:Date|string}[])=>
+      items.map(x=>x.employeeId+':'+new Date(x.startsAt).toISOString()+':'+new Date(x.endsAt).toISOString()).sort().join('|');
+    if(normalize(leaves)!==normalize(input.approvedAbsences)
+      ||normalize(unavailable)!==normalize(input.unavailablePeriods))
+      throw new Error('SOLVER_V3_SOURCE_ABSENCE_CHANGED');
     return {valid:true,validatorVersion:'3',verifiedAt:new Date().toISOString(),
       crossUnitTemporaryStaffing:'NOT_PRESENT',warnings:[],violations:[]};
   }
