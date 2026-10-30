@@ -27,8 +27,8 @@ export class BillingEventProcessor {
         if (receipt.payloadHash !== payloadHash) throw new ConflictException('BILLING_EVENT_REPLAY_MISMATCH');
         return { processed: receipt.status === 'PROCESSED', replayed: true };
       }
-      const subscription = await tx.workspaceSubscription.findUnique({
-        where: { provider_providerRef: { provider: event.provider, providerRef: event.subscriptionReference } },
+      const subscription = await tx.workspaceSubscription.findFirst({
+        where: { provider: event.provider, providerRef: event.subscriptionReference },
       });
       if (!subscription) throw new NotFoundException('BILLING_SUBSCRIPTION_NOT_FOUND');
       const action = event.kind === 'PERIOD_STARTED' ? 'ACTIVATE'
