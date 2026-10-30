@@ -28,6 +28,14 @@ export class PrismaWorkspacePersistence implements WorkspacePersistence {
         data: { organizationId: workspace.id, name: workspace.unitName },
         select: { id: true },
       });
+      // New tenant trial is explicit, versioned and created in the same transaction.
+      // Old tenant subscriptions are intentionally not backfilled by this migration.
+      const trialStart = new Date();
+      const trialEnd = new Date(trialStart.getTime() + 14 * 24 * 60 * 60 * 1000);
+      await tx.workspaceSubscription.create({
+        data: { organizationId: workspace.id, planCode: 'TRIAL', status: 'TRIALING',
+          trialEndsAt: trialEnd, periodStartsAt: trialStart, periodEndsAt: trialEnd },
+      });
       await tx.workspaceMembership.create({
         data: { organizationId: workspace.id, userId, role: 'OWNER' },
       });
