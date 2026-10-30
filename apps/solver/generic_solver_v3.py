@@ -207,6 +207,23 @@ def solve(payload: dict) -> dict:
                 diff = model.NewIntVar(0, max_scaled * 2, "fair_" + category + "_" + str(i))
                 model.AddAbsEquality(diff, left * fte_q - right * fte_p)
                 objective_terms.append(diff * weight)
+    preference_weight = data["fairnessWeights"]["preference"]
+    if preference_weight:
+        for index, preference in enumerate(data["preferences"]):
+            start_pref, end_pref = instant(preference["startsAt"]), instant(preference["endsAt"])
+            matching = [
+                variables[(preference["employeeId"], shift["id"])]
+                for shift in shifts
+                if overlap(*windows[shift["id"]], start_pref, end_pref)
+                and (preference["code"] == shift["period"]
+                     or (preference["code"] == "WEEKEND" and shift["dayType"] == "WEEKEND"))
+            ]
+            satisfied = model.NewBoolVar("preference_" + str(index))
+            if matching:
+                model.AddMaxEquality(satisfied, matching)
+            else:
+                model.Add(satisfied == 0)
+            objective_terms.append((1 - satisfied) * preference_weight * preference["weight"])
     if objective_terms:
         model.Minimize(sum(objective_terms))
 
