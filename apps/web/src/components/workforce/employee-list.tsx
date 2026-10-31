@@ -124,7 +124,7 @@ export function EmployeeList({ workspaceId, canManage }: { workspaceId: string; 
     {mutationError ? <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-900">{mutationError}</p> : null}
     {error ? <ErrorState message="Personel listesi yenilenemedi." correlationId={error.correlationId} onRetry={() => setAttempt((value) => value + 1)} /> : null}
 
-    {result?.total === 0 ? <EmptyState title="Personel bulunamadı" description="Arama veya filtre ölçütlerinizi değiştirin ya da birim için personel ekleyin." action={<button type="button" onClick={() => { setSearch(''); setProfession(''); setJobCategoryId(''); setSkillCode(''); setActive(''); setFilters({ search: '', profession: '', skillCode: '', active: '' }); setPage(1); }} className="min-h-10 rounded-lg bg-teal-800 px-4 font-semibold text-white">Filtreleri temizle</button>} /> : null}
+    {result?.total === 0 ? <EmptyState title="Personel bulunamadı" description="Arama veya filtre ölçütlerinizi değiştirin ya da birim için personel ekleyin." action={<button type="button" onClick={() => { setSearch(''); setProfession(''); setJobCategoryId(''); setSkillCode(''); setActive(''); setFilters({ search: '', profession: '', jobCategoryId: '', skillCode: '', active: '' }); setPage(1); }} className="min-h-10 rounded-lg bg-teal-800 px-4 font-semibold text-white">Filtreleri temizle</button>} /> : null}
 
     {result && result.total > 0 ? <>
       <div className="flex items-center justify-between text-sm text-slate-600"><p>{result.total.toLocaleString('tr-TR')} personel bulundu</p><p>Sayfa {result.page} / {Math.max(1, result.totalPages)}</p></div>
