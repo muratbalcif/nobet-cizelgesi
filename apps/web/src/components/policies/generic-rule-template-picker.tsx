@@ -73,7 +73,7 @@ export function GenericRuleTemplatePicker({workspaceId,canManage}:{workspaceId:s
       <p className="mt-2 text-slate-600">Sektörünüze uygun bir başlangıç profili seçin ve kurumunuzun kararlarına göre düzenleyin.</p>
     </header>
     <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-      Şablonlar mevzuat uygunluk garantisi değildir. Bu profil GP-05 Solver V3 gelene kadar otomatik çizelge üretimini etkilemez.
+      Şablonlar mevzuat uygunluk garantisi değildir. Bu profilin otomatik çizelge üretiminde kullanılması, kurumunuz için Solver V3 özelliğinin etkin olmasına bağlıdır.
     </p>
     {error?<p role="alert" className="rounded-xl bg-rose-50 p-3 text-rose-900">{error}</p>:null}
     <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-5">
