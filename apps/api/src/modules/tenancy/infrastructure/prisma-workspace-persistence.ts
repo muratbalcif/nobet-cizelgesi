@@ -1,4 +1,4 @@
-import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../shared/database/prisma.service';
 import { effectivePlan, PLAN_ENTITLEMENTS } from '../../billing/domain/subscription-policy';
@@ -19,6 +19,32 @@ export class PrismaWorkspacePersistence implements WorkspacePersistence {
     private readonly db: PrismaService,
     @Inject(AUDIT_OUTBOX_WRITER) private readonly auditOutbox: AuditOutboxWriter,
   ) {}
+
+  listDepartments(organizationId: string) {
+    return this.db.department.findMany({
+      where: { organizationId }, select: { id: true, name: true }, orderBy: { name: 'asc' },
+    });
+  }
+
+  createDepartment(organizationId: string, name: string, audit: WorkspaceAuditContext) {
+    return this.db.$transaction(async tx => {
+      const organization = await tx.organization.findUnique({ where: { id: organizationId }, select: { id: true } });
+      if (!organization) throw new NotFoundException('WORKSPACE_NOT_FOUND');
+      const existing = await tx.department.findUnique({ where: { organizationId_name: { organizationId, name } } });
+      if (existing) throw new ConflictException('DEPARTMENT_ALREADY_EXISTS');
+      const department = await tx.department.create({
+        data: { organizationId, name }, select: { id: true, name: true },
+      });
+      await this.auditOutbox.append(tx, {
+        eventId: audit.eventId, actorId: audit.actorId, organizationId,
+        action: 'workspace.department.created', eventType: 'tenancy.department.created',
+        aggregateType: 'Department', aggregateId: department.id,
+        correlationId: audit.correlationId, requestId: audit.requestId,
+        payload: { departmentId: department.id },
+      });
+      return department;
+    });
+  }
 
   listIndustryProfiles(): Promise<Array<{ code: string; displayName: string }>> {
     return this.db.industryProfile.findMany({
