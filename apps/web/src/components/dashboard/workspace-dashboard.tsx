@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { DepartmentManager } from '@/components/workspaces/department-manager';
 import { SubscriptionSummary } from '@/components/billing/subscription-summary';
 import { useCallback, useEffect, useState } from 'react';
 import { webApi } from '@/client/api';
@@ -131,6 +132,8 @@ export function WorkspaceDashboard() {
         })}
       </ol>
     </section>
+
+    <DepartmentManager workspaceId={workspace.id} canManage={workspace.role === 'OWNER'} />
 
     <section id="personel" aria-label="Personel özeti" className="grid gap-4 sm:grid-cols-3">
       <MetricCard label="Toplam personel" value={summary.personnel.total} detail="Birimde kayıtlı personel" accent="teal" />
