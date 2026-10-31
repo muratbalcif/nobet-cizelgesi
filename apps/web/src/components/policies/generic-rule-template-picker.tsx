@@ -86,13 +86,20 @@ export function GenericRuleTemplatePicker({workspaceId,canManage}:{workspaceId:s
       {templates.find(item=>`${item.code}:${item.version}`===selected)?.description}
       {snapshot?<div className="grid gap-4 sm:grid-cols-2">
         {([
-          ['minimumRestMinutes','Minimum dinlenme (dakika)',0,4320],
-          ['maximumWorkMinutesPerRolling7Days','En fazla çalışma / 7 gün (dakika)',60,10080],
-          ['maximumConsecutiveShiftDays','En fazla ardışık vardiya günü',1,14],
+          ['minimumRestMinutes','Minimum dinlenme (saat)',0,72],
+          ['maximumWorkMinutesPerRolling7Days','En fazla çalışma / 7 gün (saat)',1,168],
         ] as const).map(([key,label,min,max])=><label key={key} className="text-sm font-medium">{label}
-          <input type="number" aria-label={label} disabled={!canManage} min={min} max={max} value={snapshot[key]}
-            onChange={e=>changeHard(key,Number(e.target.value))} className="mt-2 block w-full rounded-lg border border-slate-300 p-3"/>
+          <input type="number" aria-label={label} disabled={!canManage} min={min} max={max} step="0.25"
+            value={Number((snapshot[key]/60).toFixed(4))}
+            onChange={e=>changeHard(key,Math.round(Number(e.target.value)*60))}
+            className="mt-2 block w-full rounded-lg border border-slate-300 p-3"/>
         </label>)}
+        <label className="text-sm font-medium">En fazla ardışık vardiya günü
+          <input type="number" aria-label="En fazla ardışık vardiya günü" disabled={!canManage} min={1} max={14} step={1}
+            value={snapshot.maximumConsecutiveShiftDays}
+            onChange={e=>changeHard('maximumConsecutiveShiftDays',Number(e.target.value))}
+            className="mt-2 block w-full rounded-lg border border-slate-300 p-3"/>
+        </label>
         {(['night','weekend','holiday','preference'] as const).map(key=><label key={key} className="text-sm font-medium">
           {({night:'Gece dengesi',weekend:'Hafta sonu dengesi',holiday:'Tatil dengesi',preference:'Tercih önceliği'} as const)[key]}
           <input type="number" min={0} max={100} disabled={!canManage} value={snapshot.fairnessWeights[key]}
