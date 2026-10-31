@@ -26,6 +26,7 @@ export interface EmployeeValues {
   fullName: string;
   profession?: Profession;
   jobCategoryId?: string;
+  departmentId?: string;
   skills: string[];
   fte: number;
 }
