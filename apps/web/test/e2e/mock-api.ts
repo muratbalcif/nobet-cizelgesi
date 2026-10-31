@@ -307,10 +307,10 @@ const server = createServer(async (request, response) => {
     workspaces.set(session.accessToken, userWorkspaces);
     dashboards.set(workspace.id, {
       workspace,
-      personnel: { total: 18, active: 16, onLeave: 2 },
+      personnel: workspace.industryCode === 'HEALTHCARE' ? { total: 18, active: 16, onLeave: 2 } : { total: 0, active: 0, onLeave: 0 },
       upcomingShifts: {
-        count: 1,
-        items: [{
+        count: workspace.industryCode === 'HEALTHCARE' ? 1 : 0,
+        items: workspace.industryCode === 'HEALTHCARE' ? [{
           id: 'shift-demo-1',
           startsAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
           endsAt: new Date(Date.now() + 32 * 60 * 60 * 1000).toISOString(),
@@ -318,11 +318,11 @@ const server = createServer(async (request, response) => {
           scheduleName: 'Hazır çizelge',
           requiredCount: 4,
           assignedCount: 3,
-        }],
+        }] : [],
       },
-      missingDefinitions: ['rules'],
+      missingDefinitions: workspace.industryCode === 'HEALTHCARE' ? ['rules'] : ['employees','shiftTypes','rules'],
     });
-    employeesByWorkspace.set(workspace.id, Array.from({ length: 12 }, (_, index) => ({
+    employeesByWorkspace.set(workspace.id, Array.from({ length: workspace.industryCode === 'HEALTHCARE' ? 12 : 0 }, (_, index) => ({
       id: `43f6c639-3df6-477b-9f58-${String(index + 1).padStart(12, '0')}`,
       fullName: `${workspace.unitName === 'İkinci Birim' ? 'İkinci Birim Personel' : 'Test Hemşire'} ${String(index + 1).padStart(2, '0')}`,
       profession: 'NURSE' as const,
@@ -403,7 +403,7 @@ const server = createServer(async (request, response) => {
         assignments: [], assignedCount: 0, openCount: 1, warningCodes: [],
       });
     }
-    calendarsByWorkspace.set(workspace.id, workspace.unitName === 'Boş Birim' ? [] : calendarRows.filter((row) =>
+    calendarsByWorkspace.set(workspace.id, workspace.industryCode !== 'HEALTHCARE' || workspace.unitName === 'Boş Birim' ? [] : calendarRows.filter((row) =>
       row.localDate.startsWith('2026-11-') || (workspace.unitName === 'Acil Servis' && row.localDate.startsWith('2026-10-'))));
     response.writeHead(201).end(JSON.stringify(workspace));
     return;
