@@ -135,7 +135,7 @@ export function WorkspaceDashboard() {
     </section>
 
     <DepartmentManager workspaceId={workspace.id} canManage={workspace.role === 'OWNER'} />
-    {workspace.industryCode !== 'HEALTHCARE' ? <JobCategoryManager workspaceId={workspace.id} canManage={workspace.role !== 'VIEWER'} /> : null}
+    {workspace.industryCode !== 'HEALTHCARE' && workspace.role !== 'VIEWER' ? <JobCategoryManager workspaceId={workspace.id} canManage /> : null}
 
     <section id="personel" aria-label="Personel özeti" className="grid gap-4 sm:grid-cols-3">
       <MetricCard label="Toplam personel" value={summary.personnel.total} detail="Birimde kayıtlı personel" accent="teal" />
