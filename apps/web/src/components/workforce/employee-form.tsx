@@ -19,6 +19,8 @@ export function EmployeeForm({ workspaceId, employee, onSaved, onCancel }: Emplo
   const generic = (workspaces.find(w => w.id === workspaceId)?.industryCode ?? 'HEALTHCARE') !== 'HEALTHCARE';
   const [categories, setCategories] = useState<Array<{ id: string; code: string; displayName: string; active: boolean }>>([]);
   const [categoryId, setCategoryId] = useState(employee?.jobCategoryId ?? '');
+  const [departments, setDepartments] = useState<Array<{id:string;name:string}>>([]);
+  const [departmentId, setDepartmentId] = useState(employee?.department?.id ?? '');
   const [newCategoryCode, setNewCategoryCode] = useState('');
   const [newCategoryName, setNewCategoryName] = useState('');
   const [creatingCategory, setCreatingCategory] = useState(false);
@@ -37,6 +39,14 @@ export function EmployeeForm({ workspaceId, employee, onSaved, onCancel }: Emplo
       .catch(() => { if (!controller.signal.aborted) setError('Görev kategorileri alınamadı.'); });
     return () => controller.abort();
   }, [workspaceId, generic]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void webApi<Array<{id:string;name:string}>>(`/workspaces/${workspaceId}/departments`,{signal:controller.signal})
+      .then(rows=>{if(!controller.signal.aborted){setDepartments(rows);setDepartmentId(current=>current||rows[0]?.id||'');}})
+      .catch(()=>{if(!controller.signal.aborted)setError('Birimler yüklenemedi.');});
+    return ()=>controller.abort();
+  },[workspaceId]);
 
   async function addCategory() {
     if (!generic || !newCategoryCode.trim() || !newCategoryName.trim()) return;
@@ -68,6 +78,7 @@ export function EmployeeForm({ workspaceId, employee, onSaved, onCancel }: Emplo
     setSaving(true);
     const values: EmployeeValues = {
       fullName: fullName.trim(),
+      ...(departmentId ? {departmentId} : {}),
       ...(generic ? { jobCategoryId: categoryId } : { profession }),
       skills: skills.split(',').map((skill) => skill.trim()).filter(Boolean),
       fte: parsedFte,
@@ -115,6 +126,13 @@ export function EmployeeForm({ workspaceId, employee, onSaved, onCancel }: Emplo
             {Object.entries(professionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>}
+        <label className="block text-sm font-medium text-slate-800">Bağlı birim
+          <select aria-label="Bağlı birim" required value={departmentId} onChange={e=>setDepartmentId(e.target.value)}
+            className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base">
+            <option value="">Birim seçin</option>
+            {departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+        </label>
         <label className="block text-sm font-medium text-slate-800">Yetkinlikler / çalıştığı birimler
           <input value={skills} onChange={(event) => setSkills(event.target.value)} placeholder="Örn. Yoğun bakım, acil servis, ACLS" className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-base" />
           <span className="mt-1 block text-xs font-normal text-slate-500">Serbest metin olarak yetkinlik veya çalıştığı birim girin; birden fazla bilgiyi virgülle ayırın.</span>
