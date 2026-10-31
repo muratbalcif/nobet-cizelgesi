@@ -242,3 +242,12 @@ test('GP-04 generic rule-profile proxy allows only documented tenant methods',()
   }
   assert.equal(workspaceApiPath(['workspaces','..','rule-profiles','versions'],'POST'),null);
 });
+
+test('additional tenant department endpoints require a UUID and only allow GET/POST',()=>{
+  const id='9f3ea773-ade3-492a-9b1f-930c74683840';
+  assert.equal(workspaceApiPath(['workspaces',id,'departments'],'GET'),`/workspaces/${id}/departments`);
+  assert.equal(workspaceApiPath(['workspaces',id,'departments'],'POST'),`/workspaces/${id}/departments`);
+  assert.equal(workspaceApiPath(['workspaces',id,'departments'],'DELETE'),null);
+  assert.equal(workspaceApiPath(['workspaces',id,'departments'],'PATCH'),null);
+  assert.equal(workspaceApiPath(['workspaces','not-a-uuid','departments'],'POST'),null);
+});
