@@ -22,9 +22,11 @@ export function EmployeeList({ workspaceId, canManage }: { workspaceId: string; 
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [profession, setProfession] = useState('');
+  const [jobCategoryId,setJobCategoryId]=useState('');
+  const [categories,setCategories]=useState<Array<{id:string;code:string;displayName:string;active:boolean}>>([]);
   const [skillCode, setSkillCode] = useState('');
   const [active, setActive] = useState('true');
-  const [filters, setFilters] = useState({ search: '', profession: '', skillCode: '', active: 'true' });
+  const [filters, setFilters] = useState({ search: '', profession: '', jobCategoryId: '', skillCode: '', active: 'true' });
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<Employee>();
@@ -37,11 +39,21 @@ export function EmployeeList({ workspaceId, canManage }: { workspaceId: string; 
   const query = useMemo(() => {
     const params = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
     if (filters.search.trim()) params.set('search', filters.search.trim());
-    if (filters.profession) params.set('profession', filters.profession);
+    if (filters.profession && !generic) params.set('profession', filters.profession);
+    if (filters.jobCategoryId && generic) params.set('jobCategoryId',filters.jobCategoryId);
     if (filters.skillCode.trim()) params.set('skillCode', filters.skillCode.trim());
     if (filters.active) params.set('active', filters.active);
     return params.toString();
-  }, [filters, page]);
+  }, [filters, page, generic]);
+
+  useEffect(() => {
+    if(!generic) return;
+    const controller=new AbortController();
+    void webApi<Array<{id:string;code:string;displayName:string;active:boolean}>>(`/workspaces/${workspaceId}/job-categories`,{signal:controller.signal})
+      .then(rows=>{if(!controller.signal.aborted)setCategories(rows.filter(x=>x.active));})
+      .catch(()=>{});
+    return ()=>controller.abort();
+  },[workspaceId,generic,attempt]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -57,7 +69,7 @@ export function EmployeeList({ workspaceId, canManage }: { workspaceId: string; 
   }, [workspaceId, query, attempt]);
 
   function applyFilters() {
-    setFilters({ search, profession, skillCode, active });
+    setFilters({ search, profession, jobCategoryId, skillCode, active });
     setPage(1);
   }
 
@@ -88,9 +100,17 @@ export function EmployeeList({ workspaceId, canManage }: { workspaceId: string; 
       <label className="text-sm font-medium text-slate-700">Personel ara
         <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Ad veya soyad" className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" />
       </label>
-      <label className="text-sm font-medium text-slate-700">Meslek
-        <select value={profession} onChange={(event) => setProfession(event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3"><option value="">Tüm meslekler</option>{Object.entries(professionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-      </label>
+      {generic ? <label className="text-sm font-medium text-slate-700">Meslek
+        <select aria-label="Meslek" value={jobCategoryId} onChange={e=>setJobCategoryId(e.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3">
+          <option value="">Tüm meslekler</option>
+          {categories.map(item=><option key={item.id} value={item.id}>{item.displayName}</option>)}
+        </select>
+      </label> : <label className="text-sm font-medium text-slate-700">Meslek
+        <select value={profession} onChange={e=>setProfession(e.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3">
+          <option value="">Tüm meslekler</option>
+          {Object.entries(professionLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>}
       <label className="text-sm font-medium text-slate-700">Yetkinlik veya birim
         <input value={skillCode} onChange={(event) => setSkillCode(event.target.value)} placeholder="Örn. Yoğun bakım" className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3" />
       </label>
@@ -104,7 +124,7 @@ export function EmployeeList({ workspaceId, canManage }: { workspaceId: string; 
     {mutationError ? <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-900">{mutationError}</p> : null}
     {error ? <ErrorState message="Personel listesi yenilenemedi." correlationId={error.correlationId} onRetry={() => setAttempt((value) => value + 1)} /> : null}
 
-    {result?.total === 0 ? <EmptyState title="Personel bulunamadı" description="Arama veya filtre ölçütlerinizi değiştirin ya da birim için personel ekleyin." action={<button type="button" onClick={() => { setSearch(''); setProfession(''); setSkillCode(''); setActive(''); setFilters({ search: '', profession: '', skillCode: '', active: '' }); setPage(1); }} className="min-h-10 rounded-lg bg-teal-800 px-4 font-semibold text-white">Filtreleri temizle</button>} /> : null}
+    {result?.total === 0 ? <EmptyState title="Personel bulunamadı" description="Arama veya filtre ölçütlerinizi değiştirin ya da birim için personel ekleyin." action={<button type="button" onClick={() => { setSearch(''); setProfession(''); setJobCategoryId(''); setSkillCode(''); setActive(''); setFilters({ search: '', profession: '', skillCode: '', active: '' }); setPage(1); }} className="min-h-10 rounded-lg bg-teal-800 px-4 font-semibold text-white">Filtreleri temizle</button>} /> : null}
 
     {result && result.total > 0 ? <>
       <div className="flex items-center justify-between text-sm text-slate-600"><p>{result.total.toLocaleString('tr-TR')} personel bulundu</p><p>Sayfa {result.page} / {Math.max(1, result.totalPages)}</p></div>
