@@ -125,6 +125,20 @@ test('two self-service unit managers remain isolated and sessions can be revoked
       where: { id: security.json.id }, include: { industryProfile: true },
     });
     assert.equal(securityPersisted.industryProfile.code, 'SECURITY');
+    assert.equal(await prisma.jobCategory.count({where:{organizationId:security.json.id}}),0,
+      'non-healthcare workspace must not receive nurse/midwife defaults');
+    const initialDepartments=await request('/workspaces/'+security.json.id+'/departments','GET',tokenB);
+    assert.equal(initialDepartments.status,200);
+    assert.deepEqual(initialDepartments.json.map(row=>row.name),['Guard Operations']);
+    const secondDepartment=await request('/workspaces/'+security.json.id+'/departments','POST',tokenB,{
+      name:'Second Unit',
+    });
+    assert.equal(secondDepartment.status,201);
+    assert.equal(secondDepartment.json.name,'Second Unit');
+    assert.equal((await request('/workspaces/'+security.json.id+'/departments','POST',tokenB,{name:'Second Unit'})).status,409);
+    assert.equal((await request('/workspaces/'+security.json.id+'/departments','GET',tokenA)).status,403);
+    assert.equal((await request('/workspaces/'+workspaceA.json.id+'/departments','POST',tokenB,{name:'Cross Tenant'})).status,403);
+
     const guardCategory = await request('/workspaces/' + security.json.id + '/job-categories', 'POST', tokenB, {
       code: 'GUARD', displayName: 'Güvenlik görevlisi',
     });
