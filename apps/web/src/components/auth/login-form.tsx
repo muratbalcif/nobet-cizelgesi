@@ -21,21 +21,21 @@ export function LoginForm() {
     setVerificationNotice('');
     setResending(true);
     try {
-      try {
-        if (!password || !isFirebaseAuthEnabled()) throw new Error('FIREBASE_WEB_NOT_CONFIGURED');
-        await resendFirebaseVerification(email.trim(), password);
-      } catch (cause) {
-        const code = firebaseErrorCode(cause);
-        if (!['auth/user-not-found', 'auth/invalid-credential', 'FIREBASE_WEB_NOT_CONFIGURED'].includes(code)) throw cause;
-        const response = await fetch('/api/auth/resend-verification', {
-          method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({email:email.trim()}),
-        });
-        if (!response.ok) throw new Error('RESEND_FAILED');
-      }
+      if (!password.trim()) throw new Error('FIREBASE_PASSWORD_REQUIRED');
+      if (!isFirebaseAuthEnabled()) throw new Error('FIREBASE_WEB_NOT_CONFIGURED');
+      await resendFirebaseVerification(email.trim(), password);
       setVerificationNotice('Hesabınızın doğrulanması gerekiyorsa e-posta gönderilecektir. Gelen kutusu ve spam klasörünü kontrol edin.');
-    } catch {
-      setVerificationNotice('Doğrulama e-postası isteği tamamlanamadı. Biraz sonra yeniden deneyin.');
+    } catch (cause) {
+      const code = firebaseErrorCode(cause);
+      if (code === 'FIREBASE_WEB_NOT_CONFIGURED') {
+        setVerificationNotice('Firebase ile doğrulama şu anda kullanılamıyor. Lütfen sistem yöneticisine başvurun.');
+      } else if (code === 'FIREBASE_PASSWORD_REQUIRED') {
+        setVerificationNotice('Yeni doğrulama bağlantısı istemek için e-posta ve parolanızı girin.');
+      } else if (['auth/user-not-found', 'auth/invalid-credential', 'auth/wrong-password'].includes(code)) {
+        setVerificationNotice('Firebase hesabınız doğrulanamadı. E-posta adresinizi ve parolanızı kontrol edin.');
+      } else {
+        setVerificationNotice('Firebase doğrulama e-postası gönderilemedi. Biraz sonra yeniden deneyin.');
+      }
     } finally { setResending(false); }
   }
 

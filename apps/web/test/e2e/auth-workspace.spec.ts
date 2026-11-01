@@ -30,11 +30,17 @@ test('registration requires email verification before login', async ({ page }) =
   await expect(page.getByText('Henüz bir çalışma alanınız yok')).toBeVisible();
 });
 
-test('verification can be requested again without revealing whether an account exists', async ({ page }) => {
+test('Firebase-only verification resend never falls back to the SMTP API', async ({ page }) => {
+  let smtpFallbackCalled = false;
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/auth/resend-verification')) smtpFallbackCalled = true;
+  });
   await page.goto('/login');
   await page.getByLabel('E-posta').fill('potential-member@example.test');
+  await page.getByLabel('Parola').fill('Password123!');
   await page.getByRole('button', {name: 'E-postamı doğrulamak için yeni bağlantı gönder'}).click();
-  await expect(page.getByRole('status')).toContainText('Hesabınızın doğrulanması gerekiyorsa');
+  await expect(page.getByRole('status')).toContainText('Firebase ile doğrulama şu anda kullanılamıyor');
+  expect(smtpFallbackCalled).toBe(false);
 });
 
 test('registration validates password confirmation before calling the backend', async ({ page }) => {
@@ -247,4 +253,29 @@ test('generic onboarding lets an owner choose the security sector', async ({ pag
     return response.json() as Promise<Array<{ name: string; industryCode: string }>>;
   });
   expect(sectors.some((row) => row.name === 'Örnek Güvenlik Kurumu' && row.industryCode === 'SECURITY')).toBe(true);
+});
+
+test('municipality can define professions and a second department without healthcare defaults', async ({page}) => {
+  await page.goto('/login');
+  await page.getByLabel('E-posta').fill('municipality-setup@example.test');
+  await page.getByLabel('Parola').fill('Password123!');
+  await page.getByRole('button',{name:'Giriş yap'}).click();
+  await page.getByLabel('Kurum adı').fill('Örnek Belediye');
+  await page.getByLabel('Sektör').selectOption('PUBLIC_SERVICES');
+  await page.getByLabel('Birim adı').fill('Zabıta Müdürlüğü');
+  await page.getByRole('button',{name:'Çalışma alanı oluştur'}).click();
+  await expect(page.getByRole('heading',{name:'Meslekler / görev kategorileri'})).toBeVisible();
+  await expect(page.getByLabel('Meslek yönetimi')).not.toContainText('Hemşire');
+  await page.getByLabel('Yeni meslek adı').fill('Zabıta memuru');
+  await page.getByRole('button',{name:'Meslek ekle'}).click();
+  await expect(page.getByLabel('Meslek yönetimi')).toContainText('Zabıta memuru');
+  await page.getByLabel('Yeni birim adı').fill('İtfaiye');
+  await page.getByRole('button',{name:'Birim ekle'}).click();
+  await expect(page.getByLabel('Kurum birimleri')).toContainText('İtfaiye');
+  await page.getByRole('link',{name:'Personel durumunu incele'}).click();
+  await page.getByRole('button',{name:'Personel ekle'}).click();
+  await expect(page.getByRole('dialog').getByLabel('Görev kategorisi')).toContainText('Zabıta memuru');
+  await expect(page.getByRole('dialog').getByLabel('Bağlı birim')).toContainText('İtfaiye');
+  await expect(page.getByRole('dialog')).not.toContainText('Hemşire');
+  await expect(page.getByLabel('Meslek')).toContainText('Zabıta memuru');
 });

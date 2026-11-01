@@ -34,6 +34,18 @@ export class WorkspacesService {
     });
   }
 
+  departments(workspaceId: string) {
+    return this.workspaces.listDepartments(workspaceId);
+  }
+
+  createDepartment(workspaceId: string, actor: ActorContext, name: string, request: RequestContext) {
+    const clean = this.requireName(name, 'DEPARTMENT_NAME_INVALID');
+    return this.workspaces.createDepartment(workspaceId, clean, {
+      actorId: actor.userId, correlationId: request.correlationId,
+      requestId: request.requestId, eventId: randomUUID(),
+    });
+  }
+
   async industries() {
     return this.workspaces.listIndustryProfiles();
   }

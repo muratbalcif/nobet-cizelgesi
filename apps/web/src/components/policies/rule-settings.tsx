@@ -99,7 +99,7 @@ export function RuleSettings({ workspaceId, canManage }: { workspaceId: string; 
     setMutationError(undefined);
     const snapshot = parseRuleSettingsForm(form);
     if (!snapshot) {
-      setMutationError('Değer aralıklarını ve yetkinlik veya birim etiketlerini kontrol edin; saat değerleri tam dakikaya karşılık gelmelidir.');
+      setMutationError('Saat değerlerini, gün sınırlarını ve yetkinlik bilgilerini kontrol edin.');
       return;
     }
     setSaving(true);

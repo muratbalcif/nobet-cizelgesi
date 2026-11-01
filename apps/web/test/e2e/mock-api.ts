@@ -43,6 +43,7 @@ function employeeProfessionLabel(employee: Employee): string {
   return employee.jobCategory?.displayName ?? employee.profession ?? 'Belirtilmemiş';
 }
 const employeesByWorkspace = new Map<string, Employee[]>();
+const departmentsByWorkspace = new Map<string,Array<{id:string;name:string}>>();
 const jobCategoriesByWorkspace = new Map<string, Array<{ id: string; code: string; displayName: string; active: boolean }>>();
 const ruleProfilesByWorkspace = new Map<string, Array<{id:string;version:number;templateCode:string;checksum:string;snapshot:Record<string,unknown>;createdAt:string}>>();
 
@@ -301,14 +302,15 @@ const server = createServer(async (request, response) => {
         {id:randomUUID(),code:'TECHNICIAN',displayName:'Teknisyen',active:true},
         {id:randomUUID(),code:'OTHER',displayName:'Diğer sağlık personeli',active:true},
       ] : []);
+    departmentsByWorkspace.set(workspace.id,[{id:randomUUID(),name:workspace.unitName}]);
     userWorkspaces.push(workspace);
     workspaces.set(session.accessToken, userWorkspaces);
     dashboards.set(workspace.id, {
       workspace,
-      personnel: { total: 18, active: 16, onLeave: 2 },
+      personnel: workspace.industryCode === 'HEALTHCARE' ? { total: 18, active: 16, onLeave: 2 } : { total: 0, active: 0, onLeave: 0 },
       upcomingShifts: {
-        count: 1,
-        items: [{
+        count: workspace.industryCode === 'HEALTHCARE' ? 1 : 0,
+        items: workspace.industryCode === 'HEALTHCARE' ? [{
           id: 'shift-demo-1',
           startsAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
           endsAt: new Date(Date.now() + 32 * 60 * 60 * 1000).toISOString(),
@@ -316,11 +318,11 @@ const server = createServer(async (request, response) => {
           scheduleName: 'Hazır çizelge',
           requiredCount: 4,
           assignedCount: 3,
-        }],
+        }] : [],
       },
-      missingDefinitions: ['rules'],
+      missingDefinitions: workspace.industryCode === 'HEALTHCARE' ? ['rules'] : ['employees','shiftTypes','rules'],
     });
-    employeesByWorkspace.set(workspace.id, Array.from({ length: 12 }, (_, index) => ({
+    employeesByWorkspace.set(workspace.id, Array.from({ length: workspace.industryCode === 'HEALTHCARE' ? 12 : 0 }, (_, index) => ({
       id: `43f6c639-3df6-477b-9f58-${String(index + 1).padStart(12, '0')}`,
       fullName: `${workspace.unitName === 'İkinci Birim' ? 'İkinci Birim Personel' : 'Test Hemşire'} ${String(index + 1).padStart(2, '0')}`,
       profession: 'NURSE' as const,
@@ -401,10 +403,29 @@ const server = createServer(async (request, response) => {
         assignments: [], assignedCount: 0, openCount: 1, warningCodes: [],
       });
     }
-    calendarsByWorkspace.set(workspace.id, workspace.unitName === 'Boş Birim' ? [] : calendarRows.filter((row) =>
+    calendarsByWorkspace.set(workspace.id, workspace.industryCode !== 'HEALTHCARE' || workspace.unitName === 'Boş Birim' ? [] : calendarRows.filter((row) =>
       row.localDate.startsWith('2026-11-') || (workspace.unitName === 'Acil Servis' && row.localDate.startsWith('2026-10-'))));
     response.writeHead(201).end(JSON.stringify(workspace));
     return;
+  }
+  const deptMatch=url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/departments$/);
+  if(deptMatch && ['GET','POST'].includes(request.method??'')){
+    const token=request.headers.authorization?.replace(/^Bearer\s+/i,'')??'';
+    const session=sessionsByAccess.get(token);
+    if(!session||session.accessExpiresAt.getTime()<=Date.now()){
+      response.writeHead(401).end(JSON.stringify({status:401,code:'AUTH_REQUIRED'}));return;
+    }
+    const workspace=(workspaces.get(token)??[]).find(row=>row.id===deptMatch[1]);
+    if(!workspace){response.writeHead(403).end(JSON.stringify({status:403,code:'WORKSPACE_ACCESS_DENIED'}));return;}
+    const rows=departmentsByWorkspace.get(workspace.id)??[];
+    if(request.method==='GET'){response.writeHead(200).end(JSON.stringify(rows));return;}
+    if(workspace.role!=='OWNER'){response.writeHead(403).end(JSON.stringify({status:403,code:'WORKSPACE_ACCESS_DENIED'}));return;}
+    const name=String(body.name??'').trim();
+    if(name.length<2||name.length>120){response.writeHead(400).end(JSON.stringify({status:400,code:'DEPARTMENT_NAME_INVALID'}));return;}
+    if(rows.some(row=>row.name===name)){response.writeHead(409).end(JSON.stringify({status:409,code:'DEPARTMENT_ALREADY_EXISTS'}));return;}
+    const created={id:randomUUID(),name};
+    departmentsByWorkspace.set(workspace.id,[...rows,created]);
+    response.writeHead(201).end(JSON.stringify(created));return;
   }
   const categoryMatch = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/job-categories$/);
   if (categoryMatch && ['GET','POST'].includes(request.method ?? '')) {

@@ -45,6 +45,13 @@ it preserves existing password hashes and only makes the hash nullable for new
 Firebase-only users. Keep Firebase Admin credentials available to the API so it
 can reject revoked tokens.
 
+The web registration and verification-resend screens send verification mail
+through Firebase Authentication directly; they do not use SMTP. Production
+web images must be built with `PRODUCTION_FIREBASE_WEB_*` values because
+Next.js embeds `NEXT_PUBLIC_*` settings in the client bundle. The production API
+uses `PRODUCTION_FIREBASE_PROJECT_ID` and a read-only mounted Admin SDK service
+account file to verify ID tokens and revocation status.
+
 The Firebase identity migration is forward-only after Firebase-only users are
 created. Rolling the application binary back does not require reverting this
 additive schema, but do not drop `firebaseUid` or restore `passwordHash NOT NULL`
