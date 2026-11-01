@@ -4,6 +4,7 @@ const { Test } = require('@nestjs/testing');
 const { randomUUID } = require('node:crypto');
 const { PrismaClient } = require('@prisma/client');
 const { AppModule } = require('../dist/app.module');
+const { configureApi } = require('../dist/shared/http/configure-api');
 const { IDENTITY_EMAIL_SENDER } = require('../dist/modules/identity/application/identity-email-sender.port');
 const { hashRateLimitSubject } = require('../dist/modules/identity/domain/auth-rate-limit');
 
@@ -50,6 +51,7 @@ before(async () => {
     .compile();
   app = testingModule.createNestApplication();
   app.setGlobalPrefix('v1');
+  configureApi(app);
   await app.listen(0, '127.0.0.1');
   base = `http://127.0.0.1:${app.getHttpServer().address().port}/v1`;
 });
@@ -144,6 +146,9 @@ test('two self-service unit managers remain isolated and sessions can be revoked
     });
     assert.equal(guardCategory.status, 201);
     assert.equal(guardCategory.json.code, 'GUARD');
+    const listedCategories = await request('/workspaces/' + security.json.id + '/job-categories', 'GET', tokenB);
+    assert.equal(listedCategories.status, 200);
+    assert.deepEqual(listedCategories.json, [guardCategory.json]);
     assert.equal((await request('/workspaces/' + security.json.id + '/job-categories','GET',tokenA)).status,403);
     const guard = await request('/workspaces/' + security.json.id + '/employees','POST',tokenB, {
       fullName:'Sentetik Güvenlik Personeli',jobCategoryId:guardCategory.json.id,fte:1,

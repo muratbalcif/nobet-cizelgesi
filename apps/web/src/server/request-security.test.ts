@@ -53,6 +53,14 @@ test('workforce proxy allows only tenant employee reads and POST/PATCH actions',
   assert.equal(workspaceApiPath(['workspaces', '..', 'employees'], 'POST'), null);
 });
 
+test('job category proxy forwards the failing workspace scoped GET route', () => {
+  const workspace = '20050c8b-08a1-4500-a975-e26c3a772352';
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'job-categories'], 'GET'), `/workspaces/${workspace}/job-categories`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'job-categories'], 'POST'), `/workspaces/${workspace}/job-categories`);
+  assert.equal(workspaceApiPath(['workspaces', workspace, 'job-categories'], 'PATCH'), null);
+  assert.equal(workspaceApiPath(['workspaces', 'invalid', 'job-categories'], 'GET'), null);
+});
+
 test('workforce proxy allows only the two tenant import POST endpoints', () => {
   const workspace = '9f3ea773-ade3-492a-9b1f-930c74683840';
   assert.equal(workspaceApiPath(['workspaces', workspace, 'employees', 'imports', 'preview'], 'POST'), `/workspaces/${workspace}/employees/imports/preview`);
